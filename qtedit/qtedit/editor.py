@@ -9,6 +9,7 @@ startStyling/setStyling. This re-lexes the whole document on every edit,
 which is fine for MVP-sized files but not incremental -- a known limitation
 to revisit once this grows beyond a spike.
 """
+import bisect
 import math
 import os
 import re
@@ -20,7 +21,7 @@ from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, folding, indentation, soft_chars
+from qtedit import editor_commands, folding, indentation, soft_chars, xml_indent
 from qtedit import file_associations
 from qtedit.prefs import get_global_prefs
 from qtedit.udl import styles as udl_styles
@@ -214,6 +215,20 @@ _BATCH_OPERATORS = set("=+><|?*&()")  # IsBOperator
 _BATCH_DRIVE_CHANGE = re.compile(r"[A-Za-z]:(?:\\)?(?=\s|$)")
 
 
+def _byte_runs(text, spans):
+    """UDL `spans` ((start, end, style) in characters, in order) as
+    (byte starts, styles) for bisecting."""
+    starts, styles = [], []
+    char_pos = byte_pos = 0
+    for start, end, style in spans:
+        byte_pos += len(text[char_pos:start].encode("utf-8"))
+        starts.append(byte_pos)
+        styles.append(style)
+        byte_pos += len(text[start:end].encode("utf-8"))
+        char_pos = end
+    return starts, styles
+
+
 def batch_pieces(text):
     """(text, style id) pieces for a batch file, line by line."""
     for line in text.splitlines(True):
@@ -326,6 +341,7 @@ class CodeEditor(ScintillaEdit):
         self._lexer = None
         self._udl_interpreter = None
         self._udl_language = None
+        self._udl_runs = ([], [])  # byte starts, UDL style numbers
         # Komodo's name for a Pygments-lexed (or unlexed) buffer's language,
         # when it came from Komodo's file associations or language menu.
         self._komodo_language = None
@@ -543,8 +559,36 @@ class CodeEditor(ScintillaEdit):
         Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier: "plain",  # newlineSame
     }
 
-    def indent_rules(self):
-        return indentation.language_rules(self.language_name())
+    def indent_rules(self, pos=None):
+        """The indentation rules at `pos` (default: the caret): in a UDL
+        buffer those of the sub-language there (KoUDLLanguage's
+        _getLangSvcAndStyleInfoFromScimoz), e.g. HTML's in PHP markup."""
+        language = self.language_name()
+        rules = indentation.language_rules(language)
+        families = rules.get("udl_families")
+        if self._udl_interpreter is None or not families or not self.length():
+            return rules
+        pos = min(self.currentPos() if pos is None else pos, self.length() - 1)
+        sub_language = families.get(udl_styles.family(self._meaningful_udl_style(pos)))
+        if sub_language and sub_language != language:
+            return indentation.language_rules(sub_language)
+        return rules
+
+    def udl_style_at(self, pos):
+        """The UDL style number (SCE_UDL_*) the UDL lexer gave the byte at
+        `pos`, or None outside a UDL buffer's text."""
+        starts, styles = self._udl_runs
+        index = bisect.bisect_right(starts, pos) - 1
+        return styles[index] if index >= 0 and pos < self.length() else None
+
+    def _meaningful_udl_style(self, pos):
+        """_get_meaningful_style, simplified: at a family's default style
+        right after another family, the style on the left counts."""
+        right = self.udl_style_at(pos)
+        if pos == 0 or right not in udl_styles.DEFAULT_STYLES:
+            return right
+        left = self.udl_style_at(pos - 1)
+        return left if udl_styles.family(left) != udl_styles.family(right) else right
 
     def keyPressEvent(self, event):
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
@@ -604,7 +648,11 @@ class CodeEditor(ScintillaEdit):
         if ch > 127 or not self._prefs.get("editElectricBrace") or self.selections() > 1:
             return
         char = chr(ch)
-        rules = self.indent_rules()
+        rules = self.indent_rules(self.positionBefore(self.currentPos()))
+        if char == ">" and rules["supportsSmartIndent"] == "XML" and self._udl_interpreter is not None:
+            xml_indent.gt_typed(self, rules["name"], bool(rules.get("isHTMLLanguage")),
+                                bool(self._prefs.get("codeintelAutoInsertEndTag")))
+            return
         if char in rules["indent_close_chars"] or char in rules["lineup_close_chars"]:
             indentation.close_char_typed(self, rules, char)
         if self._prefs.get("editSmartSoftCharacters"):
@@ -778,10 +826,12 @@ class CodeEditor(ScintillaEdit):
             self.startStyling(0, 0)
             self.setStyling(data_len, STYLE_DEFAULT)
             tokens = None
+            self._udl_runs = ([], [])
             if self._udl_interpreter is not None:
                 # Materialized (not left as a generator) since it's also
                 # needed below for fold-level computation.
                 udl_spans = self._udl_interpreter.colorize(text)
+                self._udl_runs = _byte_runs(text, udl_spans)
                 # UDLInterpreter.colorize() works in Python string (character)
                 # offsets, so slice out each span's text rather than reusing
                 # its offsets directly -- like the Pygments branch below, byte

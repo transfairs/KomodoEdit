@@ -108,3 +108,18 @@ for _table in (_MARKUP, _CSS, _CSL, _SSL, _TPL):
 def scintilla_style_id(udl_style_number):
     category = STYLE_NUMBER_TO_CATEGORY.get(udl_style_number, "default")
     return CATEGORY_STYLE_ID.get(category, CATEGORY_STYLE_ID["default"])
+
+
+# koUDLLanguageBase.udl_family_from_style / _default_styles
+_FAMILY_BOUNDS = (("M", 0, 14), ("CSS", 15, 21), ("CSL", 22, 30), ("SSL", 31, 48), ("TPL", 49, 57))
+DEFAULT_STYLES = frozenset(low for _family, low, _high in _FAMILY_BOUNDS)
+
+
+def family(udl_style_number):
+    """The UDL family ("M", "CSS", "CSL", "SSL", "TPL") of a style, or None."""
+    if udl_style_number is None:
+        return None
+    for name, low, high in _FAMILY_BOUNDS:
+        if low <= udl_style_number <= high:
+            return name
+    return None

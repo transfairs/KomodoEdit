@@ -21,9 +21,10 @@ statements) come from skin/komodo12/languages.json
 
 Where Komodo asks the lexer whether a brace is an operator, qtedit's
 lexers only tell comments and strings apart from code, so a character
-counts when it is in neither. Not ported: comment continuation and block
-comment endings, Komodo's XML/HTML tag indentation (those languages
-indent like "plain"), keyword languages' block keywords (Ruby's "end").
+counts when it is in neither. In UDL buffers the rules are those of the
+sub-language at the caret (HTML's in PHP markup); markup indents as in
+xml_indent.py. Not ported: comment continuation and block comment
+endings, keyword languages' block keywords (Ruby's "end").
 Scintilla positions are UTF-8 byte offsets; every character looked at
 here is ASCII, so byte-wise scanning is safe.
 """
@@ -59,7 +60,7 @@ def language_rules(language):
                 _rules = json.load(f).get("indentation", {})
         except (OSError, ValueError):
             _rules = {}
-    return {**_BASE_RULES, **_rules.get(language or "", {})}
+    return {**_BASE_RULES, **_rules.get(language or "", {}), "name": language}
 
 
 # Scintilla helpers -------------------------------------------------------
@@ -297,7 +298,11 @@ def compute_indent(ed, rules, style):
         indent = analysis.smart_brace_indent()
         if indent or kind == "python":
             return indent
-    # Komodo's XML indentation isn't ported: keep the line's indent.
+    if kind == "XML":
+        from qtedit import xml_indent
+        indent = xml_indent.smart_indent(ed, rules["name"] or "")
+        if indent is not None:
+            return indent
     return analysis.plain_indent()
 
 
@@ -321,7 +326,8 @@ def newline(ed, rules, style=None, auto_style="smart"):
         line = ed.lineFromPosition(ed.currentPos())
         line_start = ed.positionFromLine(line)
         matched_pos = None
-        if _text(ed, line_start, ed.currentPos()).strip():
+        pos = ed.currentPos()
+        if _text(ed, line_start, pos).strip():
             # Drop the blanks around the caret (not on blank lines).
             while ed.currentPos() > line_start and _char(ed, ed.currentPos() - 1) in " \t":
                 ed.deleteBack()
@@ -341,6 +347,12 @@ def newline(ed, rules, style=None, auto_style="smart"):
             ed.setIndicatorCurrent(SOFT_CHAR_INDICATOR)
             ed.indicatorClearRange(matched_pos, ed.lineEndPosition(line) - matched_pos)
             final = _electric_newline(ed, rules, style, matched_pos, allow_extra_newline)
+        elif line_start < pos < ed.lineEndPosition(line) and _char(ed, pos) not in " \t":
+            # insertInternalNewline_Special, of the language left of the caret
+            inner = ed.indent_rules(ed.positionBefore(pos)) if hasattr(ed, "indent_rules") else rules
+            if inner["supportsSmartIndent"] == "XML" and hasattr(ed, "udl_style_at"):
+                from qtedit import xml_indent
+                final = xml_indent.internal_newline(ed, style, pos, allow_extra_newline)
         if final is not None:
             ed.gotoPos(final)
         else:
@@ -350,6 +362,10 @@ def newline(ed, rules, style=None, auto_style="smart"):
     finally:
         ed.endUndoAction()
         ed.chooseCaretX()
+
+
+def eol_string(ed):
+    return _SCI_EOL.get(ed.eOLMode(), "\n")
 
 
 def _remaining_chars_are_soft(ed, pos):

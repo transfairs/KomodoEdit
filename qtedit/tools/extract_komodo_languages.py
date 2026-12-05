@@ -22,9 +22,10 @@ import sys
 CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:[ \t]*(?:#.*)?$", re.M)
 NAME_RE = re.compile(r"^    name\s*=\s*([\"'])(.+?)\1", re.M)
 COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
+FAMILY_RE = re.compile(r"^    lang_from_udl_family\s*=\s*", re.M)
 EXT_RE = re.compile(r"^    defaultExtension\s*=\s*(None|([\"'])(.*?)\2)", re.M)
 INDENT_ATTRS = ("supportsSmartIndent", "_indent_open_chars", "_indent_close_chars", "_lineup_open_chars",
-                "_lineup_close_chars", "_dedenting_statements", "_indenting_statements")
+                "_lineup_close_chars", "_dedenting_statements", "_indenting_statements", "isHTMLLanguage")
 # The Scintilla lexer and whether Komodo shows its fold margin
 # (KoLexerLanguageService.supportsFolding, 0 unless set).
 FOLDABLE_RE = re.compile(r"supportsFolding\s*=\s*(\d)")
@@ -92,6 +93,13 @@ def scan_file(path):
         if "self._setupIndentCheckSoftChar()" in body:
             # "{" gets no soft "}" above an indented line (C-like languages).
             info["soft_brace_check"] = True
+        family = FAMILY_RE.search(body)
+        if family:
+            try:
+                info["udl_families"] = ast.literal_eval(
+                    _strip_comments(_balanced(body, body.index("{", family.end()))))
+            except (ValueError, SyntaxError):
+                pass  # {'CSL': name, ...}
         comment = COMMENT_RE.search(body)
         if comment:
             literal = _balanced(body, body.index("{", comment.end()))
@@ -151,7 +159,7 @@ def main(argv):
     for class_name, info in classes.items():
         if "name" in info:
             attrs = {attr.lstrip("_"): resolve(classes, class_name, attr)
-                     for attr in INDENT_ATTRS + ("soft_brace_check",)}
+                     for attr in INDENT_ATTRS + ("soft_brace_check", "udl_families")}
             indentation[info["name"]] = {k: v for k, v in attrs.items() if v is not None}
     folding = {}
     for class_name, info in classes.items():
