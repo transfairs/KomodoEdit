@@ -35,6 +35,7 @@ from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import editor_commands
+from qtedit import eol
 from qtedit.editor import FOLD_MARGIN, LINE_NUMBER_MARGIN, UDL_LANGUAGES, CodeEditor, language_for_filename
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
@@ -1089,8 +1090,7 @@ class MainWindow(QMainWindow):
             editor = self.tabs.widget(i)
             if editor.filepath in restored_paths:
                 try:
-                    with open(editor.filepath, "r", encoding="utf-8", errors="replace") as f:
-                        editor.setText(f.read())
+                    editor.setText(eol.read_text(editor.filepath))
                     editor.setSavePoint()  # matches disk again
                 except OSError:
                     continue
@@ -1794,8 +1794,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
-            with open(editor.filepath, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            text = eol.read_text(editor.filepath)
         except OSError as exc:
             QMessageBox.warning(self, "Revert", f"Could not read {editor.filepath}:\n{exc}")
             return
@@ -1823,6 +1822,8 @@ class MainWindow(QMainWindow):
                 f"{editor_commands.default_extension(language)}")
         editor = CodeEditor(self)
         editor.filepath = None
+        editor.setEOLMode(eol.SCINTILLA_EOL[eol.PREF_TO_EOL.get(
+            get_global_prefs().get("endOfLine"), eol.EOL_LF)])
         editor.set_lexer_by_name(language)
         index = self._add_editor_tab(editor, name)
         self.tabs.setCurrentIndex(index)
@@ -1841,14 +1842,15 @@ class MainWindow(QMainWindow):
                 return
 
         try:
-            with open(path, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            text = eol.read_text(path)
         except OSError as exc:
             QMessageBox.warning(self, "Open File", f"Could not open {path}:\n{exc}")
             return
 
         editor = CodeEditor(self)
         editor.setText(text)
+        editor.setEOLMode(eol.SCINTILLA_EOL[eol.new_line_endings(
+            text, get_global_prefs().get("endOfLine"))])
         # koDocument._loadfile: loading isn't an undoable edit, and the
         # buffer starts clean.
         editor.emptyUndoBuffer()
@@ -1904,8 +1906,7 @@ class MainWindow(QMainWindow):
 
     def _write(self, editor, path):
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(editor.current_text())
+            eol.write_text(path, editor.current_text())
         except OSError as exc:
             QMessageBox.warning(self, "Save File", f"Could not save {path}:\n{exc}")
             return False

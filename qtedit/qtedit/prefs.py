@@ -12,6 +12,7 @@ inheritance chain -- as a small, from-scratch implementation.
 """
 import json
 import os
+import sys
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
@@ -26,6 +27,7 @@ DEFAULT_PREFS = {
     "mruProjectSize": 15,
     "editAutoWrapColumn": 80,
     "fileDefaultNew": "Text",
+    "endOfLine": "CRLF" if sys.platform.startswith("win") else "LF",
     # Restore open files at startup unless the user said "No" for good.
     "donotask_restore_workspace": True,
     "donotask_action_restore_workspace": "Yes",

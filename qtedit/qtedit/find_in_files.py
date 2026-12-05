@@ -265,7 +265,7 @@ def apply_selected_replacements(replacements):
                 + planned.replacement_text
                 + new_text[planned.hit.abs_end :]
             )
-        with open(repl.path, "w", encoding="utf-8") as f:
+        with open(repl.path, "w", encoding="utf-8", newline="") as f:
             f.write(new_text)
         undo_record.append((repl.path, repl.original_text))
     return undo_record
@@ -277,7 +277,7 @@ def undo_replacements(undo_record):
     deleted or moved is skipped rather than raising."""
     for path, original_text in undo_record:
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(original_text)
         except OSError:
             continue
