@@ -613,15 +613,23 @@ def reflow_paragraph(ed, width):
     the caret line plus the following lines of the same paragraph (same
     style, congruent indent; see reflow.Para.accept), to `width` columns.
     The caret stays after the same number of non-whitespace characters.
-
-    Not ported: Komodo's block-comment detection for JavaScript/CSS/PHP,
-    which relies on SciMoz lexer style numbers."""
+    Lines starting inside a JavaScript/CSS/PHP block comment are
+    reflow.BlockCommentLines, so " * " continues as the comment indent."""
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
     start_line = ed.lineFromPosition(sel_start)
     target_start = ed.positionFromLine(start_line)
+    comment_ranges = ed.block_comment_ranges() if hasattr(ed, "block_comment_ranges") else []
 
     def line_text(line):
         return _text(ed, ed.positionFromLine(line), ed.lineEndPosition(line))
+
+    def get_line(line):
+        """reflow.getLine: the style at the line's first position decides."""
+        text = reflow.Line(line_text(line))
+        pos = ed.positionFromLine(line)
+        if any(start <= pos < end for start, end in comment_ranges):
+            return reflow.BlockCommentLine(text)
+        return text
 
     # A selection ending at the start of a blank line must not pull in
     # the next paragraph.
@@ -633,7 +641,8 @@ def reflow_paragraph(ed, width):
     if sel_end != sel_start and ed.column(sel_end) == 0:
         end_line -= 1
 
-    para = reflow.Para(reflow.Line(line_text(end_line)))
+    reflow_line = get_line(end_line)
+    para = reflow.Para(reflow_line)
     if sel_end == sel_start:
         style = ed.styleAt(ed.lineEndPosition(end_line) - 1)
         while end_line + 1 < ed.lineCount():
@@ -643,7 +652,7 @@ def reflow_paragraph(ed, width):
                        if ch not in " \t"]
             if any(ed.styleAt(pos) != style for pos in offsets):
                 break
-            next_line = reflow.Line(next_text)
+            next_line = get_line(end_line + 1)
             if not para.accept(next_line):
                 break
             para.append(next_line)
@@ -661,7 +670,8 @@ def reflow_paragraph(ed, width):
     num_chars = len("".join(_text(ed, target_start, caret).split()))
 
     tab_width = ed.tabWidth()
-    reflowed = reflow.reflow(text.expandtabs(tab_width), width, _EOL_STRINGS[ed.eOLMode()])
+    reflowed = reflow.reflow(text.expandtabs(tab_width), width, _EOL_STRINGS[ed.eOLMode()],
+                             isBlockComment=getattr(reflow_line, "isBlockComment", False))
     if ed.useTabs():
         lines = reflowed.splitlines(True)
         reflowed = "".join(_tabify_line(line, tab_width) if line else line for line in lines)

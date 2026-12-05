@@ -232,6 +232,38 @@ class ReflowTestCase(EditorTestCase):
         self.editor.setUseTabs(False)
         self.editor.setTabWidth(8)
 
+    COMMENT = ("{open}\n"
+               " * one two three four five six seven eight nine ten eleven twelve\n"
+               " * thirteen\n"
+               " */\n")
+    WRAPPED = (" * one two three four five six\n"
+               " * seven eight nine ten eleven\n"
+               " * twelve thirteen\n")
+
+    def reflow_comment(self, filename, text, line):
+        self.set_text(text)
+        self.editor.set_lexer_for_filename(filename, text)
+        self.editor.gotoPos(self.editor.positionFromLine(line) + 5)
+        ec.reflow_paragraph(self.editor, 30)
+        return self.text()
+
+    def test_block_comments_keep_their_stars(self):
+        # reflow.getLine: SCE_C_COMMENTDOC, SCE_CSS_COMMENT, SCE_UDL_SSL_COMMENTBLOCK.
+        js = self.COMMENT.format(open="/**") + "x = 1;\n"
+        self.assertEqual(self.reflow_comment("a.js", js, 1), "/**\n" + self.WRAPPED + " */\nx = 1;\n")
+        css = self.COMMENT.format(open="/*") + "p {}\n"
+        self.assertEqual(self.reflow_comment("a.css", css, 1), "/*\n" + self.WRAPPED + " */\np {}\n")
+        php = "<?php\n" + self.COMMENT.format(open="/*") + "?>\n"
+        self.assertEqual(self.reflow_comment("a.php", php, 2),
+                         "<?php\n/*\n" + self.WRAPPED + " */\n?>\n")
+
+    def test_plain_js_comment_is_not_a_block_comment(self):
+        # LexCPP styles "/*" (unlike "/**") SCE_C_COMMENT, which Komodo's
+        # getLine doesn't count: the star is a bullet there.
+        self.set_text("/* a */\n")
+        self.editor.set_lexer_for_filename("a.js", self.text())
+        self.assertEqual(self.editor.block_comment_ranges(), [])
+
     def test_caret_reflows_its_paragraph_only(self):
         self.set_text(self.TEXT)
         self.editor.gotoPos(self.TEXT.index("useful"))

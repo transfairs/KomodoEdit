@@ -157,6 +157,9 @@ CARET_COLOR = 0xFFFFFF
 # Komodo's Default.ksf doesn't set `bold` on any of these (only on
 # default_fixed, which is off) -- unlike the invented palette this replaced,
 # nothing here is bold.
+# SilverCity ScintillaConstants.SCE_UDL_SSL_COMMENTBLOCK
+UDL_SSL_COMMENTBLOCK = 41
+
 TOKEN_STYLES = [
     (Token.Comment, 1, 0x776E65),  # comments
     (Token.String, 2, 0x63E8C6),  # strings
@@ -440,6 +443,31 @@ class CodeEditor(ScintillaEdit):
             return editor_commands.komodo_language_name(
                 [self._lexer.name, *self._lexer.aliases]) or self._lexer.name
         return None
+
+    def block_comment_ranges(self):
+        """Byte ranges Komodo's reflow.getLine treats as block comments:
+        only for JavaScript, CSS and PHP, and only the styles
+        SCE_C_COMMENTDOC (LexCPP: comments opened by "/**" or "/*!"),
+        SCE_CSS_COMMENT and SCE_UDL_SSL_COMMENTBLOCK. qtedit's styles
+        lump all comments together, so this lexes again."""
+        language = (self.language_name() or "").lower()
+        if language not in ("javascript", "css", "php"):
+            return []
+        text = self.current_text()
+        if self._udl_interpreter is not None:
+            spans = [(start, end) for start, end, style in self._udl_interpreter.colorize(text)
+                     if style == UDL_SSL_COMMENTBLOCK]
+        elif self._lexer is not None:
+            spans, pos = [], 0
+            for token_type, value in self._lexer.get_tokens(text):
+                if token_type in Token.Comment and (
+                        language == "css" or value.startswith(("/**", "/*!"))):
+                    spans.append((pos, pos + len(value)))
+                pos += len(value)
+        else:
+            return []
+        return [(len(text[:start].encode("utf-8")), len(text[:end].encode("utf-8")))
+                for start, end in spans]
 
     def language_names(self):
         """Candidate Komodo language names for this buffer: the display
