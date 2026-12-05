@@ -18,12 +18,18 @@ import os
 import re
 import sys
 
-CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:", re.M)
+# Whole class lines only: koSwiftLanguage.py's sample text has "class Player: NSObject {".
+CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:[ \t]*(?:#.*)?$", re.M)
 NAME_RE = re.compile(r"^    name\s*=\s*([\"'])(.+?)\1", re.M)
 COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
 EXT_RE = re.compile(r"^    defaultExtension\s*=\s*(None|([\"'])(.*?)\2)", re.M)
 INDENT_ATTRS = ("supportsSmartIndent", "_indent_open_chars", "_indent_close_chars", "_lineup_open_chars",
                 "_lineup_close_chars", "_dedenting_statements", "_indenting_statements")
+# The Scintilla lexer and whether Komodo shows its fold margin
+# (KoLexerLanguageService.supportsFolding, 0 unless set).
+FOLDABLE_RE = re.compile(r"supportsFolding\s*=\s*(\d)")
+LEXER_RE = re.compile(r"SCLEX_([A-Z0-9_]+)")
+LEXER_CLASS_RE = re.compile(r"self\._lexer\s*=\s*(\w+LexerLanguageService)\(\)")
 INDENT_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(INDENT_ATTRS), re.M)
 
 # Test fixtures and the SDK template aren't real languages.
@@ -74,6 +80,15 @@ def scan_file(path):
                 info.setdefault(match.group(1), ast.literal_eval(literal))
             except (ValueError, SyntaxError):
                 pass  # computed, not a literal
+        folding = FOLDABLE_RE.search(body)
+        if folding:
+            info["foldable"] = folding.group(1) != "0"
+        lexer = LEXER_RE.search(body)
+        if lexer:
+            info["lexer"] = lexer.group(1)
+        lexer_class = LEXER_CLASS_RE.search(body)
+        if lexer_class:
+            info["lexer_class"] = lexer_class.group(1)
         if "self._setupIndentCheckSoftChar()" in body:
             # "{" gets no soft "}" above an indented line (C-like languages).
             info["soft_brace_check"] = True
@@ -138,9 +153,18 @@ def main(argv):
             attrs = {attr.lstrip("_"): resolve(classes, class_name, attr)
                      for attr in INDENT_ATTRS + ("soft_brace_check",)}
             indentation[info["name"]] = {k: v for k, v in attrs.items() if v is not None}
+    folding = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            # get_lexer() may build its own KoLexerLanguageService subclass.
+            lexer_class = resolve(classes, class_name, "lexer_class")
+            owner = lexer_class if lexer_class in classes and lexer_class != "KoLexerLanguageService" else class_name
+            folding[info["name"]] = {"foldable": bool(resolve(classes, owner, "foldable")),
+                                     "lexer": resolve(classes, owner, "lexer")}
     names = sorted({info["name"] for info in classes.values() if "name" in info})
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
-               "extensions": extensions, "indentation": indentation},
+               "extensions": extensions, "indentation": indentation,
+               "folding": folding},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

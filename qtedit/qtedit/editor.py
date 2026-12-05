@@ -20,7 +20,7 @@ from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, indentation, soft_chars
+from qtedit import editor_commands, folding, indentation, soft_chars
 from qtedit import file_associations
 from qtedit.prefs import get_global_prefs
 from qtedit.udl import styles as udl_styles
@@ -525,8 +525,14 @@ class CodeEditor(ScintillaEdit):
         markers = FOLD_STYLES[self._fold_style]
         for marker in FOLD_MARKERS:
             self.markerDefine(marker, markers.get(marker, Scintilla.MarkerSymbol.Empty))
-        if self._udl_interpreter is not None:
+        if self._has_fold_margin():
             self.setMarginWidthN(FOLD_MARGIN, FOLD_MARGIN_WIDTH)
+
+    def _has_fold_margin(self):
+        """_apply_editFoldStyle: the margin for foldable languages."""
+        if self._fold_style == "none":
+            return False
+        return self._udl_interpreter is not None or folding.foldable(self.language_name())
 
     # Komodo's editor keybindings for Return and Backspace
     # (cmd_newline*, cmd_backSmart): automatic indentation.
@@ -758,7 +764,7 @@ class CodeEditor(ScintillaEdit):
     def _rehighlight(self):
         self.setMarginWidthN(
             FOLD_MARGIN,
-            FOLD_MARGIN_WIDTH if self._udl_interpreter is not None and self._fold_style != "none" else 0
+            FOLD_MARGIN_WIDTH if self._has_fold_margin() else 0
         )
         if self._udl_interpreter is None and self._lexer is None:
             # No lexer for this language: drop a previous one's colours.
@@ -771,6 +777,7 @@ class CodeEditor(ScintillaEdit):
             data_len = len(text.encode("utf-8"))
             self.startStyling(0, 0)
             self.setStyling(data_len, STYLE_DEFAULT)
+            tokens = None
             if self._udl_interpreter is not None:
                 # Materialized (not left as a generator) since it's also
                 # needed below for fold-level computation.
@@ -788,10 +795,8 @@ class CodeEditor(ScintillaEdit):
                 pieces = batch_pieces(text)
             else:
                 udl_spans = None
-                pieces = (
-                    (value, _style_id_for(token_type))
-                    for token_type, value in self._lexer.get_tokens(text)
-                )
+                tokens = list(self._lexer.get_tokens(text))
+                pieces = ((value, _style_id_for(token_type)) for token_type, value in tokens)
             pos = 0
             for value, style_id in pieces:
                 length = len(value.encode("utf-8"))
@@ -800,13 +805,15 @@ class CodeEditor(ScintillaEdit):
                     self.setStyling(length, style_id)
                 pos += length
 
+            levels = None
             if udl_spans is not None:
                 levels = self._udl_interpreter.compute_fold_levels(text, udl_spans)
-            else:
-                # Pygments-lexed buffers have no fold-flipper data to draw
-                # from -- reset to a flat, headerless margin instead of
-                # leaving stale fold markers from a previously UDL-lexed tab.
-                levels = [FOLD_LEVEL_BASE] * (self.current_text().count("\n") + 1)
+            elif tokens is not None:
+                levels = folding.fold_levels(self.language_name(), text, tokens)
+            if levels is None:
+                # Flat, headerless levels rather than stale fold markers
+                # from a previous language.
+                levels = [FOLD_LEVEL_BASE] * (text.count("\n") + 1)
             for line, level in enumerate(levels):
                 self.setFoldLevel(line, level)
         finally:

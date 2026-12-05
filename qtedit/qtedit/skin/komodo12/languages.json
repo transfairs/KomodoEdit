@@ -949,6 +949,516 @@
   "nnCrontab": ".tab",
   "reStructuredText": ".rst"
  },
+ "folding": {
+  "APDL": {
+   "foldable": false,
+   "lexer": "APDL"
+  },
+  "ASN1": {
+   "foldable": false,
+   "lexer": "ASN1"
+  },
+  "ActionScript": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Ada": {
+   "foldable": false,
+   "lexer": "ADA"
+  },
+  "AngularJS": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Apache": {
+   "foldable": false,
+   "lexer": "CONF"
+  },
+  "Assembler": {
+   "foldable": false,
+   "lexer": "ASM"
+  },
+  "AutoIt": {
+   "foldable": false,
+   "lexer": "AU3"
+  },
+  "Avenue": {
+   "foldable": false,
+   "lexer": "AVE"
+  },
+  "Baan": {
+   "foldable": false,
+   "lexer": "BAAN"
+  },
+  "Bash": {
+   "foldable": true,
+   "lexer": "BASH"
+  },
+  "Batch": {
+   "foldable": false,
+   "lexer": "BATCH"
+  },
+  "BlitzBasic": {
+   "foldable": true,
+   "lexer": "BLITZBASIC"
+  },
+  "Bullant": {
+   "foldable": false,
+   "lexer": "BULLANT"
+  },
+  "C#": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "C++": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "CLW": {
+   "foldable": false,
+   "lexer": "CLW"
+  },
+  "CMake": {
+   "foldable": false,
+   "lexer": "CMAKE"
+  },
+  "CSS": {
+   "foldable": true,
+   "lexer": "CSS"
+  },
+  "Cobol": {
+   "foldable": false,
+   "lexer": "COBOL"
+  },
+  "CoffeeScript": {
+   "foldable": true,
+   "lexer": "COFFEESCRIPT"
+  },
+  "ConTeX": {
+   "foldable": false,
+   "lexer": "TEX"
+  },
+  "Csound": {
+   "foldable": true,
+   "lexer": "CSOUND"
+  },
+  "Diff": {
+   "foldable": true,
+   "lexer": "DIFF"
+  },
+  "Django": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Docker": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "EJS": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "EScript": {
+   "foldable": false,
+   "lexer": "ESCRIPT"
+  },
+  "Eiffel": {
+   "foldable": true,
+   "lexer": "EIFFELKW"
+  },
+  "Erlang": {
+   "foldable": false,
+   "lexer": "ERLANG"
+  },
+  "Errors": {
+   "foldable": false,
+   "lexer": "ERRORLIST"
+  },
+  "Flagship": {
+   "foldable": true,
+   "lexer": "FLAGSHIP"
+  },
+  "Forth": {
+   "foldable": false,
+   "lexer": "FORTH"
+  },
+  "Fortran": {
+   "foldable": true,
+   "lexer": "FORTRAN"
+  },
+  "Fortran 77": {
+   "foldable": true,
+   "lexer": "F77"
+  },
+  "FreeBasic": {
+   "foldable": true,
+   "lexer": "FREEBASIC"
+  },
+  "GetText": {
+   "foldable": false,
+   "lexer": "PO"
+  },
+  "Go": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "Gui4Cli": {
+   "foldable": true,
+   "lexer": "GUI4CLI"
+  },
+  "HLSL": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "HTML": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "HTML5": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Haml": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Handlebars": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Haskell": {
+   "foldable": true,
+   "lexer": "HASKELL"
+  },
+  "IDL": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "Ini": {
+   "foldable": false,
+   "lexer": "PROPERTIES"
+  },
+  "JSERB": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "JSON": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "JSX": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Java": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "JavaScript": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "Jinja2": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Kix": {
+   "foldable": false,
+   "lexer": "KIX"
+  },
+  "Komodo Snippet": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "LaTeX": {
+   "foldable": false,
+   "lexer": "TEX"
+  },
+  "LaravelBlade": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Less": {
+   "foldable": true,
+   "lexer": "CSS"
+  },
+  "Lisp": {
+   "foldable": true,
+   "lexer": "LISP"
+  },
+  "Lot": {
+   "foldable": false,
+   "lexer": "LOT"
+  },
+  "Lout": {
+   "foldable": false,
+   "lexer": "LOUT"
+  },
+  "Lua": {
+   "foldable": true,
+   "lexer": "LUA"
+  },
+  "MMIXAL": {
+   "foldable": false,
+   "lexer": "MMIXAL"
+  },
+  "MSSQL": {
+   "foldable": true,
+   "lexer": "MSSQL"
+  },
+  "MXML": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Makefile": {
+   "foldable": false,
+   "lexer": "MAKEFILE"
+  },
+  "Markdown": {
+   "foldable": false,
+   "lexer": "MARKDOWN"
+  },
+  "Mason": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Matlab": {
+   "foldable": true,
+   "lexer": "MATLAB"
+  },
+  "Metapost": {
+   "foldable": false,
+   "lexer": "METAPOST"
+  },
+  "Mustache": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "MySQL": {
+   "foldable": true,
+   "lexer": "SQL"
+  },
+  "Nimrod": {
+   "foldable": false,
+   "lexer": "PYTHON"
+  },
+  "Node.js": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "Nsis": {
+   "foldable": false,
+   "lexer": "NSIS"
+  },
+  "Objective Caml": {
+   "foldable": true,
+   "lexer": "CAML"
+  },
+  "Octave": {
+   "foldable": true,
+   "lexer": "OCTAVE"
+  },
+  "PHP": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "PL-SQL": {
+   "foldable": true,
+   "lexer": "SQL"
+  },
+  "POVRay": {
+   "foldable": true,
+   "lexer": "POV"
+  },
+  "Pascal": {
+   "foldable": true,
+   "lexer": "PASCAL"
+  },
+  "Perl": {
+   "foldable": true,
+   "lexer": "PERL"
+  },
+  "PostScript": {
+   "foldable": false,
+   "lexer": "PS"
+  },
+  "PowerBasic": {
+   "foldable": true,
+   "lexer": "POWERBASIC"
+  },
+  "PowerPro": {
+   "foldable": false,
+   "lexer": "POWERPRO"
+  },
+  "PowerShell": {
+   "foldable": true,
+   "lexer": "POWERSHELL"
+  },
+  "PureBasic": {
+   "foldable": true,
+   "lexer": "PUREBASIC"
+  },
+  "Python": {
+   "foldable": true,
+   "lexer": "PYTHON"
+  },
+  "Python3": {
+   "foldable": true,
+   "lexer": "PYTHON"
+  },
+  "R": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "REBOL": {
+   "foldable": true,
+   "lexer": "REBOL"
+  },
+  "RHTML": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Regex": {
+   "foldable": false,
+   "lexer": "NULL"
+  },
+  "Ruby": {
+   "foldable": true,
+   "lexer": "RUBY"
+  },
+  "Rx": {
+   "foldable": false,
+   "lexer": "NULL"
+  },
+  "SCSS": {
+   "foldable": true,
+   "lexer": "CSS"
+  },
+  "SML": {
+   "foldable": true,
+   "lexer": "SML"
+  },
+  "SQL": {
+   "foldable": true,
+   "lexer": "SQL"
+  },
+  "Sass": {
+   "foldable": false,
+   "lexer": "CSS"
+  },
+  "Scheme": {
+   "foldable": true,
+   "lexer": "LISP"
+  },
+  "Scriptol": {
+   "foldable": false,
+   "lexer": "SCRIPTOL"
+  },
+  "Smalltalk": {
+   "foldable": false,
+   "lexer": "SMALLTALK"
+  },
+  "Sorcus": {
+   "foldable": false,
+   "lexer": "SORCUS"
+  },
+  "Specman-E": {
+   "foldable": false,
+   "lexer": "SPECMAN"
+  },
+  "Swift": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "TACL": {
+   "foldable": false,
+   "lexer": "TACL"
+  },
+  "TADS3": {
+   "foldable": true,
+   "lexer": "TADS3"
+  },
+  "TAL": {
+   "foldable": false,
+   "lexer": "TAL"
+  },
+  "Tcl": {
+   "foldable": true,
+   "lexer": "TCL"
+  },
+  "TeX": {
+   "foldable": false,
+   "lexer": "TEX"
+  },
+  "TemplateToolkit": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Text": {
+   "foldable": false,
+   "lexer": "NULL"
+  },
+  "TracWiki": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "Twig": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "TypeScript": {
+   "foldable": true,
+   "lexer": "CPP"
+  },
+  "VBScript": {
+   "foldable": false,
+   "lexer": "VB"
+  },
+  "VHDL": {
+   "foldable": true,
+   "lexer": "VHDL"
+  },
+  "Verilog": {
+   "foldable": true,
+   "lexer": "VERILOG"
+  },
+  "VisualBasic": {
+   "foldable": false,
+   "lexer": "VB"
+  },
+  "XBL": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "XML": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "XSLT": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "XUL": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "YAML": {
+   "foldable": true,
+   "lexer": "YAML"
+  },
+  "epMojo": {
+   "foldable": true,
+   "lexer": "UDL"
+  },
+  "nnCrontab": {
+   "foldable": false,
+   "lexer": "NNCRONTAB"
+  },
+  "reStructuredText": {
+   "foldable": false,
+   "lexer": "UDL"
+  }
+ },
  "indentation": {
   "APDL": {
    "dedenting_statements": [],
@@ -2122,6 +2632,7 @@
    ],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "TACL": {
