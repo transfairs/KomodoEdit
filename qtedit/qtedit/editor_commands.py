@@ -900,3 +900,40 @@ def undo(ed):
     ed.undo()
     if target:
         ed.setEmptySelection(target)
+
+
+# Brace highlighting (SciMoz::BraceMatch, src/SciMoz/nsSciMoz.cxx) ---------
+
+BRACES = "[](){}"
+
+
+def find_matching_brace(ed):
+    """SciMoz::FindMatchingBracePosition, sloppy: a brace before the
+    caret, else one after it. Returns (brace, opposite), -1 for none."""
+    pos = ed.currentPos()
+    length = ed.length()
+    brace = -1
+    if length > 0 and pos > 0 and ed.positionBefore(pos) == pos - 1:
+        if chr(ed.charAt(pos - 1) & 0xFF) in BRACES:
+            brace = pos - 1
+    if brace < 0 and pos < length and chr(ed.charAt(pos) & 0xFF) in BRACES:
+        brace = pos
+    if brace < 0:
+        return -1, -1
+    return brace, ed.braceMatch(brace, 0)
+
+
+def brace_match(ed):
+    """SciMoz::BraceMatch: highlight the brace at the caret and its match
+    (or mark it bad), and the indentation guide between them. Python's
+    ":" mode needs Komodo's Python lexer's fold levels and isn't ported."""
+    brace, opposite = find_matching_brace(ed)
+    if brace != -1 and opposite == -1:
+        ed.braceBadLight(brace)
+        ed.setHighlightGuide(0)
+        return
+    ed.braceHighlight(brace, opposite)
+    if brace == -1:
+        ed.setHighlightGuide(0)
+    else:
+        ed.setHighlightGuide(min(ed.column(brace), ed.column(opposite)))

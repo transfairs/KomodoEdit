@@ -13,7 +13,7 @@ import math
 import os
 import re
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
@@ -158,6 +158,12 @@ MARGIN_BACKGROUND = 0x242020  # linenumbers.back == Colors.caretLineBack
 MARGIN_FOREGROUND = 0x969896  # linenumbers.fore
 SELECTION_BACKGROUND = 0x4C4444  # Colors.selBack
 CARET_COLOR = 0xFFFFFF
+# Default.ksf: bracehighlight {'back': 4998212, 'fore': 16777215},
+# bracebad {'fore': 11051168}.
+BRACE_LIGHT_FORE, BRACE_LIGHT_BACK = 0xFFFFFF, 0x4C4444
+BRACE_BAD_FORE = 0xA8A0A0
+# views-buffer.xml _onUpdateUI: brace matching 200ms after the last update.
+BRACE_MATCH_DELAY_MS = 200
 
 # (Pygments token, Scintilla style id, foreground 0xBBGGRR)
 # Komodo's Default.ksf doesn't set `bold` on any of these (only on
@@ -361,6 +367,14 @@ class CodeEditor(ScintillaEdit):
         self.setCaretLineVisible(True)
         self.setCaretLineBack(MARGIN_BACKGROUND)
         self.setSelBack(True, SELECTION_BACKGROUND)
+        self.styleSetFore(Scintilla.StylesCommon.BraceLight, BRACE_LIGHT_FORE)
+        self.styleSetBack(Scintilla.StylesCommon.BraceLight, BRACE_LIGHT_BACK)
+        self.styleSetFore(Scintilla.StylesCommon.BraceBad, BRACE_BAD_FORE)
+        self._brace_timer = QTimer(self)
+        self._brace_timer.setSingleShot(True)
+        self._brace_timer.setInterval(BRACE_MATCH_DELAY_MS)
+        self._brace_timer.timeout.connect(lambda: editor_commands.brace_match(self))
+        self.updateUi.connect(lambda _updated: self._brace_timer.start())
 
         self.setMarginTypeN(LINE_NUMBER_MARGIN, Scintilla.MarginType.Number)
         self.setMarginMaskN(LINE_NUMBER_MARGIN, 0)

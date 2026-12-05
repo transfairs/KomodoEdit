@@ -259,6 +259,38 @@ class CutCopyTestCase(EditorTestCase):
         self.assertEqual((self.text(), self.clipboard()), ("e\ntwo\n", "on"))
 
 
+class BraceMatchTestCase(EditorTestCase):
+    """SciMoz::BraceMatch: the brace before the caret wins, else the one
+    after it."""
+
+    def test_find(self):
+        self.set_text("f(a[1]) x")
+        for pos, expected in ((2, (1, 6)), (1, (1, 6)), (6, (5, 3)), (7, (6, 1)), (9, (-1, -1))):
+            self.editor.gotoPos(pos)
+            self.assertEqual(ec.find_matching_brace(self.editor), expected, pos)
+        self.set_text("f(a")
+        self.editor.gotoPos(2)
+        self.assertEqual(ec.find_matching_brace(self.editor), (1, -1))
+
+    def test_guide(self):
+        self.set_text("if (x) {\n    y();\n    }")
+        self.editor.gotoPos(self.editor.length())
+        ec.brace_match(self.editor)
+        self.assertEqual(self.editor.highlightGuide(), 4)
+        self.editor.gotoPos(0)
+        ec.brace_match(self.editor)
+        self.assertEqual(self.editor.highlightGuide(), 0)
+
+    def test_after_typing(self):
+        self.set_text("")
+        self.editor.gotoPos(0)
+        self.editor.show()
+        self.editor.addText(2, "()")
+        self.editor.repaint()  # Scintilla reports SCN_UPDATEUI while painting
+        _app.processEvents()
+        self.assertTrue(self.editor._brace_timer.isActive())
+
+
 class ReflowTestCase(EditorTestCase):
     TEXT = ("This is a long paragraph which is useful in testing reflow\n"
             "and it continues here.\n"
