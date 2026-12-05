@@ -517,19 +517,40 @@ class GeckoLabel(QLabel):
         painter.end()
 
 
-def _status_toolbar(object_name, content_height=None):
+class _ClippingBar(QWidget):
+    """A toolbar that never forces its pane wider: when the pane is
+    narrower than the contents, they keep their size and are cut off on
+    the right, as a XUL hbox overflows."""
+
+    def __init__(self):
+        super().__init__()
+        self.inner = QWidget(self)
+
+    def minimumSizeHint(self):
+        return QSize(0, self.inner.minimumSizeHint().height())
+
+    def sizeHint(self):
+        return self.inner.sizeHint()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.inner.setGeometry(0, 0, max(self.width(), self.inner.minimumSizeHint().width()),
+                               self.height())
+
+
+def status_toolbar(object_name, content_height=None):
     """.status-toolbar { height: 27px; padding: 2px }, #202024. XUL's
     height is the content box; `content_height` overrides it where the
     toolbar's buttons are taller (#placesToolbar: 29px in Komodo 12.10)."""
     rule = komodo_stylesheet().rule(".status-toolbar")
     padding = int(rule.get("padding", "2px").rstrip("px"))
     height = content_height or int(rule.get("height", "27px").rstrip("px"))
-    bar = QWidget()
+    bar = _ClippingBar()
     bar.setObjectName(object_name)
     bar.setProperty("koStatusToolbar", True)
     bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     bar.setFixedHeight(height + 2 * padding)
-    layout = QHBoxLayout(bar)
+    layout = QHBoxLayout(bar.inner)
     layout.setContentsMargins(padding, padding, padding, padding)
     layout.setSpacing(0)
     return bar, layout
@@ -552,7 +573,7 @@ class SubpanelHandle(QSplitterHandle):
         border.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         border.setFixedHeight(1)
         layout.addWidget(border)
-        bar, bar_layout = _status_toolbar("placesSubpanelSplitterHbox")
+        bar, bar_layout = status_toolbar("placesSubpanelSplitterHbox")
         self.label = GeckoLabel(LABELS["projects"])
         self.label.setObjectName("placesSubpanelSplitterProjectLabel")
         # Measured in Komodo 12.10: the label's text starts 4px in.
@@ -617,7 +638,7 @@ class PlacesPanel(QWidget):
         self.project = None  # set by the main window: has .base_dir
 
         # #placesToolbar
-        toolbar, toolbar_layout = _status_toolbar("placesToolbar", PLACES_TOOLBAR_CONTENT)
+        toolbar, toolbar_layout = status_toolbar("placesToolbar", PLACES_TOOLBAR_CONTENT)
         self.root_button = ToolbarMenuButton()
         self.root_button.setObjectName("placesRootButton")
         self._root_menu = QMenu(self)
@@ -747,6 +768,21 @@ class PlacesPanel(QWidget):
         self._prefs.set(PLACE_PREF, path)
         self.place_changed.emit(path)
         return True
+
+    def show_file(self, path):
+        """cmd_placeView_showCurrent_TabInPlaces: reveal a file, moving
+        the place to its folder when it lies outside the current one."""
+        path = os.path.normpath(os.path.abspath(path))
+        if not self._place or not path.startswith(self._place.rstrip(os.sep) + os.sep):
+            self.set_place(os.path.dirname(path))
+        index = self.filter_model.mapFromSource(self._fs_model.index(path))
+        if index.isValid():
+            parent = index.parent()
+            while parent.isValid() and parent != self.tree.rootIndex():
+                self.tree.expand(parent)
+                parent = parent.parent()
+            self.tree.setCurrentIndex(index)
+            self.tree.scrollTo(index)
 
     def go_up(self):
         """goUpOneFolder."""

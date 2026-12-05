@@ -401,7 +401,7 @@ QTreeView, QTreeWidget, QListView {{
     selection-background-color: {tree_selected["background"]};
     selection-color: {tree_selected["color"]};
 }}
-QTreeView[koBgTransparent="true"] {{
+QTreeView[koBgTransparent="true"], QListView[koBgTransparent="true"] {{
     background: {tree_transparent["background"]};
 }}
 QWidget[koStatusToolbar="true"] {{

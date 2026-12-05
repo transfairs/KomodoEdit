@@ -1,7 +1,7 @@
 import os
 
 from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QUrl
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap,
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
@@ -56,6 +56,7 @@ from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
+from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
 from qtedit.places import PLACE_PREF, PlacesPanel
 from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
@@ -403,9 +404,8 @@ class MainWindow(QMainWindow):
             "cmd_toggleToolbars": Command(
                 lambda: self._toolbar.setVisible(not self._toolbar.isVisible()),
                 checked=lambda: self._toolbar.isVisible()),
-            "cmd_toggleTabBar": Command(
-                lambda: self.tabs.tabBar().setVisible(not self.tabs.tabBar().isVisible()),
-                checked=lambda: self.tabs.tabBar().isVisible()),
+            "cmd_toggleTabBar": Command(self._toggle_tab_bar,
+                                        checked=lambda: self.tabs.tabBar().isVisible()),
             "cmd_viewWhitespace": view_toggle(
                 lambda e: e.viewWS(), lambda e, on: e.setViewWS(1 if on else 0)),
             "cmd_viewIndentationGuides": view_toggle(
@@ -1156,16 +1156,100 @@ class MainWindow(QMainWindow):
         self.left_pane.add_widget("placesViewbox", "Places", self._places)
 
         # modules/openfiles overlay.xul: insertafter="placesViewbox".
-        self._open_files = OpenFilesView(self.tabs)
+        self._open_files = OpenFilesView(
+            self.tabs, prefs, self._describe_tab, self._open_files_icon,
+            project_dir=lambda: self._project.base_dir if self._project is not None else None)
         self._open_files.activated.connect(self._activate_open_file)
+        self._open_files.close_requested.connect(self._close_tab_widgets)
+        self._open_files.close_all_requested.connect(lambda: self._commands["cmd_closeAll"].run())
+        self._open_files.context_menu_requested.connect(self._show_tab_context_menu)
         self.tabs.tabBar().tabs_changed.connect(self._open_files.refresh)
-        self.tabs.currentChanged.connect(lambda _index: self._open_files.refresh())
+        self.tabs.currentChanged.connect(lambda _index: (self._open_files.note_current(),
+                                                         self._open_files.refresh()))
         self.left_pane.add_widget("openfilesViewbox", OPEN_FILES_LABEL, self._open_files)
+        # openfiles.js init: the editor tab bar's visibility is its pref.
+        self.tabs.tabBar().setVisible(prefs.get(OPEN_FILES_SHOW_TAB_BAR) is not False)
+        self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.tabBar().customContextMenuRequested.connect(
+            lambda pos: self._show_tab_context_menu(
+                self.tabs.tabBar().tabAt(pos), self.tabs.tabBar().mapToGlobal(pos)))
 
         for candidate in (place, prefs.get(PLACE_PREF), os.path.expanduser("~")):
             if candidate and self._places.set_place(candidate, record=False):
                 break
         self._show_project_tree()
+
+    def _toggle_tab_bar(self):
+        """openfiles setTabBarVisibility: remembered in its pref."""
+        show = not self.tabs.tabBar().isVisible()
+        self.tabs.tabBar().setVisible(show)
+        get_global_prefs().set(OPEN_FILES_SHOW_TAB_BAR, show)
+
+    def _describe_tab(self, widget):
+        """What the Open Files list shows of a tab's view."""
+        is_editor = isinstance(widget, CodeEditor)
+        return {
+            "title": getattr(widget, "tab_title", None) or self.tabs.tabText(self.tabs.indexOf(widget)),
+            "path": os.path.abspath(widget.filepath) if getattr(widget, "filepath", None) else "",
+            "language": widget.language_name() or "Text" if is_editor else "",
+            "is_editor": is_editor,
+            "dirty": bool(is_editor and widget.modify()),
+        }
+
+    def _open_files_icon(self, view):
+        if view.is_editor:
+            return file_icon(view.language)
+        return self.tabs.tabIcon(self.tabs.indexOf(view.widget))
+
+    def _close_tab_widgets(self, widgets):
+        """openfiles onClickItemClose / onClickGroupClose."""
+        if not self._offer_to_save([w for w in widgets if isinstance(w, CodeEditor)]):
+            return
+        for widget in widgets:
+            index = self.tabs.indexOf(widget)
+            if index >= 0:
+                self._close_tab(index, offer_to_save=False)
+
+    def _show_tab_context_menu(self, index, global_pos):
+        """komodo.p.xul #tabContextMenu, with morekomodo's path items and
+        places' "Show In Places". It acts on the current view, so the
+        clicked tab is selected first, as a click on it would."""
+        if index < 0:
+            return
+        self.tabs.setCurrentIndex(index)
+        widget = self.tabs.widget(index)
+        path = os.path.abspath(widget.filepath) if getattr(widget, "filepath", None) else None
+        menu = QMenu(self)
+
+        def command(label, command_id, parent=menu):
+            cmd = self._commands[command_id]
+            action = parent.addAction(label)
+            action.triggered.connect(lambda _c=False: cmd.run())
+            if cmd.enabled is not None:
+                action.setEnabled(bool(cmd.enabled()))
+
+        command("Close", "cmd_bufferClose")
+        command("Close Others", "cmd_bufferCloseOthers")
+        command("Close All", "cmd_closeAll")
+        menu.addSeparator()
+        clipboard = QGuiApplication.clipboard()
+        for label, text in (("Copy Full Path", path),
+                            ("Copy File Name", path and os.path.basename(path)),
+                            ("Copy Directory Name", path and os.path.dirname(path))):
+            action = menu.addAction(label)
+            action.setEnabled(bool(text))
+            action.triggered.connect(lambda _c=False, t=text: clipboard.setText(t))
+        menu.addSeparator()
+        actions = menu.addMenu("File Actions")
+        command("Save", "cmd_save", actions)
+        command("Save As...", "cmd_saveAs", actions)
+        command("Revert", "cmd_revert", actions)
+        menu.addSeparator()
+        show = menu.addAction("Show In Places")
+        show.setEnabled(bool(path))
+        show.triggered.connect(lambda: (self._places.show_file(path),
+                                        self.left_pane.show_widget("placesViewbox")))
+        menu.exec(global_pos)
 
     def _activate_open_file(self, index):
         self.tabs.setCurrentIndex(index)
