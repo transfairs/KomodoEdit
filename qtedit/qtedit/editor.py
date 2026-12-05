@@ -303,10 +303,12 @@ class CodeEditor(ScintillaEdit):
         # Same split as koScintillaSchemeService: floor above, ceil below.
         # Komodo's GTK Scintilla also rounds the font's ascent and descent
         # up separately, while the Qt platform layer rounds their sum
-        # (DejaVu Sans Mono 11pt: 14 + 4 = 18 vs round(17.45) = 17), so the
-        # difference goes below to match Komodo's 20px line pitch.
-        self.setExtraAscent(LINE_SPACING // 2)
-        self.setExtraDescent(LINE_SPACING - LINE_SPACING // 2 + _gtk_line_height_correction())
+        # (DejaVu Sans Mono 11pt: 14 + 4 = 18 vs round(17.45) = 17). The
+        # lost pixel is the ascent's (pixel-compared: the text sat 1px
+        # high), so the difference goes above, for Komodo's 20px line
+        # pitch and baseline.
+        self.setExtraAscent(LINE_SPACING // 2 + _gtk_line_height_correction())
+        self.setExtraDescent(LINE_SPACING - LINE_SPACING // 2)
         self.styleClearAll()
         for _token, style_id, color in TOKEN_STYLES:
             self.styleSetFore(style_id, color)

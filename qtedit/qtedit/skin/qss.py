@@ -460,12 +460,20 @@ def apply(app):
     app.setStyle("Fusion")
     app.setPalette(build_palette())
     ui_font = gecko_ui_font(app.font())
-    app.setFont(ui_font)
-    rem_px = app.font().pixelSize()
+    # The app font keeps default hinting: Scintilla's Qt layer builds every
+    # editor font from a default-constructed QFont (= the app font), and
+    # full hinting there changes the code text and its line height
+    # (DejaVu Sans Mono 11pt: 14 + 4 instead of 13.92 + 3.53). Widgets get
+    # the hinted UI font through the "QWidget" class entry below.
+    app_font = QFont(ui_font)
+    app_font.setHintingPreference(QFont.HintingPreference.PreferDefaultHinting)
+    app.setFont(app_font)
+    rem_px = ui_font.pixelSize()
     if rem_px <= 0:
-        rem_px = app.font().pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
-    app.setStyleSheet(build_qss(rem_px, QFontMetrics(app.font()).height()))
+        rem_px = ui_font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
+    app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
+    QApplication.setFont(ui_font, "QWidget")
     for class_name in _THEMED_FONT_CLASSES:
         font = QFont(ui_font)
         themed_size = QApplication.font(class_name).pointSizeF()
