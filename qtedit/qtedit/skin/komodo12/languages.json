@@ -949,6 +949,1410 @@
   "nnCrontab": ".tab",
   "reStructuredText": ".rst"
  },
+ "indentation": {
+  "APDL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "ASN1": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "ActionScript": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Ada": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "AngularJS": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Apache": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Assembler": {
+   "dedenting_statements": [
+    ".endif"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "AutoIt": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Avenue": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Baan": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Bash": {
+   "dedenting_statements": [
+    "break",
+    "continue",
+    "return"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "if",
+    "for",
+    "until",
+    "while",
+    "else",
+    "then",
+    "do"
+   ],
+   "lineup_close_chars": "}",
+   "lineup_open_chars": "{",
+   "supportsSmartIndent": "keyword"
+  },
+  "Batch": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "BlitzBasic": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "Bullant": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "C#": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "C++": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "CLW": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "CMake": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "CSS": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Cobol": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "CoffeeScript": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{[(:",
+   "indenting_statements": [
+    "case"
+   ],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "python"
+  },
+  "ConTeX": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Csound": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Diff": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Django": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Docker": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "EJS": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "EScript": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Eiffel": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Erlang": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Errors": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Flagship": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Forth": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Fortran": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Fortran 77": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "FreeBasic": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "brace"
+  },
+  "GetText": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Go": {
+   "dedenting_statements": [
+    "goto",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Gui4Cli": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "HLSL": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "case"
+   ],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "HTML": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "HTML5": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Haml": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "text"
+  },
+  "Handlebars": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Haskell": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "IDL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Ini": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "JSERB": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "JSON": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "JSX": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Java": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "case"
+   ],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "JavaScript": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Jinja2": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "brace"
+  },
+  "Kix": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Komodo Snippet": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "LaTeX": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "LaravelBlade": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [
+    "@for",
+    "@while",
+    "@if",
+    "@foreach",
+    "@else",
+    "@elseif",
+    "@section",
+    "@unless"
+   ],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "keyword"
+  },
+  "Less": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Lisp": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Lot": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Lout": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Lua": {
+   "dedenting_statements": [
+    "break",
+    "return",
+    "error"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "function",
+    "if",
+    "for",
+    "repeat",
+    "while",
+    "else",
+    "elseif",
+    "do"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "MMIXAL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "MSSQL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "MXML": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Makefile": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Markdown": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Mason": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Matlab": {
+   "dedenting_statements": [
+    "break",
+    "continue",
+    "return",
+    "error"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "function",
+    "if",
+    "for",
+    "parfor",
+    "while",
+    "else",
+    "do",
+    "elseif",
+    "switch",
+    "case",
+    "otherwise"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "Metapost": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Mustache": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "MySQL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "keyword"
+  },
+  "Nimrod": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Node.js": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Nsis": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Objective Caml": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Octave": {
+   "dedenting_statements": [
+    "break",
+    "continue",
+    "return",
+    "error"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "function",
+    "if",
+    "for",
+    "parfor",
+    "while",
+    "else",
+    "do",
+    "elseif",
+    "switch",
+    "case",
+    "otherwise"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "PHP": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "PL-SQL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "keyword"
+  },
+  "POVRay": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Pascal": {
+   "dedenting_statements": [
+    "goto",
+    "halt"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "begin",
+    "record",
+    "repeat",
+    "case"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "Perl": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "brace"
+  },
+  "PostScript": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "PowerBasic": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "PowerPro": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "PowerShell": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "PureBasic": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "Python": {
+   "dedenting_statements": [
+    "raise",
+    "return",
+    "pass",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": ":{[(",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "python"
+  },
+  "Python3": {
+   "dedenting_statements": [
+    "raise",
+    "return",
+    "pass",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": ":{[(",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "python"
+  },
+  "R": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "REBOL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "RHTML": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Regex": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Ruby": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "keyword"
+  },
+  "Rx": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "SCSS": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "SML": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "SQL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "keyword"
+  },
+  "Sass": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "python"
+  },
+  "Scheme": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Scriptol": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Smalltalk": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Sorcus": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Specman-E": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Swift": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue",
+    "fallthrough"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "case"
+   ],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "TACL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "TADS3": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "TAL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Tcl": {
+   "dedenting_statements": [
+    "error",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "TeX": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "TemplateToolkit": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "Text": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "TracWiki": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "Twig": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "TypeScript": {
+   "dedenting_statements": [
+    "throw",
+    "return",
+    "break",
+    "continue"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "VBScript": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "VHDL": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "brace"
+  },
+  "Verilog": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "VisualBasic": {
+   "dedenting_statements": [
+    "exit",
+    "case"
+   ],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [
+    "do",
+    "for",
+    "while",
+    "if",
+    "sub",
+    "with",
+    "class",
+    "function",
+    "select",
+    "property",
+    "else"
+   ],
+   "lineup_close_chars": ")]}",
+   "lineup_open_chars": "([{",
+   "supportsSmartIndent": "keyword"
+  },
+  "XBL": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "XML": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "XSLT": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "XUL": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "YAML": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": ":",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "python"
+  },
+  "epMojo": {
+   "dedenting_statements": [],
+   "indent_close_chars": ">",
+   "indent_open_chars": ">",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "",
+   "supportsSmartIndent": "XML"
+  },
+  "nnCrontab": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  },
+  "reStructuredText": {
+   "dedenting_statements": [],
+   "indent_close_chars": "}",
+   "indent_open_chars": "{",
+   "indenting_statements": [],
+   "lineup_close_chars": ")]",
+   "lineup_open_chars": "([",
+   "supportsSmartIndent": "text"
+  }
+ },
  "names": [
   "APDL",
   "ASN1",

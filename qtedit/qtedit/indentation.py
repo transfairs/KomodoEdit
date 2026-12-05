@@ -1,0 +1,429 @@
+"""Komodo's automatic indentation, ported to ScintillaEdit.
+
+Return, Backspace and closing braces behave as in Komodo 12.10:
+
+- cmd_newline / newlineBare / newlineSame / newlineExtra:
+  koLanguageCommandHandler._do_cmd_newline
+- the indent for the new line: KoLanguageBase._computeIndent and
+  _getSmartBraceIndent with _analyzeIndentNeededAtPos, _shouldIndent
+  (Python's variant), _shouldLineUp, _skipOverParentheticalStatement,
+  _statementStartingLineFromPos and _indentingOrDedentingStatement
+  (src/languages/koLanguageServiceBase.py)
+- pressing Return between "{" and "}": insertElectricNewline
+- cmd_backSmart (editBackspaceDedents): koLanguageCommandHandler
+- typing a closing brace on a blank line (editElectricBrace):
+  KoLanguageBase._keyPressed / getIndentForCloseChar
+
+Each language's rules (supportsSmartIndent: "brace", "python", "keyword",
+"text" or "XML", its indent/line-up characters and indenting/dedenting
+statements) come from skin/komodo12/languages.json
+(tools/extract_komodo_languages.py).
+
+Where Komodo asks the lexer whether a brace is an operator, qtedit's
+lexers only tell comments and strings apart from code, so a character
+counts when it is in neither. Not ported: comment continuation and block
+comment endings, Komodo's XML/HTML tag indentation (those languages
+indent like "plain"), keyword languages' block keywords (Ruby's "end").
+Scintilla positions are UTF-8 byte offsets; every character looked at
+here is ASCII, so byte-wise scanning is safe.
+"""
+import json
+import os
+import re
+
+LANGUAGES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12",
+                              "languages.json")
+COMMENT_STYLE = 1  # editor.TOKEN_STYLES / udl.styles: comments
+STRING_STYLE = 2  # strings and regexes
+# KoLanguageBase.matchingSoftChars
+MATCHING_CHARS = {"(": ")", "{": "}", "[": "]", '"': '"', "'": "'"}
+# KoLanguageBase.firstWordRE
+_FIRST_WORD_RE = re.compile(r"\s*(\w+)")
+# Defaults of KoLanguageBase.
+_BASE_RULES = {
+    "supportsSmartIndent": "text", "indent_open_chars": "{", "indent_close_chars": "}",
+    "lineup_open_chars": "([", "lineup_close_chars": ")]",
+    "dedenting_statements": [], "indenting_statements": [],
+}
+
+_rules = None
+
+
+def language_rules(language):
+    """The indentation attributes of a Komodo language (by name)."""
+    global _rules
+    if _rules is None:
+        try:
+            with open(LANGUAGES_PATH, encoding="utf-8") as f:
+                _rules = json.load(f).get("indentation", {})
+        except (OSError, ValueError):
+            _rules = {}
+    return {**_BASE_RULES, **_rules.get(language or "", {})}
+
+
+# Scintilla helpers -------------------------------------------------------
+
+def _char(ed, pos):
+    return chr(ed.charAt(pos) & 0xFF)
+
+
+def _text(ed, start, end):
+    return bytes(ed.textRange(start, end)).decode("utf-8", errors="replace")
+
+
+def _is_code(ed, pos):
+    return ed.styleAt(pos) not in (COMMENT_STYLE, STRING_STYLE)
+
+
+def _indent_width(ed):
+    return ed.indent() or ed.tabWidth()  # 0: Scintilla uses tabWidth
+
+
+def indent_for_line(ed, line, upto=None):
+    start = ed.positionFromLine(line)
+    end = ed.lineEndPosition(line) if upto is None else min(upto, ed.lineEndPosition(line))
+    text = _text(ed, start, end)
+    return text[:len(text) - len(text.lstrip())]
+
+
+def indent_width_for_line(ed, line, upto=None):
+    return len(indent_for_line(ed, line, upto).expandtabs(ed.tabWidth()))
+
+
+def make_indent(ed, width):
+    """scimozindent.makeIndentFromWidth."""
+    if ed.useTabs():
+        tabs, spaces = divmod(width, ed.tabWidth() or 4)
+        return "\t" * tabs + " " * spaces
+    return " " * width
+
+
+def _next_line_indent(ed, line):
+    indent = _indent_width(ed)
+    return (indent_width_for_line(ed, line) // indent + 1) * indent
+
+
+def _dedented(ed, width):
+    indent = _indent_width(ed)
+    level, extra = divmod(width, indent)
+    if level and not extra:
+        level -= 1
+    return make_indent(ed, level * indent)
+
+
+# The analysis ---------------------------------------------------------------
+
+class _Analysis:
+    def __init__(self, ed, rules):
+        self.ed = ed
+        self.rules = rules
+        self.original_pos = ed.currentPos()
+
+    def skip_over_parenthetical(self, pos):
+        """_skipOverParentheticalStatement: from just after a closing
+        line-up brace, the position of its match."""
+        ed, rules = self.ed, self.rules
+        start = ed.positionFromLine(ed.lineFromPosition(pos))
+        p = pos
+        while p > start:
+            p -= 1
+            char = _char(ed, p)
+            if char in rules["lineup_open_chars"] and _is_code(ed, p):
+                return pos
+            if char in rules["lineup_close_chars"] and _is_code(ed, p):
+                match = ed.braceMatch(p, 0)
+                return pos if match == -1 else match
+        return pos
+
+    def statement_start_line(self, position):
+        """_statementStartingLineFromPos: the line the statement that
+        contains `position` starts on (at most 40 lines back)."""
+        ed, rules = self.ed, self.rules
+        line = ed.lineFromPosition(position)
+        start_pos = ed.positionFromLine(max(line - 40, 0))
+        min_indent = indent_width_for_line(ed, line)
+        p = position
+        line_no = line
+        while p > start_pos:
+            p -= 1
+            line_no = ed.lineFromPosition(p)
+            if _char(ed, p) in rules["lineup_close_chars"] and _is_code(ed, p):
+                next_p = self.skip_over_parenthetical(p + 1)
+                line_no = ed.lineFromPosition(next_p)
+                if p + 1 == next_p:
+                    return line_no
+                p = next_p
+                min_indent = indent_width_for_line(ed, ed.lineFromPosition(p))
+                continue
+            if ed.column(p) <= min_indent:
+                if line_no == 0:
+                    return line_no
+                previous = _text(ed, ed.positionFromLine(line_no - 1), ed.lineEndPosition(line_no - 1))
+                if previous.rstrip().endswith("\\"):
+                    p = ed.lineEndPosition(line_no - 1)
+                    min_indent = indent_width_for_line(ed, ed.lineFromPosition(p))
+                    continue
+                return line_no
+        return line_no
+
+    def should_indent(self, pos):
+        """_shouldIndent (with Python's check for "key: [...]")."""
+        ed, rules = self.ed, self.rules
+        line = ed.lineFromPosition(pos)
+        start = ed.positionFromLine(line)
+        for p in range(pos - 1, start - 1, -1):
+            if ed.styleAt(p) == COMMENT_STYLE:
+                continue
+            char = _char(ed, p)
+            if char in " \t":
+                continue
+            if char in rules["indent_open_chars"] and _is_code(ed, p):
+                if (rules["supportsSmartIndent"] == "python" and char == ":"
+                        and _char(ed, pos) in rules["indent_open_chars"]):
+                    break
+                return make_indent(ed, _next_line_indent(ed, self.statement_start_line(pos)))
+            break
+        return None
+
+    def should_line_up(self, pos):
+        """_shouldLineUp: align with an unclosed "(" or "[" above."""
+        ed, rules = self.ed, self.rules
+        line = ed.lineFromPosition(pos)
+        min_indent = indent_width_for_line(ed, line)
+        start_pos = ed.positionFromLine(max(line - 100, 0))
+        p = pos
+        while p > start_pos:
+            p -= 1
+            char = _char(ed, p)
+            if char in rules["lineup_close_chars"] and _is_code(ed, p):
+                match = ed.braceMatch(p, 0)
+                if match == -1:
+                    break
+                p = match
+                min_indent = indent_width_for_line(ed, ed.lineFromPosition(p))
+                continue
+            if char in rules["lineup_open_chars"] and _is_code(ed, p):
+                open_line = ed.lineFromPosition(p)
+                line_end = ed.lineEndPosition(open_line)
+                if _text(ed, p + 1, line_end).strip():
+                    # Something follows the brace: line up with it.
+                    for p2 in range(p + 1, min(pos, line_end)):
+                        if _char(ed, p2) in " \t" or ed.styleAt(p2) == COMMENT_STYLE:
+                            continue
+                        return make_indent(ed, ed.column(p2))
+                elif p == pos - 1:
+                    # The brace ends the line: indent like a block.
+                    return make_indent(ed, _next_line_indent(ed, open_line))
+                else:
+                    return make_indent(ed, ed.column(p) + 1)
+            if ed.column(p) <= min_indent:
+                return None
+        return None
+
+    def indenting_or_dedenting_statement(self, pos):
+        ed, rules = self.ed, self.rules
+        original = self.original_pos
+        if original < ed.length():
+            line_end = ed.lineEndPosition(ed.lineFromPosition(original))
+            if original < line_end and _text(ed, original, line_end).strip():
+                return None  # only at the end of a line (bug 80748)
+        line = self.statement_start_line(pos - 1)
+        text = _text(ed, ed.positionFromLine(line), ed.lineEndPosition(line))
+        first = ed.positionFromLine(line) + len((text[:len(text) - len(text.lstrip())]).encode("utf-8"))
+        if not _is_code(ed, first):
+            return None
+        word = _FIRST_WORD_RE.match(text)
+        if word and word.group(1) in rules["indenting_statements"]:
+            return 1
+        if word and word.group(1) in rules["dedenting_statements"]:
+            # finishProcessingDedentingStatement
+            return _dedented(ed, indent_width_for_line(ed, ed.lineFromPosition(pos)))
+        return None
+
+    def analyze(self, pos):
+        """_analyzeIndentNeededAtPos: None (plain), 1 (indent), -1
+        (dedent) or the indent string."""
+        if self.ed.column(pos) == 0:
+            return None
+        indent = self.should_indent(pos)
+        if indent is not None:
+            return indent
+        jumped = self.skip_over_parenthetical(pos)
+        if jumped != pos:
+            return self.analyze(jumped)
+        indent = self.should_line_up(pos)
+        if indent is not None:
+            return indent
+        return self.indenting_or_dedenting_statement(pos)
+
+    def plain_indent(self):
+        """_getPlainIndent: the indent of the statement's first line, up
+        to the caret."""
+        ed = self.ed
+        line = self.statement_start_line(ed.currentPos())
+        return make_indent(ed, len(indent_for_line(ed, line, ed.currentPos()).expandtabs(ed.tabWidth())))
+
+    def smart_brace_indent(self):
+        ed = self.ed
+        pos = ed.currentPos()
+        if ed.column(pos) == 0:
+            return None
+        analysis = self.analyze(pos)
+        if analysis is None:
+            return self.plain_indent()
+        if analysis in (1, -1):
+            width = indent_width_for_line(ed, self.statement_start_line(pos - 1))
+            if analysis == 1:
+                return make_indent(ed, (width // _indent_width(ed) + 1) * _indent_width(ed))
+            return _dedented(ed, width)
+        return analysis
+
+
+def compute_indent(ed, rules, style):
+    """KoLanguageBase._computeIndent: the indent for a new line at the
+    caret, or None for none."""
+    if style == "none":
+        return ""
+    analysis = _Analysis(ed, rules)
+    if style == "plain":
+        return analysis.plain_indent()
+    kind = rules["supportsSmartIndent"]
+    if kind == "text":
+        pos = ed.currentPos()
+        width = min(indent_width_for_line(ed, ed.lineFromPosition(pos)), ed.column(pos))
+        return make_indent(ed, width)
+    if kind in ("brace", "python", "keyword"):
+        indent = analysis.smart_brace_indent()
+        if indent or kind == "python":
+            return indent
+    # Komodo's XML indentation isn't ported: keep the line's indent.
+    return analysis.plain_indent()
+
+
+# Commands -----------------------------------------------------------------
+
+_SCI_EOL = {0: "\r\n", 1: "\r", 2: "\n"}
+
+
+def newline(ed, rules, style=None, auto_style="smart"):
+    """_do_cmd_newline. `style` None means the editAutoIndentStyle pref
+    (`auto_style`); cmd_newlineBare passes "none", cmd_newlineSame
+    "plain"."""
+    allow_extra_newline = True
+    if style is None:
+        style = auto_style
+    else:
+        allow_extra_newline = style != "plain"
+    ed.beginUndoAction()
+    try:
+        indent = compute_indent(ed, rules, style)
+        line = ed.lineFromPosition(ed.currentPos())
+        line_start = ed.positionFromLine(line)
+        matched_pos = None
+        if _text(ed, line_start, ed.currentPos()).strip():
+            # Drop the blanks around the caret (not on blank lines).
+            while ed.currentPos() > line_start and _char(ed, ed.currentPos() - 1) in " \t":
+                ed.deleteBack()
+            while _char(ed, ed.currentPos()) in " \t" and ed.currentPos() < ed.lineEndPosition(line):
+                ed.clear()
+            pos = ed.currentPos()
+            to_right = _text(ed, pos, ed.lineEndPosition(line))
+            if style != "none" and (len(to_right) == 1 or style == "smart_no_lineup"):
+                opening = _char(ed, pos - 1)
+                closing = MATCHING_CHARS.get(opening)
+                if closing and closing != opening and closing == _char(ed, pos):
+                    matched_pos = pos
+        final = None
+        if matched_pos is not None:
+            final = _electric_newline(ed, rules, style, matched_pos, allow_extra_newline)
+        if final is not None:
+            ed.gotoPos(final)
+        else:
+            ed.newLine()
+            if indent:
+                ed.addText(len(indent.encode("utf-8")), indent)
+    finally:
+        ed.endUndoAction()
+        ed.chooseCaretX()
+
+
+def _electric_newline(ed, rules, style, closing_pos, allow_extra_newline):
+    """insertElectricNewline: Return between "{" and "}" opens a block."""
+    open_pos = closing_pos - 1
+    open_char = _char(ed, open_pos)
+    eol = _SCI_EOL.get(ed.eOLMode(), "\n")
+    analysis = _Analysis(ed, rules)
+    smart = style.startswith("smart") and rules["supportsSmartIndent"] in ("brace", "python", "keyword")
+    if smart and (open_char in rules["indent_open_chars"] or open_char in rules["lineup_open_chars"]):
+        line = analysis.statement_start_line(open_pos)
+        text = eol + make_indent(ed, _next_line_indent(ed, line))
+        final = closing_pos + len(text.encode("utf-8"))
+        text += eol + make_indent(ed, indent_width_for_line(ed, line))
+    else:
+        line = analysis.statement_start_line(closing_pos)
+        width = indent_width_for_line(ed, line)
+        text = eol + make_indent(ed, width)
+        final = closing_pos + len(text.encode("utf-8"))
+        if allow_extra_newline:
+            text += eol + make_indent(ed, width)
+    ed.addText(len(text.encode("utf-8")), text)
+    return final
+
+
+def back_smart(ed, dedent):
+    """_do_cmd_backSmart: in leading blanks, Backspace goes back to the
+    previous indent stop (with editBackspaceDedents, `dedent`)."""
+    if ed.currentPos() != ed.anchor() or not dedent or ed.selections() > 1:
+        ed.deleteBack()
+        return
+    line_start = ed.positionFromLine(ed.lineFromPosition(ed.currentPos()))
+    before = _text(ed, line_start, ed.currentPos())
+    if not before or before.strip():
+        ed.deleteBack()
+        return
+    tab_width = ed.tabWidth()
+    want = (len(before.expandtabs(tab_width)) - 1) // _indent_width(ed) * _indent_width(ed)
+    deleted = 0
+    while True:
+        before = before[:-1]
+        deleted += 1
+        have = len(before.expandtabs(tab_width))
+        if have <= want or before[-1] not in " \t":
+            break
+    ed.beginUndoAction()
+    try:
+        for _ in range(deleted):
+            ed.deleteBack()
+        if have < want:
+            ed.replaceSel(" " * (want - have))
+    finally:
+        ed.endUndoAction()
+
+
+def close_char_typed(ed, rules, char):
+    """_keyPressed / getIndentForCloseChar: a closing brace typed on a
+    blank line moves to the indent of the line its block started on; a
+    closing "(" or "]" to its opening brace's column."""
+    char_pos = ed.currentPos() - 1
+    if char_pos < 0 or not _is_code(ed, char_pos):
+        return
+    indent = None
+    if char in rules["indent_close_chars"]:
+        match = ed.braceMatch(char_pos, 0)
+        if match == -1:
+            return
+        indent = indent_for_line(ed, _Analysis(ed, rules).statement_start_line(match))
+    elif char in rules["lineup_close_chars"]:
+        match = ed.braceMatch(char_pos, 0)
+        if match == -1:
+            return
+        proposed = ed.column(match)
+        if proposed < ed.lineIndentation(ed.lineFromPosition(char_pos)):
+            indent = make_indent(ed, proposed)
+    if indent is None:
+        return
+    start = ed.positionFromLine(ed.lineFromPosition(char_pos))
+    if not _text(ed, start, char_pos).strip():
+        ed.setTargetRange(start, char_pos)
+        ed.replaceTarget(len(indent.encode("utf-8")), indent)
+

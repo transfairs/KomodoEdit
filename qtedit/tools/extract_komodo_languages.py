@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Snapshot Komodo's language names, comment delimiters and default extensions.
+"""Snapshot Komodo's language names, comment delimiters, default extensions
+and the attributes its smart indentation is driven by (supportsSmartIndent,
+_indent_open_chars, _lineup_open_chars, _dedenting_statements, ...).
 
 Komodo defines `commentDelimiterInfo` as a class attribute on its language
 classes (src/languages, src/udl/skel, src/modules), inheriting it through
@@ -20,6 +22,9 @@ CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:", re.M)
 NAME_RE = re.compile(r"^    name\s*=\s*([\"'])(.+?)\1", re.M)
 COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
 EXT_RE = re.compile(r"^    defaultExtension\s*=\s*(None|([\"'])(.*?)\2)", re.M)
+INDENT_ATTRS = ("supportsSmartIndent", "_indent_open_chars", "_indent_close_chars", "_lineup_open_chars",
+                "_lineup_close_chars", "_dedenting_statements", "_indenting_statements")
+INDENT_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(INDENT_ATTRS), re.M)
 
 # Test fixtures and the SDK template aren't real languages.
 SKIP_DIRS = ("/test/", "/sdk/")
@@ -59,6 +64,16 @@ def scan_file(path):
         if ext:
             # None (no extension) stays distinct from "not defined here".
             info["ext"] = ext.group(3) if ext.group(2) else ""
+        for match in INDENT_RE.finditer(body):
+            rest = body[match.end():]
+            if rest.startswith("["):
+                literal = rest[:rest.index("]") + 1]
+            else:
+                literal = rest.split("\n", 1)[0].split("#", 1)[0].strip()
+            try:
+                info.setdefault(match.group(1), ast.literal_eval(literal))
+            except (ValueError, SyntaxError):
+                pass  # computed, not a literal
         comment = COMMENT_RE.search(body)
         if comment:
             literal = _balanced(body, body.index("{", comment.end()))
@@ -114,9 +129,14 @@ def main(argv):
             ext = resolve(classes, class_name, "ext")
             if ext is not None:
                 extensions[info["name"]] = ext
+    indentation = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            attrs = {attr.lstrip("_"): resolve(classes, class_name, attr) for attr in INDENT_ATTRS}
+            indentation[info["name"]] = {k: v for k, v in attrs.items() if v is not None}
     names = sorted({info["name"] for info in classes.values() if "name" in info})
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
-               "extensions": extensions},
+               "extensions": extensions, "indentation": indentation},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

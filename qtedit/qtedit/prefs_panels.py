@@ -57,6 +57,8 @@ SUPPORTED_PREFS = {
     "enableMultipleSelectionMouse",
     # editor_commands.cut/copy
     "editSmartCutCopyWithoutSelection",
+    # indentation.py
+    "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

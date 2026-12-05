@@ -13,14 +13,14 @@ import math
 import os
 import re
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands
+from qtedit import editor_commands, indentation
 from qtedit import file_associations
 from qtedit.prefs import get_global_prefs
 from qtedit.udl import styles as udl_styles
@@ -431,6 +431,7 @@ class CodeEditor(ScintillaEdit):
         self.cut_buffer = ""
 
         self._prefs = get_global_prefs()
+        self.charAdded.connect(self._on_char_added)
         self._apply_editor_prefs()
         self._prefs.changed.connect(self._on_pref_changed)
 
@@ -481,6 +482,44 @@ class CodeEditor(ScintillaEdit):
             e.setAdditionalSelectionTyping(True)),
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
+
+    # Komodo's editor keybindings for Return and Backspace
+    # (cmd_newline*, cmd_backSmart): automatic indentation.
+    _NEWLINE_STYLES = {
+        Qt.KeyboardModifier.NoModifier: None,  # cmd_newline: editAutoIndentStyle
+        Qt.KeyboardModifier.ShiftModifier: None,  # cmd_newlineExtra
+        Qt.KeyboardModifier.ControlModifier: "none",  # cmd_newlineBare
+        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier: "plain",  # newlineSame
+    }
+
+    def indent_rules(self):
+        return indentation.language_rules(self.language_name())
+
+    def keyPressEvent(self, event):
+        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not self.autoCActive()
+                and self.selections() == 1 and modifiers in self._NEWLINE_STYLES):
+            if self.callTipActive():
+                self.callTipCancel()
+            indentation.newline(self, self.indent_rules(), self._NEWLINE_STYLES[modifiers],
+                                self._prefs.get("editAutoIndentStyle") or "smart")
+            self.scrollCaret()
+            return
+        if (event.key() == Qt.Key.Key_Backspace and modifiers == Qt.KeyboardModifier.NoModifier
+                and not self.autoCActive()):
+            indentation.back_smart(self, bool(self._prefs.get("editBackspaceDedents")))
+            self.scrollCaret()
+            return
+        super().keyPressEvent(event)
+
+    def _on_char_added(self, ch):
+        """views-buffer.xml: keyPressed() for electric braces."""
+        if ch > 127 or not self._prefs.get("editElectricBrace") or self.selections() > 1:
+            return
+        char = chr(ch)
+        rules = self.indent_rules()
+        if char in rules["indent_close_chars"] or char in rules["lineup_close_chars"]:
+            indentation.close_char_typed(self, rules, char)
 
     def _apply_editor_prefs(self):
         for apply in dict.fromkeys(self._PREF_APPLIERS.values()):
