@@ -59,6 +59,8 @@ SUPPORTED_PREFS = {
     "editSmartCutCopyWithoutSelection",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace",
+    # soft_chars.py
+    "editSmartSoftCharacters", "enableSmartSoftCharactersInsideLine", "enableSmartTabSkipsSoftCharacters",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

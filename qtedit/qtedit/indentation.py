@@ -33,6 +33,7 @@ import re
 
 LANGUAGES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12",
                               "languages.json")
+SOFT_CHAR_INDICATOR = 17  # soft_chars.INDICATOR (koILintResult.DECORATOR_SOFT_CHAR)
 COMMENT_STYLE = 1  # editor.TOKEN_STYLES / udl.styles: comments
 STRING_STYLE = 2  # strings and regexes
 # KoLanguageBase.matchingSoftChars
@@ -328,13 +329,17 @@ def newline(ed, rules, style=None, auto_style="smart"):
                 ed.clear()
             pos = ed.currentPos()
             to_right = _text(ed, pos, ed.lineEndPosition(line))
-            if style != "none" and (len(to_right) == 1 or style == "smart_no_lineup"):
+            if style != "none" and (len(to_right) == 1 or style == "smart_no_lineup"
+                                    or _remaining_chars_are_soft(ed, pos)):
                 opening = _char(ed, pos - 1)
                 closing = MATCHING_CHARS.get(opening)
                 if closing and closing != opening and closing == _char(ed, pos):
                     matched_pos = pos
         final = None
         if matched_pos is not None:
+            # The soft characters split off become hard.
+            ed.setIndicatorCurrent(SOFT_CHAR_INDICATOR)
+            ed.indicatorClearRange(matched_pos, ed.lineEndPosition(line) - matched_pos)
             final = _electric_newline(ed, rules, style, matched_pos, allow_extra_newline)
         if final is not None:
             ed.gotoPos(final)
@@ -345,6 +350,13 @@ def newline(ed, rules, style=None, auto_style="smart"):
     finally:
         ed.endUndoAction()
         ed.chooseCaretX()
+
+
+def _remaining_chars_are_soft(ed, pos):
+    """_remainingCharsAreSoft: only soft characters right of the caret."""
+    line_end = ed.lineEndPosition(ed.lineFromPosition(pos))
+    return (pos < line_end and ed.indicatorValueAt(SOFT_CHAR_INDICATOR, pos) != 0
+            and ed.indicatorEnd(SOFT_CHAR_INDICATOR, pos) == line_end)
 
 
 def _electric_newline(ed, rules, style, closing_pos, allow_extra_newline):

@@ -1122,6 +1122,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "C++": {
@@ -1136,6 +1137,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "CLW": {
@@ -1188,6 +1190,7 @@
    ],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "python"
   },
   "ConTeX": {
@@ -1361,6 +1364,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "Gui4Cli": {
@@ -1386,6 +1390,7 @@
    ],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "HTML": {
@@ -1472,6 +1477,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "JSX": {
@@ -1497,6 +1503,7 @@
    ],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "JavaScript": {
@@ -1511,6 +1518,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "Jinja2": {
@@ -1753,6 +1761,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "Nsis": {
@@ -1811,6 +1820,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "PL-SQL": {
@@ -2212,6 +2222,7 @@
    "indenting_statements": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
+   "soft_brace_check": true,
    "supportsSmartIndent": "brace"
   },
   "VBScript": {

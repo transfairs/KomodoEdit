@@ -14,9 +14,8 @@ from qtedit.editor import CodeEditor  # noqa: E402
 _app = QApplication.instance() or QApplication([])
 
 
-class IndentationTestCase(unittest.TestCase):
-    """Return/Backspace/"}" as in Komodo (Komodo's default prefs: smart
-    indent, 4 spaces, backspace dedents, electric braces)."""
+class EditorKeysTestCase(unittest.TestCase):
+    """A CodeEditor over fresh prefs (Komodo's defaults), driven by keys."""
 
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -48,6 +47,11 @@ class IndentationTestCase(unittest.TestCase):
         pos = self.editor.currentPos()
         raw = text.encode("utf-8")
         return raw[:pos].decode() + "|" + raw[pos:].decode()
+
+
+class IndentationTestCase(EditorKeysTestCase):
+    """Return/Backspace/"}" as in Komodo (Komodo's default prefs: smart
+    indent, 4 spaces, backspace dedents, electric braces)."""
 
     def test_rules_from_komodo(self):
         self.assertEqual(indentation.language_rules("Python")["supportsSmartIndent"], "python")

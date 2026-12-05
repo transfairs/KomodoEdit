@@ -74,6 +74,9 @@ def scan_file(path):
                 info.setdefault(match.group(1), ast.literal_eval(literal))
             except (ValueError, SyntaxError):
                 pass  # computed, not a literal
+        if "self._setupIndentCheckSoftChar()" in body:
+            # "{" gets no soft "}" above an indented line (C-like languages).
+            info["soft_brace_check"] = True
         comment = COMMENT_RE.search(body)
         if comment:
             literal = _balanced(body, body.index("{", comment.end()))
@@ -132,7 +135,8 @@ def main(argv):
     indentation = {}
     for class_name, info in classes.items():
         if "name" in info:
-            attrs = {attr.lstrip("_"): resolve(classes, class_name, attr) for attr in INDENT_ATTRS}
+            attrs = {attr.lstrip("_"): resolve(classes, class_name, attr)
+                     for attr in INDENT_ATTRS + ("soft_brace_check",)}
             indentation[info["name"]] = {k: v for k, v in attrs.items() if v is not None}
     names = sorted({info["name"] for info in classes.values() if "name" in info})
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
