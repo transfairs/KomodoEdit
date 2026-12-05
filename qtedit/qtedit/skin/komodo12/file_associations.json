@@ -1,0 +1,633 @@
+{
+ "factory": {
+  "*.ada": "Ada",
+  "*.ant": "Bullant",
+  "*.asm": "Assembler",
+  "*.aux": "LaTeX",
+  "*.ave": "Avenue",
+  "*.bat": "Batch",
+  "*.bbl": "LaTeX",
+  "*.bc": "Baan",
+  "*.c": "C++",
+  "*.c++": "C++",
+  "*.cbl": "Cobol",
+  "*.cc": "C++",
+  "*.cg": "HLSL",
+  "*.cgi": "Perl",
+  "*.cix": "XML",
+  "*.cln": "Baan",
+  "*.cls": "LaTeX",
+  "*.clw": "CLW",
+  "*.cmd": "Batch",
+  "*.coffee": "CoffeeScript",
+  "*.conf": "Apache",
+  "*.cpp": "C++",
+  "*.cron": "nnCrontab",
+  "*.cs": "C#",
+  "*.css": "CSS",
+  "*.css.less": "Less",
+  "*.css.sass": "Sass",
+  "*.css.scss": "SCSS",
+  "*.ctp": "PHP",
+  "*.cxx": "C++",
+  "*.diff": "Diff",
+  "*.e": "Eiffel",
+  "*.el": "Lisp",
+  "*.em": "EScript",
+  "*.erl": "Erlang",
+  "*.f": "Fortran 77",
+  "*.f90": "Fortran",
+  "*.f95": "Fortran",
+  "*.for": "Fortran 77",
+  "*.forth": "Forth",
+  "*.fx": "HLSL",
+  "*.gc": "Gui4Cli",
+  "*.gsp": "HTML",
+  "*.h": "C++",
+  "*.h++": "C++",
+  "*.hbs": "Handlebars",
+  "*.hlsl": "HLSL",
+  "*.hpp": "C++",
+  "*.htm": "HTML",
+  "*.html": "HTML",
+  "*.html.erb": "RHTML",
+  "*.hxx": "C++",
+  "*.idl": "IDL",
+  "*.inc": "PHP",
+  "*.inl": "C++",
+  "*.java": "Java",
+  "*.jinja": "Jinja2",
+  "*.js": "JavaScript",
+  "*.jsm": "JavaScript",
+  "*.json": "JSON",
+  "*.jsx": "JSX",
+  "*.kix": "Kix",
+  "*.komodoproject": "XML",
+  "*.kpf": "XML",
+  "*.ksf": "Python3",
+  "*.less": "Less",
+  "*.lis": "Lisp",
+  "*.lof": "LaTeX",
+  "*.lot": "Lot",
+  "*.lsp": "Lisp",
+  "*.lt": "Lout",
+  "*.ltx": "LaTeX",
+  "*.lua": "Lua",
+  "*.m": "Matlab",
+  "*.mac": "APDL",
+  "*.mak": "Makefile",
+  "*.markdown": "Markdown",
+  "*.md": "Markdown",
+  "*.mdml": "Markdown",
+  "*.mdown": "Markdown",
+  "*.mixal": "MMIXAL",
+  "*.mkd": "Markdown",
+  "*.mkdn": "Markdown",
+  "*.mm": "C++",
+  "*.module": "PHP",
+  "*.mp": "Metapost",
+  "*.mustache": "Mustache",
+  "*.mysql": "MySQL",
+  "*.nim": "Nimrod",
+  "*.nsi": "Nsis",
+  "*.pas": "Pascal",
+  "*.patch": "Diff",
+  "*.pb": "PowerBasic",
+  "*.php": "PHP",
+  "*.phtml": "PHP",
+  "*.pl": "Perl",
+  "*.plex": "Perl",
+  "*.plsql": "PL-SQL",
+  "*.plx": "Perl",
+  "*.pm": "Perl",
+  "*.po": "GetText",
+  "*.pov": "POVRay",
+  "*.ps": "PostScript",
+  "*.ps1": "PowerShell",
+  "*.pxd": "Python3",
+  "*.py": "Python3",
+  "*.pyd": "Python3",
+  "*.pyi": "Python3",
+  "*.pyw": "Python3",
+  "*.pyx": "Python3",
+  "*.rake": "Ruby",
+  "*.rb": "Ruby",
+  "*.rjs": "Ruby",
+  "*.ru": "Ruby",
+  "*.rxml": "Ruby",
+  "*.sass": "Sass",
+  "*.scss": "SCSS",
+  "*.sh": "Bash",
+  "*.sml": "SML",
+  "*.sol": "Scriptol",
+  "*.sorcus": "Sorcus",
+  "*.spf": "nnCrontab",
+  "*.sql": "SQL",
+  "*.sty": "LaTeX",
+  "*.t": "Perl",
+  "*.tab": "nnCrontab",
+  "*.tacl": "TACL",
+  "*.tal": "TAL",
+  "*.tcl": "Tcl",
+  "*.tex": "LaTeX",
+  "*.toc": "LaTeX",
+  "*.txt": "Text",
+  "*.v": "Verilog",
+  "*.vb": "VisualBasic",
+  "*.vbs": "VBScript",
+  "*.vh": "Verilog",
+  "*.xhtml": "HTML",
+  "*.xml": "XML",
+  "*.xs": "C++",
+  "*.xsl": "XSLT",
+  "*.xslt": "XSLT",
+  "*.yaml": "YAML",
+  "*.yml": "YAML",
+  "*.zcml": "XML",
+  ".htaccess": "Apache",
+  "CMakeLists.txt": "CMake",
+  "Conscript": "Perl",
+  "Construct": "Perl",
+  "Gemfile": "Ruby",
+  "Vagrantfile": "Ruby",
+  "makefile": "Makefile",
+  "rakefile": "Ruby"
+ },
+ "languages": {
+  "APDL": {
+   "defaultExtension": ".mac"
+  },
+  "ASN1": {},
+  "ActionScript": {
+   "defaultExtension": ".as"
+  },
+  "Ada": {
+   "defaultExtension": ".ada"
+  },
+  "AngularJS": {
+   "defaultExtension": ".html"
+  },
+  "Apache": {
+   "defaultExtension": ".conf"
+  },
+  "Assembler": {
+   "defaultExtension": ".asm"
+  },
+  "AutoIt": {
+   "defaultExtension": ".au3"
+  },
+  "Avenue": {
+   "defaultExtension": ".ave"
+  },
+  "Baan": {
+   "defaultExtension": ".bc"
+  },
+  "Bash": {
+   "defaultExtension": ".sh",
+   "shebangPatterns": [
+    [
+     "\\A#!.*/(ba)?sh.*$",
+     10
+    ]
+   ]
+  },
+  "Batch": {
+   "defaultExtension": ".bat"
+  },
+  "BlitzBasic": {
+   "defaultExtension": ".bb"
+  },
+  "Bullant": {
+   "defaultExtension": ".ant"
+  },
+  "C#": {
+   "defaultExtension": ".cs"
+  },
+  "C++": {
+   "defaultExtension": ".cpp"
+  },
+  "CLW": {
+   "defaultExtension": ".clw"
+  },
+  "CMake": {
+   "defaultExtension": ".cmake"
+  },
+  "CSS": {
+   "defaultExtension": ".css"
+  },
+  "Cobol": {
+   "defaultExtension": ".cbl"
+  },
+  "CoffeeScript": {
+   "defaultExtension": ".coffee",
+   "shebangPatterns": [
+    [
+     "\\A#!.*(coffee).*$",
+     10
+    ]
+   ]
+  },
+  "ConTeX": {},
+  "Csound": {
+   "defaultExtension": ".orc"
+  },
+  "Diff": {
+   "defaultExtension": ".diff"
+  },
+  "Django": {
+   "defaultExtension": ".django.html",
+   "extraFileAssociations": [
+    "*.django"
+   ]
+  },
+  "Docker": {
+   "extraFileAssociations": [
+    "Dockerfile"
+   ]
+  },
+  "EJS": {
+   "defaultExtension": ".ejs"
+  },
+  "EScript": {
+   "defaultExtension": ".em"
+  },
+  "Eiffel": {
+   "defaultExtension": ".e"
+  },
+  "Erlang": {
+   "defaultExtension": ".erl"
+  },
+  "Errors": {},
+  "Flagship": {
+   "defaultExtension": ".prg"
+  },
+  "Forth": {
+   "defaultExtension": ".forth"
+  },
+  "Fortran": {
+   "defaultExtension": ".f95"
+  },
+  "Fortran 77": {
+   "defaultExtension": ".f"
+  },
+  "FreeBasic": {
+   "defaultExtension": ".bas"
+  },
+  "GetText": {
+   "defaultExtension": ".po"
+  },
+  "Go": {
+   "defaultExtension": ".go"
+  },
+  "Gui4Cli": {
+   "defaultExtension": ".gc"
+  },
+  "HLSL": {
+   "defaultExtension": ".hlsl"
+  },
+  "HTML": {
+   "defaultExtension": ".html"
+  },
+  "HTML5": {
+   "defaultExtension": ".html"
+  },
+  "Haml": {
+   "defaultExtension": ".haml"
+  },
+  "Handlebars": {},
+  "Haskell": {
+   "defaultExtension": ".hs"
+  },
+  "IDL": {
+   "defaultExtension": ".idl"
+  },
+  "Ini": {
+   "defaultExtension": ".ini"
+  },
+  "JSERB": {
+   "defaultExtension": ".js.erb"
+  },
+  "JSON": {
+   "defaultExtension": ".json",
+   "shebangPatterns": [
+    [
+     "\\A#!.*json.*$",
+     10
+    ]
+   ]
+  },
+  "JSX": {},
+  "Java": {
+   "defaultExtension": ".java",
+   "extraFileAssociations": [
+    "*.groovy"
+   ]
+  },
+  "JavaScript": {
+   "defaultExtension": ".js",
+   "shebangPatterns": [
+    [
+     "\\A#!.*(javascript).*$",
+     10
+    ]
+   ]
+  },
+  "Jinja2": {
+   "defaultExtension": ".jinja"
+  },
+  "Kix": {
+   "defaultExtension": ".kix"
+  },
+  "Komodo Snippet": {
+   "defaultExtension": ".snippet"
+  },
+  "LaTeX": {},
+  "LaravelBlade": {
+   "defaultExtension": ".blade.php"
+  },
+  "Less": {
+   "defaultExtension": ".less"
+  },
+  "Lisp": {
+   "defaultExtension": ".lis"
+  },
+  "Lot": {
+   "defaultExtension": ".lot"
+  },
+  "Lout": {
+   "defaultExtension": ".lt"
+  },
+  "Lua": {
+   "defaultExtension": ".lua"
+  },
+  "Luddite": {
+   "defaultExtension": ".udl"
+  },
+  "MMIXAL": {
+   "defaultExtension": ".mixal"
+  },
+  "MSSQL": {},
+  "MXML": {
+   "defaultExtension": ".mxml"
+  },
+  "Makefile": {
+   "defaultExtension": ".mak"
+  },
+  "Markdown": {
+   "defaultExtension": ".md"
+  },
+  "Mason": {
+   "defaultExtension": ".mason.html"
+  },
+  "Matlab": {
+   "defaultExtension": ".m.matlab",
+   "extraFileAssociations": [
+    "*.m",
+    "*.matlab"
+   ]
+  },
+  "Metapost": {
+   "defaultExtension": ".mp"
+  },
+  "Mustache": {},
+  "MySQL": {
+   "defaultExtension": ".mysql"
+  },
+  "Nimrod": {
+   "defaultExtension": ".nim"
+  },
+  "Node.js": {
+   "defaultExtension": ".js",
+   "shebangPatterns": [
+    [
+     "\\A#!.*node\\b$",
+     10
+    ]
+   ]
+  },
+  "Nsis": {
+   "defaultExtension": ".nsi"
+  },
+  "Objective Caml": {
+   "defaultExtension": ".ml"
+  },
+  "Octave": {
+   "defaultExtension": ".m"
+  },
+  "PHP": {
+   "defaultExtension": ".php",
+   "shebangPatterns": [
+    [
+     "\\A#!.*php.*$",
+     10
+    ]
+   ]
+  },
+  "PL-SQL": {
+   "defaultExtension": ".plsql"
+  },
+  "POVRay": {
+   "defaultExtension": ".pov"
+  },
+  "Pascal": {
+   "defaultExtension": ".pas"
+  },
+  "Perl": {
+   "defaultExtension": ".pl",
+   "shebangPatterns": [
+    [
+     "\\A#!.*perl.*$",
+     10
+    ]
+   ]
+  },
+  "PostScript": {
+   "defaultExtension": ".ps"
+  },
+  "PowerBasic": {
+   "defaultExtension": ".pb"
+  },
+  "PowerPro": {
+   "defaultExtension": ".bar"
+  },
+  "PowerShell": {
+   "defaultExtension": ".ps1"
+  },
+  "PureBasic": {
+   "defaultExtension": ".pb"
+  },
+  "Python": {
+   "defaultExtension": ".py",
+   "shebangPatterns": [
+    [
+     "\\A#!.*python(?!3).*$",
+     10
+    ]
+   ]
+  },
+  "Python3": {
+   "defaultExtension": ".py",
+   "shebangPatterns": [
+    [
+     "\\A#!.*python3.*$",
+     10
+    ]
+   ]
+  },
+  "R": {
+   "defaultExtension": ".R,.r,.Rout,.Rhistory,.Rt,.Rout.save,.Rout.fail,.S"
+  },
+  "REBOL": {
+   "defaultExtension": ".r"
+  },
+  "RHTML": {
+   "defaultExtension": ".rhtml"
+  },
+  "Regex": {},
+  "Ruby": {
+   "defaultExtension": ".rb",
+   "extraFileAssociations": [
+    "*.mab"
+   ],
+   "shebangPatterns": [
+    [
+     "\\A#!.*ruby.*$",
+     10
+    ]
+   ]
+  },
+  "Rx": {},
+  "SCSS": {
+   "defaultExtension": ".scss"
+  },
+  "SML": {
+   "defaultExtension": ".sml"
+  },
+  "SQL": {
+   "defaultExtension": ".sql"
+  },
+  "Sass": {
+   "defaultExtension": ".sass"
+  },
+  "Scheme": {
+   "defaultExtension": ".scm"
+  },
+  "Scriptol": {
+   "defaultExtension": ".sol"
+  },
+  "Smalltalk": {
+   "defaultExtension": ".st"
+  },
+  "Smarty": {
+   "defaultExtension": ".tpl"
+  },
+  "Sorcus": {
+   "defaultExtension": ".sorcus"
+  },
+  "Specman-E": {
+   "defaultExtension": ".e"
+  },
+  "Swift": {
+   "defaultExtension": ".swift",
+   "shebangPatterns": [
+    [
+     "\\A#!.*(swift).*$",
+     10
+    ]
+   ]
+  },
+  "TACL": {
+   "defaultExtension": ".tacl"
+  },
+  "TADS3": {
+   "defaultExtension": ".tads3"
+  },
+  "TAL": {
+   "defaultExtension": ".tal"
+  },
+  "Tcl": {
+   "defaultExtension": ".tcl",
+   "shebangPatterns": [
+    [
+     "\\A#!.*tclsh.*$",
+     10
+    ],
+    [
+     "\\A#!.*wish.*$",
+     10
+    ],
+    [
+     "\\A#!.*expect.*$",
+     10
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?tclsh",
+     26
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?wish",
+     26
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?expect",
+     26
+    ]
+   ]
+  },
+  "TeX": {
+   "defaultExtension": ".tex"
+  },
+  "TemplateToolkit": {
+   "defaultExtension": ".ttkt.html"
+  },
+  "Text": {
+   "defaultExtension": ".txt"
+  },
+  "TracWiki": {
+   "defaultExtension": ".tracwiki"
+  },
+  "Twig": {
+   "defaultExtension": ".twig"
+  },
+  "TypeScript": {
+   "defaultExtension": ".ts"
+  },
+  "VBScript": {
+   "defaultExtension": ".vbs"
+  },
+  "VHDL": {
+   "defaultExtension": ".vhdl"
+  },
+  "Verilog": {
+   "defaultExtension": ".v"
+  },
+  "VisualBasic": {
+   "defaultExtension": ".vb"
+  },
+  "XBL": {
+   "defaultExtension": ".xbl"
+  },
+  "XML": {
+   "defaultExtension": ".xml"
+  },
+  "XSLT": {
+   "defaultExtension": ".xsl"
+  },
+  "XUL": {
+   "defaultExtension": ".xul"
+  },
+  "YAML": {
+   "defaultExtension": ".yaml"
+  },
+  "epMojo": {
+   "defaultExtension": ".ep"
+  },
+  "nnCrontab": {
+   "defaultExtension": ".tab"
+  },
+  "reStructuredText": {
+   "defaultExtension": ".rst"
+  }
+ },
+ "source": "Komodo 12.10 factoryFileAssociations and komodo-language-info"
+}

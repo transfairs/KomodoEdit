@@ -21,6 +21,7 @@ from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
 from qtedit import editor_commands
+from qtedit import file_associations
 from qtedit.prefs import get_global_prefs
 from qtedit.udl import styles as udl_styles
 from qtedit.udl.interpreter import FOLD_LEVEL_BASE, UDLInterpreter
@@ -232,9 +233,36 @@ def _udl_language_for_filename(filename):
     return udl_language
 
 
+# Komodo language -> Pygments alias, where Pygments names it differently.
+PYGMENTS_ALIASES = {
+    "Assembler": "nasm",  # LexAsm: x86
+    "Fortran 77": "fortranfixed",
+    "GetText": "po",
+    "HTML5": "html",
+    "Node.js": "javascript",
+    "Objective Caml": "ocaml",
+    "PL-SQL": "sql",
+    "POVRay": "pov",
+}
+
+
+def _pygments_lexer_for_komodo_language(language):
+    for alias in (PYGMENTS_ALIASES.get(language), language.lower(),
+                  language.lower().replace(" ", "")):
+        if alias:
+            try:
+                return get_lexer_by_name(alias, stripnl=False, ensurenl=False)
+            except ClassNotFound:
+                pass
+    return None
+
+
 def language_for_filename(filename):
     """Display name of the language a file would open in, from its name
     only (no content sniffing): for icons in Recent Files and the like."""
+    language = file_associations.suggest_language_for_file(filename)
+    if language:
+        return language
     udl_language = _udl_language_for_filename(filename)
     if udl_language and find_lexres_for_language(udl_language):
         return udl_language
@@ -272,6 +300,9 @@ class CodeEditor(ScintillaEdit):
         self._lexer = None
         self._udl_interpreter = None
         self._udl_language = None
+        # Komodo's name for a Pygments-lexed (or unlexed) buffer's language,
+        # when it came from Komodo's file associations or language menu.
+        self._komodo_language = None
         self._rehighlighting = False
         # Plain attribute, not a Qt property: ScintillaEdit already has an
         # (unrelated, read-only) meta-property literally named "filepath",
@@ -398,6 +429,12 @@ class CodeEditor(ScintillaEdit):
             self._apply_editor_prefs()
 
     def set_lexer_for_filename(self, filename, text=""):
+        # koLanguageRegistryService.suggestLanguageForFile first ("*.conf"
+        # is Apache there), then the older UDL/Pygments guesses.
+        language = file_associations.suggest_language_for_file(filename)
+        if language and self.set_komodo_language(language):
+            return
+        self._komodo_language = None
         udl_language = _udl_language_for_filename(filename)
         if udl_language and self._set_udl_language(udl_language):
             return
@@ -410,7 +447,22 @@ class CodeEditor(ScintillaEdit):
             self._lexer = None
         self._rehighlight()
 
+    def set_komodo_language(self, language):
+        """Lex as Komodo's `language`: its UDL definition, else the Pygments
+        lexer for it, else unstyled. Returns False only for a name that
+        isn't a Komodo language."""
+        if self._set_udl_language(language):
+            return True
+        if editor_commands.komodo_language_name([language]) is None:
+            return False
+        self._udl_interpreter = None
+        self._lexer = _pygments_lexer_for_komodo_language(language)
+        self._komodo_language = editor_commands.komodo_language_name([language])
+        self._rehighlight()
+        return True
+
     def set_lexer_by_name(self, name):
+        self._komodo_language = None
         if self._set_udl_language(name):
             return
         self._udl_interpreter = None
@@ -440,6 +492,8 @@ class CodeEditor(ScintillaEdit):
         """Display name of the active language (statusbar language menu)."""
         if self._udl_interpreter is not None:
             return self._udl_language
+        if self._komodo_language is not None:
+            return self._komodo_language
         if self._lexer is not None:
             # Komodo's name for it ("Batch" for Pygments' "Batchfile").
             return editor_commands.komodo_language_name(
@@ -520,6 +574,9 @@ class CodeEditor(ScintillaEdit):
             FOLD_MARGIN, FOLD_MARGIN_WIDTH if self._udl_interpreter is not None else 0
         )
         if self._udl_interpreter is None and self._lexer is None:
+            # No lexer for this language: drop a previous one's colours.
+            self.startStyling(0, 0)
+            self.setStyling(self.length(), STYLE_DEFAULT)
             return
         self._rehighlighting = True
         try:
