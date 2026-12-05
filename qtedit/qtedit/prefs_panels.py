@@ -54,6 +54,9 @@ SUPPORTED_PREFS = {
     "showWhitespace", "showEOL", "showLineNumbers", "showIndentationGuides", "caretStyle",
     "caretWidth", "editWrapType", "editWordWrapMarker", "editWordWrapIndentation", "editUseEdge",
     "ySlop", "xSlop", "scrollWidth", "scrollWidthTracking", "scrollEndAtLastLine", "editFoldLines",
+    "enableMultipleSelectionMouse",
+    # editor_commands.cut/copy
+    "editSmartCutCopyWithoutSelection",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

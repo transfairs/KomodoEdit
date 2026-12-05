@@ -10,7 +10,8 @@ matches:
   (tools/extract_komodo_languages.py)
 - case/hex conversion, tabify, fold jumps, scrolling:
   src/editor/koLanguageCommandHandler.p.py
-- join, trailing whitespace: src/SciMoz/koScintillaController.p.py
+- join, trailing whitespace, cut/copy/undo without a selection:
+  src/SciMoz/koScintillaController.p.py
 - bookmarks: src/chrome/komodo/content/editor.js and markers.js
 
 Stream and rectangular selections are handled (Komodo's
@@ -23,7 +24,7 @@ import json
 import os
 import re
 
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QGuiApplication, QImage
 from pyside6_scintilla import Scintilla
 
 from qtedit import reflow
@@ -819,3 +820,83 @@ def _goto_bookmark(ed, line, this_line):
     ed.ensureVisibleEnforcePolicy(line)
     ed.gotoLine(line)
     return True
+
+
+# Cut, copy and undo (koScintillaController.do_cmd_cut/copy/undo) ----------
+
+_SCI_EOL = {0: "\r\n", 1: "\r", 2: "\n"}  # SC_EOL_CRLF, SC_EOL_CR, SC_EOL_LF
+
+
+def _line_span(ed):
+    line = ed.lineFromPosition(ed.currentPos())
+    return line, ed.positionFromLine(line), ed.positionFromLine(line + 1)
+
+
+def copy(ed, smart):
+    """With a selection, copy it. Without one and with
+    editSmartCutCopyWithoutSelection (`smart`), copy the current line
+    (adding an EOL on a last line that has none) and leave the caret at
+    the line's start."""
+    if not ed.selectionEmpty():
+        ed.copy()
+        return
+    if not smart:
+        return
+    line, start, next_start = _line_span(ed)
+    text = _text(ed, start, next_start)
+    if ed.lineEndPosition(line) == next_start:
+        text += _SCI_EOL.get(ed.eOLMode(), "\n")
+    QGuiApplication.clipboard().setText(text)
+    ed.setEmptySelection(start)
+    ed.chooseCaretX()
+    ed.last_cut_position = None
+
+
+def cut(ed, smart):
+    """With a selection, cut it. Without one and with `smart`, cut the
+    current line; cutting again at the same place adds the next line to
+    the clipboard (koScintillaController._doSmartCut)."""
+    if not ed.selectionEmpty():
+        ed.cut()
+        ed.last_cut_position = None
+        return
+    if not smart:
+        return
+    pos = ed.currentPos()
+    if pos == ed.textLength() and ed.column(pos) == 0:
+        return  # nothing to cut at the end of the file
+    line, start, next_start = _line_span(ed)
+    ed.beginUndoAction()
+    try:
+        if ed.lineEndPosition(line) == next_start:
+            # The last line has no EOL: unlike copy, cut can append one.
+            eol = _SCI_EOL.get(ed.eOLMode(), "\n")
+            ed.insertText(ed.length(), eol)
+            next_start += _byte_len(eol)
+        text = _text(ed, start, next_start)
+        _replace(ed, start, next_start, "")
+        if getattr(ed, "last_cut_position", None) != ed.currentPos():
+            ed.cut_buffer = text  # a first cut
+            ed.last_cut_position = ed.currentPos()
+        else:
+            ed.cut_buffer += text  # cut again: collect the lines
+        QGuiApplication.clipboard().setText(ed.cut_buffer)
+        ed.chooseCaretX()
+    finally:
+        ed.endUndoAction()
+
+
+def undo(ed):
+    """Undo; after a line cut the caret returns to where the cut was."""
+    if ed.autoCActive():
+        ed.autoCCancel()
+        return
+    if ed.callTipActive():
+        ed.callTipCancel()
+        return
+    target = getattr(ed, "last_cut_position", None)
+    if target is not None and ed.currentPos() != target:
+        target = None
+    ed.undo()
+    if target:
+        ed.setEmptySelection(target)

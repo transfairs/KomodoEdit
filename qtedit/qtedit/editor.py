@@ -425,6 +425,11 @@ class CodeEditor(ScintillaEdit):
 
         self.modified.connect(self._on_modified)
 
+        # editor_commands.cut/undo: where the last line cut happened and
+        # what it collected (koScintillaController._lastcutposition).
+        self.last_cut_position = None
+        self.cut_buffer = ""
+
         self._prefs = get_global_prefs()
         self._apply_editor_prefs()
         self._prefs.changed.connect(self._on_pref_changed)
@@ -469,6 +474,11 @@ class CodeEditor(ScintillaEdit):
         "scrollEndAtLastLine": lambda e, p: e.setEndAtLastLine(bool(p.get("scrollEndAtLastLine"))),
         "editFoldLines": lambda e, p: e.setFoldFlags(
             Scintilla.FoldFlag.LineAfterContracted if p.get("editFoldLines") else 0),
+        # Ctrl+click adds a selection (views-buffer.xml collapses them
+        # again when the pref is off); typing goes to all of them.
+        "enableMultipleSelectionMouse": lambda e, p: (
+            e.setMultipleSelection(bool(p.get("enableMultipleSelectionMouse"))),
+            e.setAdditionalSelectionTyping(True)),
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
 

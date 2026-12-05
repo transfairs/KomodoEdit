@@ -360,10 +360,12 @@ class MainWindow(QMainWindow):
                 self._toggle_track_current_tab,
                 checked=lambda: bool(get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False))),
             # Edit
-            "cmd_undo": Command(self._editor_call("undo")),
+            "cmd_undo": Command(self._on_editor(editor_commands.undo)),
             "cmd_redo": Command(self._editor_call("redo")),
-            "cmd_cut": Command(self._editor_call("cut")),
-            "cmd_copy": Command(self._editor_call("copy")),
+            "cmd_cut": Command(lambda: self._on_editor(
+                editor_commands.cut, get_global_prefs().get("editSmartCutCopyWithoutSelection"))()),
+            "cmd_copy": Command(lambda: self._on_editor(
+                editor_commands.copy, get_global_prefs().get("editSmartCutCopyWithoutSelection"))()),
             "cmd_paste": Command(self._editor_call("paste")),
             "cmd_selectAll": Command(self._editor_call("selectAll")),
             "cmd_find": Command(self.open_find_bar),

@@ -221,6 +221,44 @@ class NavigationTestCase(EditorTestCase):
         self.assertEqual(self.editor.lineFromPosition(self.editor.currentPos()), 1)
 
 
+class CutCopyTestCase(EditorTestCase):
+    """koScintillaController's cut/copy without a selection."""
+
+    def clipboard(self):
+        return _app.clipboard().text()
+
+    def test_copy_line_without_selection(self):
+        self.set_text("one\ntwo\nthree")
+        self.editor.gotoPos(self.editor.positionFromLine(1) + 2)
+        ec.copy(self.editor, True)
+        self.assertEqual(self.clipboard(), "two\n")
+        self.assertEqual(self.editor.currentPos(), self.editor.positionFromLine(1))
+        self.editor.gotoPos(self.editor.positionFromLine(2) + 1)
+        ec.copy(self.editor, True)
+        self.assertEqual(self.clipboard(), "three\n")  # EOL added on the last line
+        self.assertEqual(self.text(), "one\ntwo\nthree")
+
+    def test_cut_collects_lines(self):
+        self.set_text("one\ntwo\nthree\n")
+        self.editor.gotoPos(1)
+        ec.cut(self.editor, True)
+        ec.cut(self.editor, True)
+        self.assertEqual(self.text(), "three\n")
+        self.assertEqual(self.clipboard(), "one\ntwo\n")
+        ec.undo(self.editor)
+        self.assertEqual(self.text(), "two\nthree\n")
+
+    def test_not_smart_or_with_selection(self):
+        self.set_text("one\ntwo\n")
+        _app.clipboard().setText("x")
+        ec.cut(self.editor, False)
+        ec.copy(self.editor, False)
+        self.assertEqual((self.text(), self.clipboard()), ("one\ntwo\n", "x"))
+        self.editor.setSel(0, 2)
+        ec.cut(self.editor, True)
+        self.assertEqual((self.text(), self.clipboard()), ("e\ntwo\n", "on"))
+
+
 class ReflowTestCase(EditorTestCase):
     TEXT = ("This is a long paragraph which is useful in testing reflow\n"
             "and it continues here.\n"
