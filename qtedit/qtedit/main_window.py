@@ -55,6 +55,7 @@ from qtedit.save_dialog import SaveModifiedDialog
 from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
+from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
 from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
@@ -1154,8 +1155,18 @@ class MainWindow(QMainWindow):
 
         # Komodo's Places widget (modules/places), first in the left pane.
         self.left_pane.add_widget("placesViewbox", "Places", self._project_tree)
+        # modules/openfiles overlay.xul: insertafter="placesViewbox".
+        self._open_files = OpenFilesView(self.tabs)
+        self._open_files.activated.connect(self._activate_open_file)
+        self.tabs.tabBar().tabs_changed.connect(self._open_files.refresh)
+        self.tabs.currentChanged.connect(lambda _index: self._open_files.refresh())
+        self.left_pane.add_widget("openfilesViewbox", OPEN_FILES_LABEL, self._open_files)
 
         self._show_folder_browser(root_path)
+
+    def _activate_open_file(self, index):
+        self.tabs.setCurrentIndex(index)
+        self._return_focus_to_editor()
 
     def _show_folder_browser(self, root_path):
         """No-project fallback: a plain live folder browser, same behavior

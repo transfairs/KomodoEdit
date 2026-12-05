@@ -142,8 +142,11 @@ def build_qss(rem_px, line_px):
     checkbox_checked = rule('checkbox.label-only[checked="true"]')
 
     workspace_splitter = rule('#komodo_main splitter.workspace_splitter[orient="horizontal"]')
+    workspace_left_splitter = rule("#komodo_main splitter#workspace_left_splitter")
     splitter = rule("splitter:not(.workspace_splitter)")
 
+    workspace_net = (_px(workspace_splitter["width"], rem_px)
+                     + _px(workspace_left_splitter["margin-left"], rem_px))
     tree = rule("tree:not(.bg_transparent) .tree-rows")
     tree_header = rule("tree:not(.bg_transparent) treecol")
     tree_selected = rule("treechildren::-moz-tree-row(selected)")
@@ -367,6 +370,15 @@ QSplitter::handle, QMainWindow::separator {{
     background: {splitter["background-color"]};
     width: {_px(workspace_splitter["width"], rem_px)}px;
     height: {_px(workspace_splitter["width"], rem_px)}px;
+}}
+
+/* .workspace_splitter: transparent and pulled over the pane by its
+   negative margin, so only its 1px border takes layout space. Qt's
+   "tiny mode" keeps a few pixels around a 1px handle grabbable. */
+QSplitter[koWorkspaceSplitter="true"]::handle {{
+    background: {workspace_left_splitter["border-right"].split()[-1]};
+    width: {workspace_net}px;
+    height: {workspace_net}px;
 }}
 
 QTreeView, QTreeWidget, QListView {{

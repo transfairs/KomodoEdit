@@ -11,7 +11,7 @@ this bar draws icon and label itself, sized as Komodo's box:
 The close button stays a real widget (QTabBar places it); widths were
 measured against docs/reference/komodo-12.10-editor.png.
 """
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionTab, QStylePainter, QTabBar
 
@@ -38,6 +38,10 @@ def _ink_columns(icon, size):
 
 
 class KomodoTabBar(QTabBar):
+    # A tab was added, removed, moved or relabelled (Komodo's
+    # view_opened/view_closed/current_view_changed for the Open Files list).
+    tabs_changed = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         css = komodo_stylesheet()
@@ -102,6 +106,15 @@ class KomodoTabBar(QTabBar):
     def tabLayoutChange(self):
         super().tabLayoutChange()
         self._place_close_buttons()
+        self.tabs_changed.emit()
+
+    def tabInserted(self, index):
+        super().tabInserted(index)
+        self.tabs_changed.emit()
+
+    def tabRemoved(self, index):
+        super().tabRemoved(index)
+        self.tabs_changed.emit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
