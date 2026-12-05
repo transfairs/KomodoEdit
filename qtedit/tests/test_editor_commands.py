@@ -94,6 +94,67 @@ class CommentTestCase(EditorTestCase):
         self.assertEqual(self.text(), "a\nb\n")
 
 
+class RectangleTestCase(EditorTestCase):
+    """Komodo's *InRectangleSelection / _convertCaseOfRectangularBlock."""
+
+    def select_rectangle(self, first_line, first_col, last_line, last_col):
+        ed = self.editor
+        ed.setSelectionMode(ec.SEL_RECTANGLE)
+        ed.setRectangularSelectionAnchor(ed.findColumn(first_line, first_col))
+        ed.setRectangularSelectionCaret(ed.findColumn(last_line, last_col))
+
+    def rectangle(self):
+        ed = self.editor
+        return (ed.selectionMode(), ed.column(ed.rectangularSelectionCaret()),
+                ed.column(ed.rectangularSelectionAnchor()))
+
+    def test_line_comment_wraps_each_slice(self):
+        self.set_text("a = 1 + x\nb = 2 + y\nc = 3\n")
+        self.select_rectangle(0, 4, 1, 5)
+        ec.comment(self.editor, PYTHON)
+        self.assertEqual(self.text(), "a = # 1 + x\nb = # 2 + y\nc = 3\n")
+        # The block is selected again, now including the prefix.
+        self.assertEqual(self.editor.selectionMode(), ec.SEL_RECTANGLE)
+        self.assertEqual(self.editor.lineFromPosition(self.editor.rectangularSelectionCaret()), 0)
+        self.assertEqual(self.editor.lineFromPosition(self.editor.rectangularSelectionAnchor()), 1)
+
+    def test_comment_uses_block_pair_and_undoes_in_one_step(self):
+        self.set_text("f(aa, bb)\nf(cc, dd)\n")
+        self.select_rectangle(0, 2, 1, 4)
+        ec.comment(self.editor, HTML)
+        self.assertEqual(self.text(), "f(<!--aa-->, bb)\nf(<!--cc-->, dd)\n")
+        self.editor.undo()
+        self.assertEqual(self.text(), "f(aa, bb)\nf(cc, dd)\n")
+
+    def test_uncomment_each_slice(self):
+        self.set_text("x = # 1\ny = #2\nz = 3456\n")
+        self.select_rectangle(0, 4, 2, 7)
+        ec.uncomment(self.editor, PYTHON)
+        self.assertEqual(self.text(), "x = 1\ny = 2\nz = 3456\n")
+        self.assertEqual(self.editor.selectionMode(), ec.SEL_RECTANGLE)
+
+    def test_uncomment_keeps_text_around_the_slices(self):
+        # Komodo's _uncommentLines replaced each whole line with the
+        # uncommented slice, dropping indentation and the text around it.
+        self.set_text("    f(#a) + 1\n    g(#b) + 2\n")
+        self.select_rectangle(0, 6, 1, 8)
+        ec.uncomment(self.editor, PYTHON)
+        self.assertEqual(self.text(), "    f(a) + 1\n    g(b) + 2\n")
+
+    def test_uncomment_block_slices(self):
+        self.set_text("f(/*aa*/)\nf(/*bb*/)\n")
+        self.select_rectangle(0, 2, 1, 8)
+        ec.uncomment(self.editor, CPP)
+        self.assertEqual(self.text(), "f(aa)\nf(bb)\n")
+
+    def test_convert_case_keeps_rectangle(self):
+        self.set_text("abc def\nghi jkl\nmno\n")
+        self.select_rectangle(0, 4, 1, 7)
+        ec.convert_selection_by_line(self.editor, str.upper)
+        self.assertEqual(self.text(), "abc DEF\nghi JKL\nmno\n")
+        self.assertEqual(self.rectangle(), (ec.SEL_RECTANGLE, 7, 4))
+
+
 class TextCommandTestCase(EditorTestCase):
     def test_title_case_and_hex(self):
         self.assertEqual(ec.title_case("hello  wide world"), "Hello  Wide World")

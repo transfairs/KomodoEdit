@@ -13,8 +13,9 @@ matches:
 - join, trailing whitespace: src/SciMoz/koScintillaController.p.py
 - bookmarks: src/chrome/komodo/content/editor.js and markers.js
 
-Only stream selections are handled; Komodo's rectangular-selection
-variants are not ported yet. Scintilla positions are UTF-8 byte offsets,
+Stream and rectangular selections are handled (Komodo's
+*InRectangleSelection / _convertCaseOfRectangularBlock variants); the
+vi-only line selection mode is not. Scintilla positions are UTF-8 byte offsets,
 so all lengths handed back to it go through _byte_len.
 """
 import ctypes
@@ -38,6 +39,10 @@ MARKNUM_BOOKMARK = 6
 FOLDLEVELBASE = 0x400
 FOLDLEVELNUMBERMASK = 0x0FFF
 FOLDLEVELHEADERFLAG = 0x2000
+
+# Scintilla selection modes (SC_SEL_*).
+SEL_STREAM = 0
+SEL_RECTANGLE = 1
 
 _languages = None
 
@@ -108,6 +113,109 @@ def _delimiter_pair(delimiter):
     return delimiter, ""
 
 
+# ---- rectangular selections ---------------------------------------------
+
+def _is_rectangle(ed):
+    return ed.selectionMode() == SEL_RECTANGLE
+
+
+def _rectangle_lines(ed):
+    """(first line, [(start, end) per selected line slice]) of a
+    rectangular selection, skipping lines it doesn't reach (-1), and
+    switches to a stream selection as Komodo does before editing."""
+    lo, hi = sorted((ed.anchor(), ed.currentPos()))
+    first_line, last_line = ed.lineFromPosition(lo), ed.lineFromPosition(hi)
+    slices = [(ed.getLineSelStartPosition(n), ed.getLineSelEndPosition(n))
+              for n in range(first_line, last_line + 1)]
+    ed.setSelectionMode(SEL_STREAM)
+    return first_line, [(a, b) for a, b in slices if a != -1 and b != -1]
+
+
+def _adjust_new_rectangular_selection(ed, final_start, final_end, caret, first_line):
+    """_adjustNewRectangularSelection: select the edited block again, or,
+    when there was nothing to edit, fall back to a caret."""
+    if final_start is not None and final_end is not None:
+        ed.setSelectionMode(SEL_RECTANGLE)
+        ed.setRectangularSelectionCaret(final_start)
+        ed.setRectangularSelectionAnchor(final_end)
+    else:
+        ed.setSelectionMode(SEL_STREAM)
+        if caret != final_start:
+            caret = ed.positionFromLine(first_line)  # give up: start of that line
+        ed.setEmptySelection(caret)
+
+
+def _comment_rectangle(ed, delimiter):
+    """_commentLinesInRectangleSelection: wrap each line's slice of the
+    block in the delimiter, bottom-up so earlier positions stay valid."""
+    caret = min(ed.anchor(), ed.currentPos())
+    first_line, slices = _rectangle_lines(ed)
+    final_start = final_end = None
+    prefix, suffix = _delimiter_pair(delimiter)
+    ed.beginUndoAction()
+    try:
+        clamped = []
+        for start, end in slices:
+            end = min(end, ed.lineEndPosition(ed.lineFromPosition(start)))
+            if final_start is None:
+                final_start = start
+            final_end = end
+            clamped.append((start, end))
+        for start, end in reversed(clamped):
+            if suffix:
+                _replace(ed, end, end, suffix)
+                final_end += _byte_len(suffix)
+            if prefix:
+                _replace(ed, start, start, prefix)
+                final_end += _byte_len(prefix)
+    finally:
+        ed.endUndoAction()
+        _adjust_new_rectangular_selection(ed, final_start, final_end, caret, first_line)
+
+
+def _uncomment_rectangle(ed, info, uncommenter):
+    """_uncommentLinesInRectangleSelection: run the stream uncommenter on
+    each line's slice; each returns the (non-positive) size change."""
+    caret = min(ed.anchor(), ed.currentPos())
+    first_line, slices = _rectangle_lines(ed)
+    final_start = slices[0][0] if slices else None
+    final_end = slices[-1][1] if slices else None
+    ed.beginUndoAction()
+    try:
+        for start, end in reversed(slices):
+            ed.setSel(start, end)
+            final_end += uncommenter(ed, info, start, end)
+    finally:
+        ed.endUndoAction()
+        _adjust_new_rectangular_selection(ed, final_start, final_end, caret, first_line)
+
+
+def _convert_rectangle(ed, converter):
+    """_convertCaseOfRectangularBlock: convert each line's slice, then
+    put the original rectangle back."""
+    anchor, caret = ed.anchor(), ed.currentPos()
+    rect_caret, rect_anchor = ed.rectangularSelectionCaret(), ed.rectangularSelectionAnchor()
+    caret_vs = ed.rectangularSelectionCaretVirtualSpace()
+    anchor_vs = ed.rectangularSelectionAnchorVirtualSpace()
+    _first_line, slices = _rectangle_lines(ed)
+    ed.beginUndoAction()
+    try:
+        for start, end in slices:
+            _replace(ed, start, end, converter(_text(ed, start, end)))
+    finally:
+        ed.endUndoAction()
+        ed.setAnchor(anchor)
+        ed.setCurrentPos(caret)
+        if rect_caret < rect_anchor:
+            ed.setRectangularSelectionCaret(rect_caret)
+            ed.setRectangularSelectionAnchor(rect_anchor)
+        else:
+            ed.setRectangularSelectionAnchor(rect_anchor)
+            ed.setRectangularSelectionCaret(rect_caret)
+        ed.setRectangularSelectionCaretVirtualSpace(caret_vs)
+        ed.setRectangularSelectionAnchorVirtualSpace(anchor_vs)
+
+
 # ---- comment / uncomment ------------------------------------------------
 
 def comment(ed, info):
@@ -146,6 +254,7 @@ def _dispatch(ed, info, commenting):
     # within a line (ignoring leading/trailing whitespace).
     prefer_block = not (
         sel_start == sel_end
+        or _is_rectangle(ed)
         or (_in_outer_whitespace(ed, sel_start, start_line)
             and _in_outer_whitespace(ed, sel_end, end_line))
     )
@@ -191,13 +300,22 @@ def _common_indent(lines):
     return common
 
 
-def _apply_lines(ed, first_line, replacement_lines):
-    """One line at a time, so markers (bookmarks, breakpoints) survive."""
+def _apply_lines(ed, start, end, replacement_lines):
+    """Replace start..end one line at a time, so markers (bookmarks,
+    breakpoints) survive. Komodo replaced from each line's start to its
+    end, which for a rectangle's slice (start/end mid-line) also deleted
+    the text around the slice; here only start..end changes."""
+    first_line = ed.lineFromPosition(start)
+    last = first_line + len(replacement_lines) - 1
+    head = start - ed.positionFromLine(first_line)  # kept left of start
+    tail = ed.lineEndPosition(last) - end  # kept right of end
     ed.beginUndoAction()
     try:
         for i, line in enumerate(replacement_lines):
-            _replace(ed, ed.positionFromLine(first_line + i), ed.lineEndPosition(first_line + i),
-                     line.rstrip("\r\n"))
+            n = first_line + i
+            line_start = ed.positionFromLine(n) + (head if i == 0 else 0)
+            line_end = ed.lineEndPosition(n) - (tail if n == last else 0)
+            _replace(ed, line_start, line_end, line.rstrip("\r\n"))
     finally:
         ed.endUndoAction()
 
@@ -216,6 +334,9 @@ def _restore_line_selection(ed, sel_start, sel_end, start, end, working_end,
 
 
 def _comment_lines(ed, info, start, end):
+    if _is_rectangle(ed):
+        _comment_rectangle(ed, info["line"][0])
+        return
     x_offset = ed.xOffset()
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
     working_end = _working_end(ed, sel_start, sel_end, end)
@@ -227,13 +348,17 @@ def _comment_lines(ed, info, start, end):
     if "".join(replacement_lines) == original:
         return
     sel_start_column = ed.column(sel_start)
-    _apply_lines(ed, ed.lineFromPosition(start), replacement_lines)
+    _apply_lines(ed, start, working_end, replacement_lines)
     _restore_line_selection(ed, sel_start, sel_end, start, end, working_end,
                             sel_start_column <= len(indent), _byte_len(prefix))
     ed.setXOffset(x_offset)
 
 
 def _uncomment_lines(ed, info, start, end):
+    """Returns the change in document size (bytes, never positive)."""
+    if _is_rectangle(ed):
+        _uncomment_rectangle(ed, info, _uncomment_lines)
+        return 0
     x_offset = ed.xOffset()
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
     working_end = _working_end(ed, sel_start, sel_end, end)
@@ -255,15 +380,19 @@ def _uncomment_lines(ed, info, start, end):
         else:
             replacement_lines.append(text + eol)
     if "".join(replacement_lines) == original:
-        return
+        return 0
     sel_start_column = ed.column(sel_start)
-    _apply_lines(ed, ed.lineFromPosition(start), replacement_lines)
+    _apply_lines(ed, start, working_end, replacement_lines)
     _restore_line_selection(ed, sel_start, sel_end, start, end, working_end,
                             sel_start_column <= len(last_indent), -_byte_len(last_prefix))
     ed.setXOffset(x_offset)
+    return _byte_len("".join(replacement_lines)) - (working_end - start)
 
 
 def _comment_block(ed, info, start, end):
+    if _is_rectangle(ed):
+        _comment_rectangle(ed, info["block"][0])
+        return
     prefix, suffix = info["block"][0]
     x_offset = ed.xOffset()
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
@@ -298,6 +427,10 @@ def _selection_delimiter_positions(ed, start, end, prefix, suffix):
 
 
 def _uncomment_block(ed, info, start, end):
+    """Returns the change in document size (bytes, never positive)."""
+    if _is_rectangle(ed):
+        _uncomment_rectangle(ed, info, _uncomment_block)
+        return 0
     for prefix, suffix in info["block"]:
         positions = _selection_delimiter_positions(ed, start, end, prefix, suffix)
         if positions is None:
@@ -312,7 +445,8 @@ def _uncomment_block(ed, info, start, end):
             ed.endUndoAction()
         ed.setSel(p_start, s_start - _byte_len(prefix))
         ed.setXOffset(x_offset)
-        return
+        return (s_start - s_end) + (p_start - p_end)
+    return 0
 
 
 # ---- text conversion ----------------------------------------------------
@@ -333,6 +467,9 @@ def from_hex(text):
 def convert_selection_by_line(ed, converter):
     """_do_cmd_convertCaseByLine: one line at a time keeps markers and
     lets str methods handle non-ASCII case mapping."""
+    if _is_rectangle(ed):
+        _convert_rectangle(ed, converter)
+        return
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
     ed.beginUndoAction()
     try:
