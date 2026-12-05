@@ -1,0 +1,519 @@
+"""Komodo's preference panels, built from the XUL snapshot in
+skin/komodo12/prefs_ui.json (tools/extract_komodo_prefs.py).
+
+Komodo hooks widgets to prefs declaratively (koPrefWindow.js): a widget
+with pref="true" edits the pref named by its prefstring (or prefstrings,
+comma-separated, or else its id), through the attribute prefattribute
+names (default: "checked" for checkboxes and radios, "value" for
+textboxes and menulists). This module turns the XUL boxes into Qt layouts
+and keeps a PrefBinding per such widget; prefs_dialog.py loads and saves
+them. The panels' scripts are not part of the snapshot; what they do is
+ported per panel below (PANEL_SCRIPTS).
+"""
+import json
+import os
+import re
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QPlainTextEdit,
+    QPushButton,
+    QRadioButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
+UI_PATH = os.path.join(SNAPSHOT_DIR, "prefs_ui.json")
+DEFAULTS_PATH = os.path.join(SNAPSHOT_DIR, "prefs_defaults.json")
+
+# Prefs qtedit acts on. Widgets for any other pref are shown disabled:
+# the value would be stored but change nothing.
+SUPPORTED_PREFS = {
+    "useTabs", "tabWidth", "indentWidth", "editAutoWrapColumn", "endOfLine", "fileDefaultNew",
+    "mruFileSize", "mruProjectSize",
+    "donotask_restore_workspace", "donotask_action_restore_workspace", "workspace_restory_history",
+    "checkDiskFile", "donotask_reload_changed_files", "donotask_action_reload_changed_files",
+    "donotask_close_deleted_files", "donotask_action_close_deleted_files",
+    "donotask_buffer_conflicts_with_file_on_disk",
+    "places_showFileIcons", "pref_places_singleClickExpand",
+}
+
+NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
+
+_ui = None
+_defaults = None
+
+
+def load_ui():
+    global _ui
+    if _ui is None:
+        with open(UI_PATH, encoding="utf-8") as f:
+            _ui = json.load(f)
+    return _ui
+
+
+def komodo_defaults():
+    global _defaults
+    if _defaults is None:
+        with open(DEFAULTS_PATH, encoding="utf-8") as f:
+            _defaults = json.load(f)
+    return _defaults
+
+
+def with_accesskey(text, accesskey):
+    """Gecko's accesskey: the same-case letter first, then any case."""
+    text = text.replace("&", "&&")
+    if accesskey:
+        index = text.find(accesskey)
+        if index < 0:
+            index = text.lower().find(accesskey.lower())
+        if index >= 0:
+            return text[:index] + "&" + text[index:]
+    return text
+
+
+def node_text(node):
+    """All text of a node and its descendants (for the panel filter)."""
+    parts = []
+    attrs = node.get("attrs", {})
+    for key in ("label", "value"):
+        if attrs.get(key) and node["tag"] not in ("textbox",):
+            parts.append(attrs[key])
+    if node.get("text"):
+        parts.append(node["text"])
+    for child in node.get("children", []):
+        parts.append(node_text(child))
+    return " ".join(p for p in parts if p)
+
+
+def to_string(value):
+    """A pref value as koPrefWindow compares it with widget data."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return ""
+    return str(value)
+
+
+def from_string(text, like):
+    """Back to the pref's type (the type of its current/default value)."""
+    if isinstance(like, bool):
+        return text == "true"
+    if isinstance(like, int):
+        try:
+            return int(text)
+        except ValueError:
+            return like
+    if isinstance(like, float):
+        try:
+            return float(text)
+        except ValueError:
+            return like
+    return text
+
+
+def _pref_attribute(node):
+    attrs = node.get("attrs", {})
+    if attrs.get("prefattribute"):
+        return attrs["prefattribute"]
+    return {"menulist": "value", "textbox": "value", "listbox": "label",
+            "radio": "checked", "radiogroup": "checked", "checkbox": "checked"}.get(node["tag"], "value")
+
+
+def pref_ids(node):
+    attrs = node.get("attrs", {})
+    if attrs.get("prefstring"):
+        return [attrs["prefstring"]]
+    if attrs.get("prefstrings"):
+        return attrs["prefstrings"].split(",")
+    return [attrs.get("id", "")]
+
+
+class PrefBinding:
+    """One pref-hooked widget: reads prefs into it, and its value back."""
+
+    def __init__(self, node, widget, get, set_):
+        self.node = node
+        self.widget = widget
+        self.ids = pref_ids(node)
+        self.attribute = _pref_attribute(node)
+        self._get = get  # () -> [str]
+        self._set = set_  # ([str]) -> None
+
+    @property
+    def supported(self):
+        return any(i in SUPPORTED_PREFS for i in self.ids)
+
+    def load(self, prefs):
+        self._set([to_string(prefs.get(i, komodo_defaults().get(i))) for i in self.ids])
+
+    def changes(self, prefs):
+        """{pref id: new typed value} for the prefs this widget changed."""
+        values = self._get()
+        if values is None:
+            return {}
+        result = {}
+        for pref_id, text in zip(self.ids, values):
+            current = prefs.get(pref_id, komodo_defaults().get(pref_id))
+            if to_string(current) != text:
+                result[pref_id] = from_string(text, current if current is not None else "")
+        return result
+
+
+class PathList(QWidget):
+    """widgets.xml listbox-patheditor: paths joined with os.pathsep."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.list = QListWidget()
+        add = QPushButton("Add...")
+        remove = QPushButton("Remove")
+        add.clicked.connect(self._add)
+        remove.clicked.connect(lambda: [self.list.takeItem(self.list.row(i))
+                                        for i in self.list.selectedItems()])
+        buttons = QVBoxLayout()
+        buttons.addWidget(add)
+        buttons.addWidget(remove)
+        buttons.addStretch(1)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.list, 1)
+        layout.addLayout(buttons)
+
+    def _add(self):
+        path = QFileDialog.getExistingDirectory(self, "Add Directory")
+        if path:
+            self.list.addItem(path)
+
+    def value(self):
+        return os.pathsep.join(self.list.item(i).text() for i in range(self.list.count()))
+
+    def set_value(self, text):
+        self.list.clear()
+        self.list.addItems([p for p in text.split(os.pathsep) if p])
+
+
+class Panel(QWidget):
+    """One pref-*.xul, laid out. `bindings` lists its pref widgets and
+    `elements` maps XUL ids to the Qt widgets (for PANEL_SCRIPTS)."""
+
+    changed = Signal()
+
+    def __init__(self, url, parent=None):
+        super().__init__(parent)
+        self.url = url
+        self.bindings = []
+        self.elements = {}
+        self._radio_groups = []
+        node = load_ui()["panels"].get(url)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        if node is None:
+            layout.addWidget(QLabel("This panel is not available."))
+            return
+        self._build_children(node, layout, vertical=True)
+        layout.addStretch(1)
+        script = PANEL_SCRIPTS.get(os.path.basename(url))
+        self._script = script(self) if script else None
+
+    # Layout -------------------------------------------------------------
+
+    def _build_children(self, node, layout, vertical):
+        for child in node.get("children", []):
+            attrs = child.get("attrs", {})
+            if attrs.get("hidden") == "true" or attrs.get("collapsed") == "true":
+                continue
+            item = self._build(child)
+            if item is None:
+                continue
+            flex = int(re.match(r"\d*", attrs.get("flex", "")).group(0) or 0)
+            if isinstance(item, int):  # spacing
+                layout.addSpacing(item) if item >= 0 else layout.addStretch(flex or 1)
+                continue
+            layout.addWidget(item, flex)
+            align = node.get("attrs", {}).get("align")
+            if not vertical and align == "center":
+                layout.setAlignment(item, Qt.AlignmentFlag.AlignVCenter)
+
+    def _box(self, node, vertical):
+        widget = QWidget()
+        layout = QVBoxLayout(widget) if vertical else QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self._build_children(node, layout, vertical)
+        if not vertical and not any(int(re.match(r"\d*", c.get("attrs", {}).get("flex", "")).group(0) or 0)
+                                    for c in node.get("children", [])):
+            layout.addStretch(1)
+        return widget
+
+    def _build(self, node):
+        tag = node["tag"]
+        attrs = node.get("attrs", {})
+        widget = None
+        if tag in ("vbox", "window", "page"):
+            widget = self._box(node, True)
+        elif tag == "hbox":
+            widget = self._box(node, False)
+        elif tag == "groupbox":
+            widget = self._groupbox(node)
+        elif tag == "grid":
+            widget = self._grid(node)
+        elif tag == "caption":
+            return None  # handled by _groupbox
+        elif tag in ("label", "text"):
+            widget = QLabel(with_accesskey(attrs.get("value", node.get("text", "")), attrs.get("accesskey")))
+            widget.setTextFormat(Qt.TextFormat.PlainText)
+        elif tag == "description":
+            widget = QLabel(node.get("text", attrs.get("value", "")))
+            widget.setTextFormat(Qt.TextFormat.PlainText)
+            widget.setWordWrap(True)
+            widget.setProperty("koDescription", True)
+        elif tag == "separator":
+            return 8 if "thin" not in attrs.get("class", "") else 2
+        elif tag in ("spacer", "spring"):
+            return -1 if attrs.get("flex") else 4
+        elif tag == "checkbox":
+            widget = self._checkbox(node)
+        elif tag == "textbox":
+            widget = self._textbox(node)
+        elif tag == "menulist":
+            widget = self._menulist(node)
+        elif tag == "radiogroup":
+            widget = self._radiogroup(node)
+        elif tag == "button":
+            widget = QPushButton(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
+            widget.setEnabled(False)  # its script isn't ported
+            widget.setToolTip(NOT_SUPPORTED_TIP)
+            widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        elif tag == "pathlist":
+            widget = self._pathlist(node)
+        elif tag in ("image", "script", "columns", "column", "menupopup", "treecols"):
+            return None
+        else:
+            # Komodo's own widgets (langlist, mappededitor, key binding
+            # editor, ...): not ported yet.
+            widget = QLabel(f"({tag}: not available in qtedit yet)")
+            widget.setEnabled(False)
+        if widget is None:
+            return None
+        if attrs.get("id"):
+            self.elements[attrs["id"]] = widget
+        if attrs.get("tooltiptext") and not widget.toolTip():
+            widget.setToolTip(attrs["tooltiptext"])
+        if attrs.get("disabled") == "true":
+            widget.setEnabled(False)
+        return widget
+
+    def _groupbox(self, node):
+        frame = QFrame()
+        frame.setProperty("koGroupbox", True)
+        layout = QVBoxLayout(frame)
+        caption = next((c for c in node.get("children", []) if c["tag"] == "caption"), None)
+        if caption is not None:
+            title = QLabel(caption.get("attrs", {}).get("label", ""))
+            title.setProperty("koCaption", True)
+            layout.addWidget(title)
+        body = QFrame()
+        body.setProperty("koGroupboxBody", True)
+        vertical = node.get("attrs", {}).get("orient", "vertical") != "horizontal"
+        body_layout = QVBoxLayout(body) if vertical else QHBoxLayout(body)
+        self._build_children(node, body_layout, vertical)
+        layout.addWidget(body)
+        return frame
+
+    def _grid(self, node):
+        widget = QWidget()
+        grid = QGridLayout(widget)
+        grid.setContentsMargins(0, 0, 0, 0)
+        rows = next((c for c in node.get("children", []) if c["tag"] == "rows"), {"children": []})
+        for r, row in enumerate(c for c in rows.get("children", []) if c["tag"] == "row"):
+            for col, cell in enumerate(row.get("children", [])):
+                item = self._build(cell)
+                if isinstance(item, QWidget):
+                    grid.addWidget(item, r, col)
+        return widget
+
+    # Pref widgets -------------------------------------------------------
+
+    def _bind(self, node, widget, get, set_):
+        if node.get("attrs", {}).get("pref") != "true":
+            return
+        binding = PrefBinding(node, widget, get, set_)
+        self.bindings.append(binding)
+
+    def _checkbox(self, node):
+        attrs = node.get("attrs", {})
+        box = QCheckBox(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
+        invert = bool(attrs.get("invert"))
+        box.toggled.connect(self.changed)
+
+        def get():
+            return [("false" if box.isChecked() else "true") if invert
+                    else ("true" if box.isChecked() else "false")]
+
+        def set_(values):
+            on = values[0] == "true"
+            box.setChecked(not on if invert else on)
+        self._bind(node, box, get, set_)
+        return box
+
+    def _textbox(self, node):
+        attrs = node.get("attrs", {})
+        if attrs.get("multiline") == "true":
+            edit = QPlainTextEdit()
+            edit.textChanged.connect(self.changed)
+            self._bind(node, edit, lambda: [edit.toPlainText()], lambda v: edit.setPlainText(",".join(v)))
+            return edit
+        edit = QLineEdit(attrs.get("value", ""))
+        if attrs.get("type") == "number" or attrs.get("size"):
+            width = int(attrs.get("size") or attrs.get("maxlength") or 6)
+            edit.setMaximumWidth(edit.fontMetrics().horizontalAdvance("0") * (width + 2) + 12)
+        edit.textChanged.connect(self.changed)
+        if attrs.get("readonly") == "true":
+            edit.setReadOnly(True)
+        self._bind(node, edit, lambda: [edit.text()], lambda v: edit.setText(",".join(v)))
+        return edit
+
+    def _menulist(self, node):
+        attrs = node.get("attrs", {})
+        combo = QComboBox()
+        combo.setEditable(attrs.get("editable") == "true")
+        attribute = _pref_attribute(node)
+        popup = next((c for c in node.get("children", []) if c["tag"] == "menupopup"), {"children": []})
+        for item in popup.get("children", []):
+            if item["tag"] != "menuitem":
+                continue
+            item_attrs = item.get("attrs", {})
+            label = item_attrs.get("label", "")
+            combo.addItem(label, item_attrs.get(attribute, label))
+        combo.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        combo.currentIndexChanged.connect(self.changed)
+        multi = len(pref_ids(node)) > 1
+
+        def get():
+            if combo.isEditable() and combo.currentIndex() < 0:
+                return [combo.currentText()]
+            data = combo.currentData()
+            if data is None:
+                return None
+            return data.split(",") if multi else [data]
+
+        def set_(values):
+            index = combo.findData(",".join(values))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            elif combo.isEditable():
+                combo.setEditText(",".join(values))
+        self._bind(node, combo, get, set_)
+        return combo
+
+    def _radiogroup(self, node):
+        attrs = node.get("attrs", {})
+        widget = QWidget()
+        horizontal = attrs.get("orient") == "horizontal"
+        layout = QHBoxLayout(widget) if horizontal else QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        group = QButtonGroup(widget)
+        self._radio_groups.append(group)
+        attribute = _pref_attribute(node)
+        radios = []
+
+        def collect(parent):
+            for child in parent.get("children", []):
+                if child["tag"] == "radio":
+                    radios.append(child)
+                else:
+                    collect(child)
+        collect(node)
+        values = []
+        for radio in radios:
+            radio_attrs = radio.get("attrs", {})
+            button = QRadioButton(with_accesskey(radio_attrs.get("label", ""), radio_attrs.get("accesskey")))
+            group.addButton(button, len(values))
+            values.append(radio_attrs.get(attribute, radio_attrs.get("value", "")))
+            if radio_attrs.get("id"):
+                self.elements[radio_attrs["id"]] = button
+            layout.addWidget(button)
+        if horizontal:
+            layout.addStretch(1)
+        group.idToggled.connect(lambda _i, _on: self.changed.emit())
+
+        def get():
+            checked = group.checkedId()
+            return None if checked < 0 else values[checked].split(",")
+
+        def set_(pref_values):
+            joined = ",".join(pref_values)
+            if joined in values:
+                group.button(values.index(joined)).setChecked(True)
+        self._bind(node, widget, get, set_)
+        return widget
+
+    def _pathlist(self, node):
+        widget = PathList()
+        widget.list.model().rowsInserted.connect(self.changed)
+        widget.list.model().rowsRemoved.connect(self.changed)
+        self._bind(node, widget, lambda: [widget.value()], lambda v: widget.set_value(",".join(v)))
+        return widget
+
+    # Loading and saving -------------------------------------------------
+
+    def load(self, prefs):
+        for binding in self.bindings:
+            binding.load(prefs)
+            if not binding.supported:
+                binding.widget.setEnabled(False)
+                binding.widget.setToolTip(NOT_SUPPORTED_TIP)
+        if self._script is not None:
+            self._script.loaded()
+
+    def changes(self, prefs):
+        result = {}
+        for binding in self.bindings:
+            if binding.supported:
+                result.update(binding.changes(prefs))
+        return result
+
+
+# Panel scripts --------------------------------------------------------
+
+
+class EditorPanelScript(QObject):
+    """pref-editor.xul updateDoNotAskWidgets: the reload/close choices
+    only apply while changes on disk are detected."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        check = panel.elements.get("checkDiskFile")
+        if check is not None:
+            check.toggled.connect(self.update)
+
+    def loaded(self):
+        self.update()
+
+    def update(self):
+        check = self.panel.elements.get("checkDiskFile")
+        on = check is not None and check.isChecked() and check.isEnabled()
+        for name in ("reload_changed_files", "close_deleted_files"):
+            widget = self.panel.elements.get(name)
+            binding = next((b for b in self.panel.bindings if b.widget is widget), None)
+            if widget is not None and (binding is None or binding.supported):
+                widget.setEnabled(on)
+
+
+PANEL_SCRIPTS = {
+    "pref-editor.xul": EditorPanelScript,
+}

@@ -16,31 +16,11 @@ import sys
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
-# v1 scope: just enough real, visible settings to prove the architecture,
-# not a reproduction of Komodo's ~461 legacy pref names.
+# Komodo's own defaults (lib/support/prefs.xml) come from
+# skin/komodo12/prefs_defaults.json; these are qtedit's exceptions.
 DEFAULT_PREFS = {
-    "useTabs": True,
-    "tabWidth": 8,
-    "indentWidth": 4,
-    # src/prefs/prefs.p.xml
-    "mruFileSize": 30,
-    "mruProjectSize": 15,
-    "editAutoWrapColumn": 80,
-    "fileDefaultNew": "Text",
+    # Komodo's prefs.xml is preprocessed per platform.
     "endOfLine": "CRLF" if sys.platform.startswith("win") else "LF",
-    # Restore open files at startup unless the user said "No" for good.
-    "donotask_restore_workspace": True,
-    "donotask_action_restore_workspace": "Yes",
-    # Prefs > Workspace "Restore Tab History"; off in Komodo too.
-    "workspace_restory_history": False,
-    # Changed files on window focus (disk_check.py); unchanged buffers
-    # reload without asking.
-    "checkDiskFile": True,
-    "donotask_reload_changed_files": True,
-    "donotask_action_reload_changed_files": "All",
-    "donotask_close_deleted_files": False,
-    "donotask_action_close_deleted_files": "",
-    "donotask_buffer_conflicts_with_file_on_disk": False,
 }
 
 
@@ -71,7 +51,10 @@ class PrefSet(QObject):
             return self._values[name]
         if self.parent_prefs is not None:
             return self.parent_prefs.get(name, default)
-        return default
+        # The root of a chain falls back to the defaults.
+        if name in DEFAULT_PREFS:
+            return DEFAULT_PREFS[name]
+        return _komodo_defaults().get(name, default)
 
     def set(self, name, value):
         if self._values.get(name) == value:
@@ -87,7 +70,7 @@ class PrefSet(QObject):
 
 
 class GlobalPrefSet(PrefSet):
-    """The root PrefSet: seeded with DEFAULT_PREFS, persisted to a JSON file
+    """The root PrefSet over Komodo's defaults, persisted to a JSON file
     under the platform's standard config directory, saved on every change
     (the file is tiny, so there's no need for Komodo's pickle-cache trick to
     avoid a full parse on next launch)."""
@@ -95,7 +78,6 @@ class GlobalPrefSet(PrefSet):
     def __init__(self, path=None):
         super().__init__(parent_prefs=None)
         self._path = path or _prefs_file_path()
-        self._values = dict(DEFAULT_PREFS)
         self._load()
         self.changed.connect(self._save)
 
@@ -112,6 +94,22 @@ class GlobalPrefSet(PrefSet):
         os.makedirs(os.path.dirname(self._path), exist_ok=True)
         with open(self._path, "w", encoding="utf-8") as f:
             json.dump(self._values, f, indent=2, sort_keys=True)
+
+
+_komodo_defaults_cache = None
+
+
+def _komodo_defaults():
+    global _komodo_defaults_cache
+    if _komodo_defaults_cache is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "skin", "komodo12", "prefs_defaults.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                _komodo_defaults_cache = json.load(f)
+        except (OSError, ValueError):
+            _komodo_defaults_cache = {}
+    return _komodo_defaults_cache
 
 
 _global_prefs = None

@@ -660,9 +660,15 @@ class MainWindow(QMainWindow):
             "KomodoEdit (Qt)\n\nA Qt/PySide6 rewrite of the Komodo Edit 12 user interface.",
         )
 
-    def open_preferences(self):
-        if self._prefs_dialog is None:
+    def open_preferences(self, panel=None):
+        """prefs_doGlobalPrefs: one Preferences window; a new one reads
+        the prefs afresh."""
+        if self._prefs_dialog is None or not self._prefs_dialog.isVisible():
+            if self._prefs_dialog is not None:
+                self._prefs_dialog.deleteLater()
             self._prefs_dialog = PreferencesDialog(self)
+        if panel:
+            self._prefs_dialog.show_panel(panel)
         self._prefs_dialog.show()
         self._prefs_dialog.raise_()
         self._prefs_dialog.activateWindow()
