@@ -257,10 +257,11 @@ class ReflowTestCase(EditorTestCase):
         self.assertEqual(self.reflow_comment("a.php", php, 2),
                          "<?php\n/*\n" + self.WRAPPED + " */\n?>\n")
 
-    def test_plain_js_comment_is_not_a_block_comment(self):
-        # LexCPP styles "/*" (unlike "/**") SCE_C_COMMENT, which Komodo's
-        # getLine doesn't count: the star is a bullet there.
-        self.set_text("/* a */\n")
+    def test_plain_js_comment_is_a_block_comment_too(self):
+        # Komodo only counted "/**" (SCE_C_COMMENTDOC) and lost the stars.
+        js = self.COMMENT.format(open="/*")
+        self.assertEqual(self.reflow_comment("a.js", js, 1), "/*\n" + self.WRAPPED + " */\n")
+        self.set_text("// a\n")
         self.editor.set_lexer_for_filename("a.js", self.text())
         self.assertEqual(self.editor.block_comment_ranges(), [])
 

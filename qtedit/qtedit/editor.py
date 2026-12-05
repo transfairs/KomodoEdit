@@ -446,10 +446,11 @@ class CodeEditor(ScintillaEdit):
 
     def block_comment_ranges(self):
         """Byte ranges Komodo's reflow.getLine treats as block comments:
-        only for JavaScript, CSS and PHP, and only the styles
-        SCE_C_COMMENTDOC (LexCPP: comments opened by "/**" or "/*!"),
-        SCE_CSS_COMMENT and SCE_UDL_SSL_COMMENTBLOCK. qtedit's styles
-        lump all comments together, so this lexes again."""
+        only for JavaScript, CSS and PHP: SCE_C_COMMENTDOC,
+        SCE_CSS_COMMENT and SCE_UDL_SSL_COMMENTBLOCK. Unlike Komodo, a
+        plain JavaScript "/* */" (LexCPP's SCE_C_COMMENT, which Komodo
+        left out, losing the " * " prefix on reflow) counts too. qtedit's
+        styles lump all comments together, so this lexes again."""
         language = (self.language_name() or "").lower()
         if language not in ("javascript", "css", "php"):
             return []
@@ -461,7 +462,7 @@ class CodeEditor(ScintillaEdit):
             spans, pos = [], 0
             for token_type, value in self._lexer.get_tokens(text):
                 if token_type in Token.Comment and (
-                        language == "css" or value.startswith(("/**", "/*!"))):
+                        language == "css" or value.startswith("/*")):
                     spans.append((pos, pos + len(value)))
                 pos += len(value)
         else:
