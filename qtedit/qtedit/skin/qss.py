@@ -13,7 +13,7 @@ import re
 import subprocess
 
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QStyleFactory
 
 from qtedit.skin.css import komodo_stylesheet, load_colors
 
@@ -91,7 +91,6 @@ def build_qss(rem_px, line_px):
     popup_box = rule("menupopup > .popup-internal-box")
     popup_item = rule("menuitem")
     popup_active = rule("menupopup menuitem[_moz-menuactive=\"true\"]")
-    popup_separator = rule("menupopup menuseparator")
 
     # Editor tabs (#tabbed-view > tabs) and pane tabs (ko-pane tabs) are
     # both non-embedded <tabs>, so the generic :not(.embedded) > tabs rules
@@ -186,27 +185,11 @@ QMenuBar::item:selected, QMenuBar::item:pressed {{
     color: {popup_active["color"]};
 }}
 
+/* Popup menus are drawn by menu_style.py; a background here would make
+   the stylesheet style draw their items itself. */
 QMenu {{
-    background: {popup_box["background"]};
-    border: {popup_box["border"]};
-    border-radius: {popup_box["border-radius"]};
+    background: none;
     color: {popup_item["color"]};
-}}
-QMenu::item {{
-    padding: {_box(popup_item["padding"], rem_px)};
-    min-height: {_px(popup_item["min-height"], rem_px)}px;
-    background: transparent;
-}}
-QMenu::item:selected {{
-    background: {popup_active["background"]};
-    color: {popup_active["color"]};
-}}
-QMenu::item:disabled {{
-    color: {_faded(popup_item["color"], disabled_opacity)};
-}}
-QMenu::separator {{
-    height: 1px;
-    background: {popup_separator["background"]};
 }}
 
 QTabBar[koTabs="true"] {{
@@ -419,6 +402,49 @@ QHeaderView::section {{
 """
 
 
+def menu_spec(rem_px):
+    """menu_style.MenuSpec from Komodo's menupopup rules."""
+    from qtedit import icons
+    from qtedit.skin.menu_style import MenuSpec
+
+    rule = komodo_stylesheet().rule
+    box = rule("menupopup > .popup-internal-box")
+    border_width, _style, border_color = box["border"].split()
+    item = rule("menuitem")
+    menu_item = {**rule("menu, menuitem"), **rule("menupopup > menu, menupopup > menuitem")}
+    active = rule('menupopup menuitem[_moz-menuactive="true"]')
+    accel = rule(".menu-accel-container")
+    arrow = rule("menu > .menu-right")
+    checkbox = rule('menuitem[type="checkbox"] > .menu-iconic-checker')
+
+    def content(selector):
+        return icons.css_glyph(rule(selector)["content"])
+
+    return MenuSpec(
+        background=menu_item.get("background", box["background"]),
+        border_color=border_color,
+        border_width=_px(border_width, rem_px),
+        radius=float(_px(box["border-radius"], rem_px)),
+        color=item["color"],
+        active_background=active["background"].replace("!important", "").strip(),
+        active_color=active["color"].replace("!important", "").strip(),
+        separator=rule("menupopup menuseparator")["background"],
+        item_height=_px(menu_item.get("min-height", item.get("min-height")), rem_px),
+        padding=_px(menu_item.get("padding", "0 6px").split()[1], rem_px),
+        accel_opacity=float(accel["opacity"]),
+        accel_margin=_px(accel["margin-left"], rem_px),
+        disabled_opacity=float(rule('[disabled="true"]')["opacity"]),
+        glyph_px=_px(arrow["font-size"], rem_px),
+        glyph_color=rule("menu > .menu-right:before")["color"],
+        arrow=content("menu > .menu-right:before"),
+        checker_margin=_px(checkbox["margin-right"], rem_px),
+        checkbox=(content('menuitem[type="checkbox"]:not([checked="true"]) > .menu-iconic-checker:before'),
+                  content('menuitem[type="checkbox"][checked="true"] > .menu-iconic-checker:before')),
+        radio=(content('menuitem[type="radio"]:not([checked="true"]) > .menu-iconic-checker:before'),
+               content('menuitem[type="radio"][checked="true"] > .menu-iconic-checker:before')),
+    )
+
+
 def build_palette():
     """QPalette from Komodo's interface colors, for widgets/dialogs QSS
     doesn't reach (native dialogs, Scintilla's call-tips, ...)."""
@@ -508,6 +534,9 @@ def apply(app):
         rem_px = ui_font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
     global _rem_px
     _rem_px = rem_px
+    # Komodo's popup menus, drawn below the stylesheet (menu_style.py).
+    from qtedit.skin.menu_style import KomodoMenuStyle
+    app.setStyle(KomodoMenuStyle(menu_spec(rem_px), QStyleFactory.create("Fusion")))
     app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
     QApplication.setFont(ui_font, "QWidget")

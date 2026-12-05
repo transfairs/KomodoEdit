@@ -7,7 +7,7 @@ from PySide6.QtGui import QKeySequence  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 from qtedit.menus import (  # noqa: E402
-    Command, MenuBuilder, kkf_to_sequence, load_context_menu, load_menus)
+    Command, MenuBuilder, _with_accesskey, kkf_to_sequence, load_context_menu, load_menus)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -43,6 +43,13 @@ class MenuBuilderTestCase(unittest.TestCase):
 
     def test_accesskey_becomes_mnemonic(self):
         self.assertEqual(self.window.menuBar().actions()[0].text(), "&File")
+
+    def test_accesskey_prefers_same_case(self):
+        self.assertEqual(_with_accesskey("View Line Numbers", "N"), "View Line &Numbers")
+        self.assertEqual(_with_accesskey("View EOL Markers", "E"), "View &EOL Markers")
+        self.assertEqual(_with_accesskey("Close Others", "h"), "Close Ot&hers")
+        self.assertEqual(_with_accesskey("Save", "S"), "&Save")
+        self.assertEqual(_with_accesskey("Fold", "o"), "F&old")
 
     def test_implemented_command_is_bound(self):
         save = self.builder.actions["cmd_save"]

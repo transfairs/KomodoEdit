@@ -66,7 +66,10 @@ def _with_accesskey(label, accesskey):
     """XUL puts the accesskey in its own attribute; Qt wants an '&'."""
     label = label.replace("&", "&&")
     if accesskey:
-        index = label.lower().find(accesskey.lower())
+        # nsTextBoxFrame::UpdateAccessIndex: same case first, then any.
+        index = label.find(accesskey)
+        if index < 0:
+            index = label.lower().find(accesskey.lower())
         if index >= 0:
             return label[:index] + "&" + label[index:]
     return label
@@ -156,6 +159,8 @@ class MenuBuilder:
         action = QAction(f"{label}\t{accel}" if accel else label, menu)
         action.setData(command_id)
         if command is None:
+            # Komodo still shows an unimplemented item's checkbox.
+            action.setCheckable(bool(node.get("checkable")))
             action.setEnabled(False)
             return action
         if shortcut and self._window_shortcuts:
