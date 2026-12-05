@@ -50,6 +50,7 @@ def _language_data():
         _languages = {
             "names": {name.lower(): name for name in data["names"]},
             "comments": {name.lower(): info for name, info in data["comments"].items()},
+            "extensions": {name.lower(): ext for name, ext in data["extensions"].items()},
         }
     return _languages
 
@@ -62,6 +63,12 @@ def komodo_language_name(names):
         if name and name.lower() in known:
             return known[name.lower()]
     return None
+
+
+def default_extension(language):
+    """koLanguage.defaultExtension ("" for None), ".txt" for a language
+    Komodo doesn't know (koDocumentService's fallback)."""
+    return _language_data()["extensions"].get(language.lower(), ".txt")
 
 
 def comment_delimiters(names):

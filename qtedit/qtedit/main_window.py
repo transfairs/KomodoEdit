@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
     def __init__(self, project_dir=None):
         super().__init__()
         self.setWindowTitle("KomodoEdit (Qt MVP)")
+        self._untitled_counters = {}  # koDocumentService._docCounters
         self.resize(1100, 700)
         if os.path.isfile(APP_ICON_PATH):
             self.setWindowIcon(QIcon(APP_ICON_PATH))
@@ -1812,12 +1813,20 @@ class MainWindow(QMainWindow):
     def _update_tab_icon(self, editor):
         self.tabs.setTabIcon(self.tabs.indexOf(editor), file_icon(editor.language_name()))
 
-    def new_file(self):
+    def new_file(self, language=None):
+        """viewManager._doNewView: an untitled buffer in the
+        fileDefaultNew language, named like koDocumentService does
+        ("Text-1.txt", "Python-2.py"; one counter per language)."""
+        language = language or get_global_prefs().get("fileDefaultNew") or "Text"
+        self._untitled_counters[language] = self._untitled_counters.get(language, 0) + 1
+        name = (f"{language}-{self._untitled_counters[language]}"
+                f"{editor_commands.default_extension(language)}")
         editor = CodeEditor(self)
-        editor.set_lexer_by_name("python")
-        index = self._add_editor_tab(editor, "untitled")
-        self.tabs.setCurrentIndex(index)
         editor.filepath = None
+        editor.set_lexer_by_name(language)
+        index = self._add_editor_tab(editor, name)
+        self.tabs.setCurrentIndex(index)
+        return editor
 
     def open_file_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open File")
@@ -1878,7 +1887,10 @@ class MainWindow(QMainWindow):
         return self._write(editor, editor.filepath)
 
     def _save_editor_as(self, editor):
-        path, _ = QFileDialog.getSaveFileName(self, "Save File As")
+        # views-editor.p.xml saveAs(): proposes koDoc.displayPath, which
+        # is just the name ("Text-1.txt") for an untitled buffer.
+        path, _ = QFileDialog.getSaveFileName(
+            self, f"Save '{editor.tab_title}' As...", editor.filepath or editor.tab_title)
         if not path or not self._write(editor, path):
             return False
         editor.filepath = path

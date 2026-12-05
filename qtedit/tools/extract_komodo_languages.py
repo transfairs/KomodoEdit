@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Snapshot Komodo's language names and comment delimiters for qtedit.
+"""Snapshot Komodo's language names, comment delimiters and default extensions.
 
 Komodo defines `commentDelimiterInfo` as a class attribute on its language
 classes (src/languages, src/udl/skel, src/modules), inheriting it through
 base classes (Python3 gets Python's from KoPythonCommonLanguage). The files
 are Python 2, so instead of importing them this scans class headers and the
-two attributes we need, evaluates the dict literals and resolves
+attributes we need, evaluates the dict literals and resolves
 inheritance by class name.
 
     python3 tools/extract_komodo_languages.py [KOMODO_SRC] > qtedit/skin/komodo12/languages.json
@@ -19,6 +19,7 @@ import sys
 CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:", re.M)
 NAME_RE = re.compile(r"^    name\s*=\s*([\"'])(.+?)\1", re.M)
 COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
+EXT_RE = re.compile(r"^    defaultExtension\s*=\s*(None|([\"'])(.*?)\2)", re.M)
 
 # Test fixtures and the SDK template aren't real languages.
 SKIP_DIRS = ("/test/", "/sdk/")
@@ -54,6 +55,10 @@ def scan_file(path):
         name = NAME_RE.search(body)
         if name:
             info["name"] = name.group(2)
+        ext = EXT_RE.search(body)
+        if ext:
+            # None (no extension) stays distinct from "not defined here".
+            info["ext"] = ext.group(3) if ext.group(2) else ""
         comment = COMMENT_RE.search(body)
         if comment:
             literal = _balanced(body, body.index("{", comment.end()))
@@ -103,8 +108,15 @@ def main(argv):
         comment = resolve(classes, class_name, "comment")
         if comment:
             languages[info["name"]] = _jsonable(comment)
+    extensions = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            ext = resolve(classes, class_name, "ext")
+            if ext is not None:
+                extensions[info["name"]] = ext
     names = sorted({info["name"] for info in classes.values() if "name" in info})
-    json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages},
+    json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
+               "extensions": extensions},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

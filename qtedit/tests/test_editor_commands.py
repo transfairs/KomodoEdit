@@ -213,6 +213,18 @@ class KomodoLanguageTestCase(EditorTestCase):
         self.editor.set_lexer_for_filename("x.bat")
         self.assertEqual(self.editor.language_name(), "Batch")
 
+    def test_default_extensions(self):
+        # koLanguage.defaultExtension, as koDocumentService names new files.
+        self.assertEqual(ec.default_extension("Text"), ".txt")
+        self.assertEqual(ec.default_extension("python3"), ".py")
+        self.assertEqual(ec.default_extension("Makefile"), ".mak")
+        self.assertEqual(ec.default_extension("Docker"), "")  # None in Komodo
+        self.assertEqual(ec.default_extension("NotALanguage"), ".txt")
+
+    def test_text_buffer_is_komodo_text(self):
+        self.editor.set_lexer_by_name("Text")
+        self.assertEqual(self.editor.language_name(), "Text")
+
     def test_batch_styles_like_komodo(self):
         from qtedit.editor import BATCH_COMMENT_STYLE, BATCH_LABEL_STYLE, BATCH_OPERATOR_STYLE, \
             BATCH_WORD_STYLE, batch_pieces

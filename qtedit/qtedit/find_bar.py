@@ -515,7 +515,7 @@ class FindFrame(QWidget):
             if editor is None:
                 return
             text = editor.current_text()
-            path = editor.filepath or "untitled"
+            path = editor.filepath or getattr(editor, "tab_title", "untitled")
             hits = list(fif.search_text(path, text, pattern, **self._search_kwargs()))
             if search_in == SEARCH_SELECTION and self._selection_range:
                 lo = editor.countCharacters(0, self._selection_range[0])

@@ -25,6 +25,7 @@ DEFAULT_PREFS = {
     "mruFileSize": 30,
     "mruProjectSize": 15,
     "editAutoWrapColumn": 80,
+    "fileDefaultNew": "Text",
     # Restore open files at startup unless the user said "No" for good.
     "donotask_restore_workspace": True,
     "donotask_action_restore_workspace": "Yes",
