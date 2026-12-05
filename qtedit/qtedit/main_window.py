@@ -1,13 +1,13 @@
 import os
 
-from PySide6.QtCore import QDir, QPoint, QProcess, QSize, QStandardPaths, Qt, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
+from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QUrl
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap,
+                           QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
-    QFileSystemModel,
     QHBoxLayout,
     QInputDialog,
     QLineEdit,
@@ -46,7 +46,7 @@ from qtedit import find_in_files
 from qtedit.prefs import get_global_prefs
 from qtedit.prefs_dialog import PreferencesDialog
 from qtedit.projects import model as project_model
-from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, build_project_model
+from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
 from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
 from qtedit.quickstart import QuickStartView
@@ -56,6 +56,7 @@ from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
+from qtedit.places import PLACE_PREF, PlacesPanel
 from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
@@ -152,7 +153,7 @@ class MainWindow(QMainWindow):
         self._running_processes = []
         self._closed_tabs = mru.ClosedTabs()
         self._build_menu()
-        self._build_project_tree(project_dir or os.getcwd())
+        self._build_places(project_dir)
         self._build_toolbox()
         self._build_find_results()
         self._build_vcs()
@@ -1070,7 +1071,7 @@ class MainWindow(QMainWindow):
     def _default_search_dir(self):
         if self._project is not None:
             return self._project.base_dir
-        return self._project_root_path
+        return self._places.place()
 
     def open_find_in_files(self):
         """cmd_findInFiles: the find frame in "Files" mode."""
@@ -1137,24 +1138,23 @@ class MainWindow(QMainWindow):
         editor.scrollCaret()
         QWidget.setFocus(editor)
 
-    def _build_project_tree(self, root_path):
+    def _build_places(self, place=None):
+        """modules/places: the Places widget, first in the left pane. The
+        place is `place`, else the last one, else the home directory."""
         self._project = None
-        self._project_root_path = root_path
-        self._fs_model = None
-        self._project_tree = QTreeView()
-        self._project_tree.setHeaderHidden(True)
-        self._project_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._project_tree.customContextMenuRequested.connect(
-            self._show_project_context_menu
-        )
-        # One connection for the tree's whole lifetime -- _on_tree_double_clicked
-        # dispatches on self._project instead of us disconnecting/reconnecting
-        # a different handler each time the dock switches between folder-
-        # browser and project-tree mode.
-        self._project_tree.doubleClicked.connect(self._on_tree_double_clicked)
+        prefs = get_global_prefs()
+        self._places = PlacesPanel(prefs)
+        self._places.file_activated.connect(self.open_file)
+        self._places.files_context_menu.connect(self._fill_places_context_menu)
+        projects_tree = self._places.projects_tree
+        projects_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        projects_tree.customContextMenuRequested.connect(self._show_project_context_menu)
+        projects_tree.doubleClicked.connect(self._on_project_tree_double_clicked)
+        self._projects_tools_menu = QMenu(self)
+        self._projects_tools_menu.aboutToShow.connect(self._fill_projects_tools_menu)
+        self._places.projects_tools_button.setMenu(self._projects_tools_menu)
+        self.left_pane.add_widget("placesViewbox", "Places", self._places)
 
-        # Komodo's Places widget (modules/places), first in the left pane.
-        self.left_pane.add_widget("placesViewbox", "Places", self._project_tree)
         # modules/openfiles overlay.xul: insertafter="placesViewbox".
         self._open_files = OpenFilesView(self.tabs)
         self._open_files.activated.connect(self._activate_open_file)
@@ -1162,29 +1162,55 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(lambda _index: self._open_files.refresh())
         self.left_pane.add_widget("openfilesViewbox", OPEN_FILES_LABEL, self._open_files)
 
-        self._show_folder_browser(root_path)
+        for candidate in (place, prefs.get(PLACE_PREF), os.path.expanduser("~")):
+            if candidate and self._places.set_place(candidate, record=False):
+                break
+        self._show_project_tree()
 
     def _activate_open_file(self, index):
         self.tabs.setCurrentIndex(index)
         self._return_focus_to_editor()
 
-    def _show_folder_browser(self, root_path):
-        """No-project fallback: a plain live folder browser, same behavior
-        this dock always had before Projects existed -- legacy Komodo can
-        run without any project open too."""
-        self._fs_model = QFileSystemModel(self)
-        self._fs_model.setRootPath(root_path)
-        self._fs_model.setFilter(QDir.AllEntries | QDir.NoDotAndDotDot)
-        self._project_tree.setModel(self._fs_model)
-        self._project_tree.setRootIndex(self._fs_model.index(root_path))
-        for column in (1, 2, 3):
-            self._project_tree.hideColumn(column)
-        self.left_pane.set_label("placesViewbox", "Places")
+    def _fill_projects_tools_menu(self):
+        """initProjectMRUCogMenu_SPV: the Project menu's items."""
+        menu = self._projects_tools_menu
+        menu.clear()
+        source = self.menuBar().findChild(QMenu, "menu_project")
+        if source is not None:
+            menu.addActions(source.actions())
 
     def _show_project_tree(self):
-        self._fs_model = None
-        self._project_tree.setModel(build_project_model(self._project, self._git_status_map()))
-        self.left_pane.set_label("placesViewbox", f"Places: {self._project.name}")
+        """project_places_SPV.rebuildView: the current project with its
+        contents, then the recent projects that aren't open."""
+        model = QStandardItemModel(self)
+        root = model.invisibleRootItem()
+        current = os.path.abspath(self._project.path) if self._project is not None else None
+        project_icon = icons.icon("archive")
+        if self._project is not None:
+            item = QStandardItem(project_icon, self._project.name)
+            font = item.font()
+            font.setBold(True)  # .recentProjectsTree(projectActive)
+            item.setFont(font)
+            item.setToolTip(current)
+            item.setData(current, PROJECT_PATH_ROLE)
+            item.setEditable(False)
+            contents = build_project_model(self._project, self._git_status_map())
+            while contents.rowCount():
+                item.appendRow(contents.takeRow(0))
+            root.appendRow(item)
+        for path in mru.entries(get_global_prefs(), mru.PROJECT_LIST):
+            if os.path.abspath(path) == current:
+                continue
+            name = os.path.splitext(os.path.basename(path))[0]
+            item = QStandardItem(project_icon, name)
+            item.setToolTip(path)
+            item.setData(path, PROJECT_PATH_ROLE)
+            item.setEditable(False)
+            root.appendRow(item)
+        self._places.projects_tree.setModel(model)
+        self._places.project = self._project
+        if self._project is not None:
+            self._places.projects_tree.expand(model.index(0, 0))
 
     def _git_status_map(self):
         if self._project is None or not vcs.is_git_repo(self._project.base_dir):
@@ -1194,14 +1220,79 @@ class MainWindow(QMainWindow):
             for s in vcs.git_status(self._project.base_dir)
         }
 
-    def _on_tree_double_clicked(self, index):
-        if self._project is None:
-            self._open_from_tree(self._fs_model, index)
+    def _on_project_tree_double_clicked(self, index):
+        project_path = index.data(PROJECT_PATH_ROLE)
+        if project_path:
+            if self._project is None or os.path.abspath(self._project.path) != project_path:
+                self.open_project_path(project_path)
             return
         if not index.data(IS_FILE_ROLE):
             return  # a folder/group row -- let the view's expand/collapse handle it
         node = index.data(NODE_ROLE)
         self.open_file(os.path.join(self._project.base_dir, node.url))
+
+    def _fill_places_context_menu(self, menu, paths):
+        """places-files-popup, the items qtedit has so far."""
+        is_file = bool(paths) and all(os.path.isfile(p) for p in paths)
+        folder = paths[0] if len(paths) == 1 and os.path.isdir(paths[0]) else None
+        target_dir = folder or (os.path.dirname(paths[0]) if len(paths) == 1
+                                else self._places.place())
+        if not is_file:
+            menu.addAction("New File...").triggered.connect(
+                lambda: self._places_new_item(target_dir, folder=False))
+            menu.addAction("New Folder...").triggered.connect(
+                lambda: self._places_new_item(target_dir, folder=True))
+        if is_file:
+            menu.addAction("Open").triggered.connect(
+                lambda: [self.open_file(p) for p in paths])
+        if len(paths) == 1:
+            menu.addSeparator()
+            menu.addAction("Rename...").triggered.connect(lambda: self._places_rename(paths[0]))
+            menu.addSeparator()
+            menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
+            menu.addSeparator()
+            menu.addAction("Show in File Manager").triggered.connect(
+                lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+                    paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0]))))
+        if folder:
+            menu.addAction("Make This Folder Root").triggered.connect(
+                lambda: self._places.set_place(folder))
+
+    def _places_new_item(self, directory, folder):
+        """places.js addNewFile / addNewFolder."""
+        title = "New Folder" if folder else "New File"
+        name, ok = QInputDialog.getText(self, title, "Name:")
+        if not ok or not name:
+            return
+        path = os.path.join(directory, name)
+        try:
+            if folder:
+                os.mkdir(path)
+            else:
+                with open(path, "x", encoding="utf-8"):
+                    pass
+        except OSError as exc:
+            QMessageBox.warning(self, title, f"Could not create {path}:\n{exc}")
+            return
+        if not folder:
+            self.open_file(path)
+
+    def _places_rename(self, path):
+        name, ok = QInputDialog.getText(self, "Rename", "New name:", text=os.path.basename(path))
+        if not ok or not name or name == os.path.basename(path):
+            return
+        try:
+            os.rename(path, os.path.join(os.path.dirname(path), name))
+        except OSError as exc:
+            QMessageBox.warning(self, "Rename", f"Could not rename {path}:\n{exc}")
+
+    def _places_delete(self, path):
+        answer = QMessageBox.question(
+            self, "Delete", f"Are you sure you want to delete '{os.path.basename(path)}'?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        if not QFile.moveToTrash(path):
+            QMessageBox.warning(self, "Delete", f"Could not delete {path}")
 
     def new_project(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -1214,10 +1305,7 @@ class MainWindow(QMainWindow):
         name = os.path.splitext(os.path.basename(path))[0]
         self._project = project_model.create_project(path, name)
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
-        self._show_project_tree()
-        self._refresh_toolbox()
-        self._refresh_vcs()
-        self._restore_session()
+        self._project_opened()
 
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -1233,6 +1321,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Open Project", f"Could not open {path}:\n{exc}")
             return
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
+        self._project_opened()
+
+    def _project_opened(self):
+        # places.js handle_project_opened: Places moves to the project's
+        # directory.
+        self._places.set_place(self._project.base_dir)
         self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
@@ -1243,12 +1337,22 @@ class MainWindow(QMainWindow):
             return
         self._save_session()
         self._project = None
-        self._show_folder_browser(self._project_root_path)
+        self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
 
     def _show_project_context_menu(self, pos):
+        tree = self._places.projects_tree
         menu = QMenu(self)
+        index = tree.indexAt(pos)
+        project_path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
+        if project_path and (self._project is None
+                             or os.path.abspath(self._project.path) != project_path):
+            # placesSubpanelProjectsContextMenu: an unopened project.
+            menu.addAction("Open Project").triggered.connect(
+                lambda: self.open_project_path(project_path))
+            menu.exec(tree.viewport().mapToGlobal(pos))
+            return
         if self._project is None:
             menu.addAction(icons.icon("archive"), "New Project...").triggered.connect(
                 self.new_project
@@ -1256,10 +1360,9 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("folder2"), "Open Project...").triggered.connect(
                 self.open_project
             )
-            menu.exec(self._project_tree.viewport().mapToGlobal(pos))
+            menu.exec(tree.viewport().mapToGlobal(pos))
             return
 
-        index = self._project_tree.indexAt(pos)
         node = index.data(NODE_ROLE) if index.isValid() else None
 
         menu.addAction(icons.icon("file-plus2"), "Add File...").triggered.connect(
@@ -1277,10 +1380,12 @@ class MainWindow(QMainWindow):
                 icons.icon("minus-square"), "Remove from Project"
             ).triggered.connect(lambda: self._remove_project_node(node))
         menu.addSeparator()
+        menu.addAction("Show in Places").triggered.connect(
+            lambda: self._places.set_place(self._project.base_dir))
         menu.addAction(icons.icon("close"), "Close Project").triggered.connect(
             self.close_project
         )
-        menu.exec(self._project_tree.viewport().mapToGlobal(pos))
+        menu.exec(tree.viewport().mapToGlobal(pos))
 
     def _add_file_to_project(self):
         path, _ = QFileDialog.getOpenFileName(self, "Add File to Project")
@@ -1638,11 +1743,6 @@ class MainWindow(QMainWindow):
         current = self._editor()
         active_file = current.filepath if current is not None else None
         session.save_session(self._session_path, self._project.path, open_files, active_file)
-
-    def _open_from_tree(self, model, index):
-        path = model.filePath(index)
-        if os.path.isfile(path):
-            self.open_file(path)
 
     def _build_tab_strip_buttons(self):
         """scrolltabs.xml#tabs-scrollable: after the tabs come the

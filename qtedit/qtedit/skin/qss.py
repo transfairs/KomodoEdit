@@ -60,6 +60,18 @@ def _faded(color, opacity):
     return f"rgba({q.red()}, {q.green()}, {q.blue()}, {float(opacity)})"
 
 
+_rem_px = None
+
+
+def rem_px():
+    """1rem in pixels as apply() set it up (the UI font's size), for
+    widgets that size themselves from Komodo's rem lengths."""
+    if _rem_px is not None:
+        return _rem_px
+    font = QApplication.font()
+    return font.pixelSize() if font.pixelSize() > 0 else font.pointSizeF() * 96 / 72
+
+
 def build_qss(rem_px, line_px):
     """line_px: height of one line of UI text, used to turn Komodo's
     min-heights into padding where QSS ignores min-height."""
@@ -148,6 +160,8 @@ def build_qss(rem_px, line_px):
     workspace_net = (_px(workspace_splitter["width"], rem_px)
                      + _px(workspace_left_splitter["margin-left"], rem_px))
     tree = rule("tree:not(.bg_transparent) .tree-rows")
+    tree_transparent = rule("tree.bg_transparent .tree-rows")
+    status_toolbar = rule(".status-toolbar")
     tree_header = rule("tree:not(.bg_transparent) treecol")
     tree_selected = rule("treechildren::-moz-tree-row(selected)")
 
@@ -387,6 +401,15 @@ QTreeView, QTreeWidget, QListView {{
     selection-background-color: {tree_selected["background"]};
     selection-color: {tree_selected["color"]};
 }}
+QTreeView[koBgTransparent="true"] {{
+    background: {tree_transparent["background"]};
+}}
+QWidget[koStatusToolbar="true"] {{
+    background: {status_toolbar["background"]};
+}}
+QWidget[koStatusToolbar="true"] QLabel {{
+    background: transparent;
+}}
 QHeaderView::section {{
     background: {tree_header["background"]};
     color: {root["color"]};
@@ -483,6 +506,8 @@ def apply(app):
     rem_px = ui_font.pixelSize()
     if rem_px <= 0:
         rem_px = ui_font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
+    global _rem_px
+    _rem_px = rem_px
     app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
     QApplication.setFont(ui_font, "QWidget")

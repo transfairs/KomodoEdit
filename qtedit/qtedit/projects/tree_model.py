@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QApplication, QStyle
 # it represents (used for double-click-to-open and context-menu removal).
 NODE_ROLE = Qt.ItemDataRole.UserRole + 1
 IS_FILE_ROLE = Qt.ItemDataRole.UserRole + 2
+# A Places projects-tree row for a whole project: its .komodoproject path.
+PROJECT_PATH_ROLE = Qt.ItemDataRole.UserRole + 3
 
 # Loosely follows the surviving scc_* status vocabulary from Komodo's old
 # (never-implemented, see vcs.py's docstring) SCC skin -- not an exact

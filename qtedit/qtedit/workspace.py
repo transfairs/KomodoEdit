@@ -14,7 +14,7 @@ passed to add_widget() are Komodo's own where one exists.
 import math
 
 from PySide6.QtCore import QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QRawFont
 from PySide6.QtWidgets import (QSplitter, QStackedWidget, QStyle, QStyleOptionTab, QStylePainter,
                                QTabBar, QVBoxLayout, QWidget)
 
@@ -44,6 +44,27 @@ def widget_glyph(widget_id, fallback_name=None):
     if fallback_name:
         return icons.icon(fallback_name)
     return icons.glyph(" ")
+
+
+def gecko_baseline(top, height, font):
+    """Where Gecko puts the baseline of one line of text centred in a box:
+    a line box of the font's ascent and descent, each rounded up, centred
+    with the odd pixel going down. Qt's AlignVCenter can land 1px off.
+
+    The metrics are taken at the font's CSS size: Qt renders 11pt at a
+    whole 15px, Gecko lays it out at 14.67px."""
+    # Design metrics: full hinting rounds Qt's ascent up to a whole pixel.
+    unhinted = QFont(font)
+    unhinted.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    metrics = QFontMetricsF(unhinted)
+    scale = 1.0
+    if font.pixelSize() <= 0:
+        rendered = QRawFont.fromFont(font).pixelSize()
+        if rendered > 0:
+            scale = font.pointSizeF() * 96 / 72 / rendered
+    ascent = math.ceil(metrics.ascent() * scale - 1e-6)
+    descent = math.ceil(metrics.descent() * scale - 1e-6)
+    return top + (height - ascent - descent + 1) // 2 + ascent
 
 
 class KoPaneTabBar(QTabBar):
@@ -135,13 +156,11 @@ class KoPaneTabBar(QTabBar):
         metrics = QFontMetricsF(font)
         advance = round(metrics.horizontalAdvance(codepoint))
         left = rect.left() + (rect.width() - advance + 1) // 2
-        ascent, descent = math.ceil(metrics.ascent()), math.ceil(metrics.descent())
-        top = rect.top() + (rect.height() - ascent - descent + 1) // 2
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setFont(font)
         painter.setPen(color)
-        painter.drawText(QPointF(left, top + ascent), codepoint)
+        painter.drawText(QPointF(left, gecko_baseline(rect.top(), rect.height(), font)), codepoint)
         painter.restore()
 
 
