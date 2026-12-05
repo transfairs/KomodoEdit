@@ -6,7 +6,7 @@ puts 10px between icon and text where Komodo has 4px. So the style still
 draws each tab's shape (background, the underline from the skin QSS) and
 this bar draws icon and label itself, sized as Komodo's box:
 
-    padding 6 | icon box 16 (14px icon, left) | 4 | label | 14 | close | 9 |
+    padding 6 | icon box 16 (14px icon, left) | 4 | label | 15 | close | 10 |
 
 The close button stays a real widget (QTabBar places it); widths were
 measured against docs/reference/komodo-12.10-editor.png.
@@ -24,9 +24,9 @@ UNDERLINE = 2  # tab[selected] border-bottom, reserved on every tab
 ICON_BOX = 16  # <xul:image width="16px" class="tab-icon">
 ICON_SIZE = 14  # sdk/icons.js renders file icons at 14px
 ICON_GAP = 4
-CLOSE_GAP = 14  # label end to the close glyph's ink
+CLOSE_GAP = 15  # label advance end to the close glyph's ink
 CLOSE_SIZE = 16  # .tab-close-button font-size
-CLOSE_TRAIL = 9  # close glyph's ink end to the tab's end
+CLOSE_TRAIL = 10  # close glyph's ink end to the tab's last column
 
 
 def _ink_columns(icon, size):

@@ -378,10 +378,17 @@ class EditorStatusBar(QStatusBar):
         self._selection_label.setObjectName("statusbar-selection")
         self._line_col_label = QLabel()
         self._line_col_label.setObjectName("statusbar-line-col")
+        # QLabel indents by half an "x" once the style sheet gives it a box
+        # (indent -1 + a frame); XUL labels only have their margin/padding.
+        for label in (self._selection_label, self._line_col_label):
+            label.setIndent(0)
         pos_info = QWidget()
         pos_info.setObjectName("statusbar-pos-info")
         pos_layout = QHBoxLayout(pos_info)
-        pos_layout.setContentsMargins(0, 0, 0, 0)
+        # statusbarpanel { padding: 0 4px } (toolkit global.css); XUL's
+        # min-width below counts it, like Qt's minimum width does.
+        pos_layout.setContentsMargins(StatusbarMenuButton.PANEL_PADDING, 0,
+                                      StatusbarMenuButton.PANEL_PADDING, 0)
         pos_layout.setSpacing(0)
         pos_layout.addStretch(1)
         pos_layout.addWidget(self._selection_label)
@@ -391,7 +398,6 @@ class EditorStatusBar(QStatusBar):
         )
         if min_width:
             pos_info.setMinimumWidth(int(min_width.rstrip("px")))
-        self.addPermanentWidget(pos_info)
 
         # Both panels: min-width 5rem (views-editor.p.xml).
         # Gecko keeps the fractional rem (11pt = 14.67px) and floors: 73px.
@@ -413,12 +419,13 @@ class EditorStatusBar(QStatusBar):
         self.language_menu_filler = None
         self._language_button.menu().aboutToShow.connect(self._fill_language_menu)
         # XUL statusbarpanels sit edge to edge, but QStatusBar spaces its
-        # items (and resets any spacing set on its layout), so the two
-        # menu panels share one container.
+        # items (and resets any spacing set on its layout), so the
+        # position panel and the two menu panels share one container.
         menus = QWidget()
         menus_layout = QHBoxLayout(menus)
         menus_layout.setContentsMargins(0, 0, 0, 0)
         menus_layout.setSpacing(0)
+        menus_layout.addWidget(pos_info)
         menus_layout.addWidget(self._encoding_button)
         menus_layout.addWidget(self._language_button)
         self.addPermanentWidget(menus)
