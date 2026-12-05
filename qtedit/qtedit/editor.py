@@ -112,6 +112,11 @@ UDL_LANGUAGES = sorted(
 
 SC_CP_UTF8 = 65001
 STYLE_DEFAULT = 32
+# Komodo's caret policy (koDocumentSettingsManager: CARET_SLOP | CARET_STRICT
+# | CARET_EVEN with the ySlop/xSlop prefs) and indentation guides (the
+# showIndentationGuides boolean, i.e. SC_IV_REAL).
+_CARET_POLICY = Scintilla.CaretPolicy.Slop | Scintilla.CaretPolicy.Strict | Scintilla.CaretPolicy.Even
+INDENT_GUIDES = Scintilla.IndentView.Real
 
 # Scintilla has no theme concept of its own -- every colour is set
 # explicitly per style, so unlike the rest of the (Qt-themed) UI, the editor
@@ -424,14 +429,57 @@ class CodeEditor(ScintillaEdit):
         self._apply_editor_prefs()
         self._prefs.changed.connect(self._on_pref_changed)
 
+    # koDocumentSettingsManager._apply_<pref>: how each editor pref shows
+    # in a view. Applied when the view is created and again whenever the
+    # pref changes; the View menu's toggles change only the view, as in
+    # Komodo (koLanguageCommandHandler._do_cmd_viewWhitespace etc.).
+    def _apply_caret_policy(self, prefs):
+        slop = prefs.get("ySlop")
+        self.setYCaretPolicy(_CARET_POLICY, slop)
+        self.setVisiblePolicy(Scintilla.VisiblePolicy.Slop | Scintilla.VisiblePolicy.Strict, slop)
+        self.setXCaretPolicy(_CARET_POLICY,
+                             prefs.get("xSlop") * self.textWidth(Scintilla.StylesCommon.Default, " "))
+
+    def _apply_edge(self, prefs):
+        self.setEdgeColumn(prefs.get("editAutoWrapColumn"))
+        # Komodo's schemes prefer fixed fonts, which get a line.
+        self.setEdgeMode(Scintilla.EdgeVisualStyle.Line if prefs.get("editUseEdge")
+                         else Scintilla.EdgeVisualStyle.None_)
+
+    _PREF_APPLIERS = {
+        "useTabs": lambda e, p: e.setUseTabs(bool(p.get("useTabs"))),
+        "tabWidth": lambda e, p: e.setTabWidth(p.get("tabWidth")),
+        "indentWidth": lambda e, p: e.setIndent(p.get("indentWidth")),
+        "showWhitespace": lambda e, p: e.setViewWS(1 if p.get("showWhitespace") else 0),
+        "showEOL": lambda e, p: e.setViewEOL(bool(p.get("showEOL"))),
+        "showLineNumbers": lambda e, p: e.set_line_numbers_visible(p.get("showLineNumbers") is not False),
+        "showIndentationGuides": lambda e, p: e.setIndentationGuides(
+            INDENT_GUIDES if p.get("showIndentationGuides") else 0),
+        "caretStyle": lambda e, p: e.setCaretStyle(p.get("caretStyle")),
+        "caretWidth": lambda e, p: e.setCaretWidth(p.get("caretWidth")),
+        "editWrapType": lambda e, p: e.setWrapMode(p.get("editWrapType") or 0),
+        "editWordWrapMarker": lambda e, p: e.setWrapVisualFlags(p.get("editWordWrapMarker")),
+        "editWordWrapIndentation": lambda e, p: e.setWrapIndentMode(p.get("editWordWrapIndentation")),
+        "editUseEdge": _apply_edge,
+        "editAutoWrapColumn": _apply_edge,
+        "ySlop": _apply_caret_policy,
+        "xSlop": _apply_caret_policy,
+        "scrollWidth": lambda e, p: e.setScrollWidth(p.get("scrollWidth")),
+        "scrollWidthTracking": lambda e, p: e.setScrollWidthTracking(bool(p.get("scrollWidthTracking"))),
+        "scrollEndAtLastLine": lambda e, p: e.setEndAtLastLine(bool(p.get("scrollEndAtLastLine"))),
+        "editFoldLines": lambda e, p: e.setFoldFlags(
+            Scintilla.FoldFlag.LineAfterContracted if p.get("editFoldLines") else 0),
+    }
+    EDITOR_PREFS = frozenset(_PREF_APPLIERS)
+
     def _apply_editor_prefs(self):
-        self.setUseTabs(self._prefs.get("useTabs"))
-        self.setTabWidth(self._prefs.get("tabWidth"))
-        self.setIndent(self._prefs.get("indentWidth"))
+        for apply in dict.fromkeys(self._PREF_APPLIERS.values()):
+            apply(self, self._prefs)
 
     def _on_pref_changed(self, name):
-        if name in ("useTabs", "tabWidth", "indentWidth"):
-            self._apply_editor_prefs()
+        apply = self._PREF_APPLIERS.get(name)
+        if apply is not None:
+            apply(self, self._prefs)
 
     def set_lexer_for_filename(self, filename, text=""):
         # koLanguageRegistryService.suggestLanguageForFile first ("*.conf"

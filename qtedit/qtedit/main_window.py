@@ -38,7 +38,8 @@ from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import editor_commands
 from qtedit import eol
-from qtedit.editor import FOLD_MARGIN, LINE_NUMBER_MARGIN, UDL_LANGUAGES, CodeEditor, language_for_filename
+from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, UDL_LANGUAGES, CodeEditor,
+                           language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut, load_bindings
@@ -435,7 +436,7 @@ class MainWindow(QMainWindow):
             "cmd_viewWhitespace": view_toggle(
                 lambda e: e.viewWS(), lambda e, on: e.setViewWS(1 if on else 0)),
             "cmd_viewIndentationGuides": view_toggle(
-                lambda e: e.indentationGuides(), lambda e, on: e.setIndentationGuides(3 if on else 0)),
+                lambda e: e.indentationGuides(), lambda e, on: e.setIndentationGuides(INDENT_GUIDES if on else 0)),
             "cmd_viewLineNumbers": view_toggle(
                 lambda e: e.marginWidthN(LINE_NUMBER_MARGIN),
                 lambda e, on: e.set_line_numbers_visible(on)),

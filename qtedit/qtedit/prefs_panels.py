@@ -50,6 +50,10 @@ SUPPORTED_PREFS = {
     "donotask_close_deleted_files", "donotask_action_close_deleted_files",
     "donotask_buffer_conflicts_with_file_on_disk",
     "places_showFileIcons", "pref_places_singleClickExpand",
+    # editor.py CodeEditor._PREF_APPLIERS
+    "showWhitespace", "showEOL", "showLineNumbers", "showIndentationGuides", "caretStyle",
+    "caretWidth", "editWrapType", "editWordWrapMarker", "editWordWrapIndentation", "editUseEdge",
+    "ySlop", "xSlop", "scrollWidth", "scrollWidthTracking", "scrollEndAtLastLine", "editFoldLines",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

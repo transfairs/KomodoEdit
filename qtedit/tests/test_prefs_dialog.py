@@ -68,8 +68,9 @@ class DialogTestCase(unittest.TestCase):
     def test_unsupported_prefs_are_disabled(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()
-        self.assertFalse(panel.elements["showWhitespace"].isEnabled())
-        self.assertEqual(panel.elements["showWhitespace"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
+        self.assertFalse(panel.elements["editShowMinimap"].isEnabled())
+        self.assertEqual(panel.elements["editShowMinimap"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
+        self.assertTrue(panel.elements["showWhitespace"].isEnabled())
 
     def test_filter(self):
         self.dialog.filter.setText("whitespace")
