@@ -1,13 +1,19 @@
-"""Komodo's "save modified files" prompt (viewManager.offerToSave in
-views.p.js via dialogs/selectFromList.xul): a list of the dirty buffers,
-all selected, with Save / Do Not Save / Cancel.
+"""Komodo's generic list and alert dialogs (dialogs/selectFromList.xul,
+dialogs/alert.xul, driven by ko.dialogs.selectFromList / ko.dialogs.alert
+in library/dialogs.js), including their "don't ask me again" prefs.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
     QListWidget,
+    QPlainTextEdit,
+    QPushButton,
+    QStyle,
     QVBoxLayout,
 )
 
@@ -16,12 +22,24 @@ from PySide6.QtWidgets import (
 TITLE = "Please select the files you wish to save"
 
 
-class SaveModifiedDialog(QDialog):
-    def __init__(self, labels, parent=None):
+class SelectFromListDialog(QDialog):
+    """selectFromList.xul for the "one-or-more"/"zero-or-more" selection
+    conditions: every item selected, Select All / Clear All, and OK/Cancel
+    or (yes_no_cancel) three buttons."""
+
+    def __init__(self, title, prompt, labels, buttons=None, yes_no_cancel=False,
+                 do_not_ask_ui=False, zero_ok=True, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(TITLE)
+        if title:
+            self.setWindowTitle(title)
         self.resize(400, 350)  # selectFromList.xul width/height
         self.setMinimumWidth(400)
+        self._zero_ok = zero_ok
+        layout = QVBoxLayout(self)
+        if prompt:
+            label = QLabel(prompt)
+            label.setWordWrap(True)
+            layout.addWidget(label)
 
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
@@ -30,27 +48,142 @@ class SaveModifiedDialog(QDialog):
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.addItems(labels)
         self.list.selectAll()
+        self.list.itemSelectionChanged.connect(self._selection_changed)
+        layout.addWidget(self.list, 1)
 
-        buttons = QDialogButtonBox()
-        self._save = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
-        self._dont = buttons.addButton("Do Not Save", QDialogButtonBox.ButtonRole.DestructiveRole)
-        buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
-        self._save.setDefault(True)
+        row = QHBoxLayout()
+        self.do_not_ask = QCheckBox("Don't ask me again.")
+        self.do_not_ask.setVisible(do_not_ask_ui)
+        row.addWidget(self.do_not_ask)
+        row.addStretch(1)
+        for text, slot in (("Select All", self.list.selectAll), ("Clear All", self.list.clearSelection)):
+            button = QPushButton(text)
+            button.setAutoDefault(False)
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        layout.addLayout(row)
+
+        names = buttons or (["Yes", "No", "Cancel"] if yes_no_cancel else ["OK", "Cancel"])
+        box = QDialogButtonBox()
+        self._accept = box.addButton(names[0], QDialogButtonBox.ButtonRole.AcceptRole)
+        self._no = (box.addButton(names[1], QDialogButtonBox.ButtonRole.DestructiveRole)
+                    if yes_no_cancel else None)
+        box.addButton(names[-1], QDialogButtonBox.ButtonRole.RejectRole)
+        self._accept.setDefault(True)
         self._choice = None
-        buttons.clicked.connect(self._clicked)
+        box.clicked.connect(self._clicked)
+        layout.addWidget(box)
 
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.list)
-        layout.addWidget(buttons)
+    def _selection_changed(self):
+        """OnSelectionChange: "one-or-more" needs a selection to accept."""
+        if self._zero_ok:
+            return
+        any_selected = bool(self.list.selectedItems())
+        for button in (self._accept, self._no):
+            if button is not None:
+                button.setEnabled(any_selected)
+        self.do_not_ask.setEnabled(any_selected)
+        if not any_selected:
+            self.do_not_ask.setChecked(False)
 
     def _clicked(self, button):
         self._choice = button
-        self.accept() if button in (self._save, self._dont) else self.reject()
+        self.accept() if button in (self._accept, self._no) else self.reject()
 
     def ask(self):
-        """Indexes to save ([] for Do Not Save), or None for Cancel."""
+        """Indexes of the selected items ([] for the "No" button), or None
+        for Cancel."""
         if self.exec() != QDialog.DialogCode.Accepted:
             return None
-        if self._choice is self._dont:
+        if self._no is not None and self._choice is self._no:
             return []
         return sorted(self.list.row(item) for item in self.list.selectedItems())
+
+
+class SaveModifiedDialog(SelectFromListDialog):
+    """viewManager.offerToSave: the dirty buffers, all selected, with
+    Save / Do Not Save / Cancel."""
+
+    def __init__(self, labels, parent=None):
+        super().__init__(TITLE, None, labels, ["Save", "Do Not Save", "Cancel"],
+                         yes_no_cancel=True, parent=parent)
+        self._save = self._accept
+
+
+def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok=True, parent=None):
+    """ko.dialogs.selectFromList for a multiple selection: indexes of the
+    chosen items, or None for Cancel. With do_not_ask_pref, a stored
+    "All"/"None" answer skips the dialog, and ticking the box stores one
+    (only when all or none were chosen)."""
+    bpref = spref = None
+    if do_not_ask_pref:
+        bpref, spref = f"donotask_{do_not_ask_pref}", f"donotask_action_{do_not_ask_pref}"
+        if prefs.get(bpref, False):
+            action = prefs.get(spref, "")
+            if action == "All":
+                return list(range(len(labels)))
+            if action == "None":
+                return []
+            prefs.set(bpref, False)  # illegal action: reset the prefs
+            prefs.set(spref, "")
+    dialog = SelectFromListDialog(title, prompt, labels, do_not_ask_ui=bool(do_not_ask_pref),
+                                  zero_ok=zero_ok, parent=parent)
+    try:
+        selected = dialog.ask()
+        if selected is not None and bpref and dialog.do_not_ask.isChecked():
+            if len(selected) in (0, len(labels)):
+                prefs.set(bpref, True)
+                prefs.set(spref, "All" if selected else "None")
+        return selected
+    finally:
+        dialog.deleteLater()
+
+
+class AlertDialog(QDialog):
+    """alert.xul: a warning icon, the prompt, an optional read-only text
+    box and an optional "don't show me this again" box; OK only."""
+
+    def __init__(self, prompt, text=None, title=None, do_not_ask_ui=False, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title or "Komodo")
+        self.resize(640, self.sizeHint().height())
+        layout = QVBoxLayout(self)
+        row = QHBoxLayout()
+        icon = QLabel()
+        size = self.style().pixelMetric(QStyle.PixelMetric.PM_MessageBoxIconSize)
+        icon.setPixmap(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning).pixmap(size))
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
+        row.addWidget(icon)
+        column = QVBoxLayout()
+        if prompt:
+            label = QLabel(prompt)
+            label.setWordWrap(True)
+            column.addWidget(label)
+        if text is not None:
+            box = QPlainTextEdit(text)
+            box.setReadOnly(True)
+            box.setMinimumHeight(box.fontMetrics().lineSpacing() * 8)
+            column.addWidget(box, 1)
+        row.addLayout(column, 1)
+        layout.addLayout(row, 1)
+        self.do_not_ask = QCheckBox("Don't show me this again.")
+        self.do_not_ask.setVisible(do_not_ask_ui)
+        layout.addWidget(self.do_not_ask)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        buttons.setCenterButtons(True)
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+
+
+def alert(prefs, prompt, text=None, title=None, do_not_ask_pref=None, parent=None):
+    """ko.dialogs.alert."""
+    bpref = f"donotask_{do_not_ask_pref}" if do_not_ask_pref else None
+    if bpref and prefs.get(bpref, False):
+        return
+    dialog = AlertDialog(prompt, text, title, do_not_ask_ui=bool(bpref), parent=parent)
+    try:
+        dialog.exec()
+        if bpref and dialog.do_not_ask.isChecked():
+            prefs.set(bpref, True)
+    finally:
+        dialog.deleteLater()

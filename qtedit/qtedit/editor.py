@@ -314,6 +314,11 @@ class CodeEditor(ScintillaEdit):
         # URL in the main editor rather than a small dialog. Saving writes
         # back to the toolbox item's .komodotool file, not a real path.
         self.toolbox_item = None
+        # koDocument._lastmd5: the file as last loaded or saved (disk_check.py).
+        self.disk_md5 = None
+        # koDocument.isDirty set without an edit: a file that changed on
+        # disk counts as modified until it is reloaded or saved.
+        self._forced_dirty = False
 
         # Bumped on every real text change (see _on_modified below). Used
         # by main_window.py to detect and drop stale codeintel completion
@@ -666,6 +671,20 @@ class CodeEditor(ScintillaEdit):
         )
         self.markerAdd(line, marker)
         self.breakpointsChanged.emit()
+
+    def modify(self):
+        return self._forced_dirty or super().modify()
+
+    def setSavePoint(self):
+        # Scintilla reports the save point reached either way.
+        self._forced_dirty = False
+        super().setSavePoint()
+
+    def mark_dirty(self):
+        """koDoc.isDirty = true, as _view_checkDiskFiles does."""
+        if not self.modify():
+            self._forced_dirty = True
+            self.savePointChanged.emit(True)
 
     def restore_breakpoints(self, saved):
         """Set the editor's breakpoint state from persisted data (see

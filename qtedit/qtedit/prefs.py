@@ -33,6 +33,14 @@ DEFAULT_PREFS = {
     "donotask_action_restore_workspace": "Yes",
     # Prefs > Workspace "Restore Tab History"; off in Komodo too.
     "workspace_restory_history": False,
+    # Changed files on window focus (disk_check.py); unchanged buffers
+    # reload without asking.
+    "checkDiskFile": True,
+    "donotask_reload_changed_files": True,
+    "donotask_action_reload_changed_files": "All",
+    "donotask_close_deleted_files": False,
+    "donotask_action_close_deleted_files": "",
+    "donotask_buffer_conflicts_with_file_on_disk": False,
 }
 
 

@@ -1,6 +1,6 @@
 import os
 
-from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QUrl
+from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
@@ -34,6 +34,7 @@ from qtedit.debugger import breakpoint_store
 from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
+from qtedit import disk_check
 from qtedit import editor_commands
 from qtedit import eol
 from qtedit.editor import FOLD_MARGIN, LINE_NUMBER_MARGIN, UDL_LANGUAGES, CodeEditor, language_for_filename
@@ -51,7 +52,7 @@ from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
 from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
-from qtedit.save_dialog import SaveModifiedDialog
+from qtedit.save_dialog import SaveModifiedDialog, alert, select_from_list
 from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
@@ -164,6 +165,9 @@ class MainWindow(QMainWindow):
 
         if not self._restore_open_files():
             self.open_quickstart()
+        # komodo.p.xul: the window's focus handler runs checkDiskFiles.
+        self._in_check_disk_files = False
+        QGuiApplication.instance().applicationStateChanged.connect(self._on_application_state)
 
     def _build_workspace(self):
         """komodo.p.xul's #komodo-hbox: left pane | editor column | right
@@ -332,6 +336,9 @@ class MainWindow(QMainWindow):
             "cmd_revert": Command(self._revert, enabled=lambda: (
                 editor() is not None and bool(editor().filepath) and bool(editor().modify()))),
             "cmd_reopenLastClosedTab": Command(self._reopen_last_closed_tab),
+            "cmd_showUnsavedChanges": Command(self._show_unsaved_changes, enabled=lambda: (
+                editor() is not None and disk_check.checkable(editor()) and bool(editor().modify()))),
+            "cmd_refreshStatus": Command(self._refresh_status),
             # Edit
             "cmd_undo": Command(self._editor_call("undo")),
             "cmd_redo": Command(self._editor_call("redo")),
@@ -1080,6 +1087,7 @@ class MainWindow(QMainWindow):
     def _on_find_in_files_replaced(self, undo_record):
         self._last_replace_undo = undo_record
         self._undo_replace_btn.setEnabled(bool(undo_record))
+        self.check_disk_files()  # find_functions.js: reload changed open files
 
     def undo_last_find_replace(self):
         if not self._last_replace_undo:
@@ -1094,6 +1102,7 @@ class MainWindow(QMainWindow):
                 try:
                     editor.setText(eol.read_text(editor.filepath))
                     editor.setSavePoint()  # matches disk again
+                    disk_check.note_disk_state(editor)
                 except OSError:
                     continue
         self.status_bar.showMessage(
@@ -1243,12 +1252,15 @@ class MainWindow(QMainWindow):
         actions = menu.addMenu("File Actions")
         command("Save", "cmd_save", actions)
         command("Save As...", "cmd_saveAs", actions)
+        command("Show Unsaved Changes", "cmd_showUnsavedChanges", actions)
         command("Revert", "cmd_revert", actions)
         menu.addSeparator()
         show = menu.addAction("Show In Places")
         show.setEnabled(bool(path))
         show.triggered.connect(lambda: (self._places.show_file(path),
                                         self.left_pane.show_widget("placesViewbox")))
+        menu.addSeparator()
+        command("Refresh Status", "cmd_refreshStatus")
         menu.exec(global_pos)
 
     def _activate_open_file(self, index):
@@ -1986,8 +1998,11 @@ class MainWindow(QMainWindow):
             f"Do you wish to revert to the last saved version of '{os.path.basename(editor.filepath)}'?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
-        if answer != QMessageBox.StandardButton.Yes:
-            return
+        if answer == QMessageBox.StandardButton.Yes:
+            self._revert_unconditionally(editor)
+
+    def _revert_unconditionally(self, editor):
+        """koDocument.revert: reload the file as one undoable edit."""
         try:
             text = eol.read_text(editor.filepath)
         except OSError as exc:
@@ -2003,6 +2018,75 @@ class MainWindow(QMainWindow):
         editor.setFirstVisibleLine(first_visible)
         editor.setXOffset(x_offset)
         editor.setSavePoint()
+        disk_check.note_disk_state(editor)
+
+    def _on_application_state(self, state):
+        if state == Qt.ApplicationState.ApplicationActive:
+            self.check_disk_files()
+
+    def check_disk_files(self):
+        """view_checkDiskFiles: deferred, and not re-entered while its
+        dialogs give the focus back to the window."""
+        if self._in_check_disk_files or not get_global_prefs().get("checkDiskFile", True):
+            return
+        self._in_check_disk_files = True
+        QTimer.singleShot(0, self._check_disk_files)
+
+    def _check_disk_files(self):
+        """_view_checkDiskFiles: offer to reload changed files, to close
+        deleted ones, and warn about changed files with unsaved changes.
+        Files that changed count as modified until reloaded or saved."""
+        try:
+            editors = [self.tabs.widget(i) for i in range(self.tabs.count())]
+            changed, removed, conflicted = disk_check.classify(
+                [e for e in editors if isinstance(e, CodeEditor)])
+            for editor in changed + removed + conflicted:
+                editor.mark_dirty()
+            prefs = get_global_prefs()
+            if changed:
+                chosen = select_from_list(
+                    prefs, disk_check.RELOAD_TITLE, disk_check.RELOAD_PROMPT,
+                    [self._editor_display_path(e) for e in changed], "reload_changed_files", parent=self)
+                for i in chosen or []:
+                    self._revert_unconditionally(changed[i])
+            if removed:
+                chosen = select_from_list(
+                    prefs, disk_check.CLOSE_TITLE, disk_check.CLOSE_PROMPT,
+                    [self._editor_display_path(e) for e in removed], "close_deleted_files", parent=self)
+                for i in chosen or []:
+                    self._close_tab(self.tabs.indexOf(removed[i]), offer_to_save=False)
+            if conflicted:
+                alert(prefs, disk_check.CONFLICT_PROMPT,
+                      "".join(self._editor_display_path(e) + "\n" for e in conflicted),
+                      disk_check.CONFLICT_TITLE, "buffer_conflicts_with_file_on_disk", parent=self)
+        finally:
+            # Dialogs give the focus back to the window; don't run again
+            # for that (bug 29037).
+            QTimer.singleShot(100, lambda: setattr(self, "_in_check_disk_files", False))
+
+    def _show_unsaved_changes(self):
+        """cmd_showUnsavedChanges: the buffer against the file on disk.
+        Komodo opens its diff window; qtedit shows the Diff pane."""
+        editor = self._editor()
+        if editor is None or not disk_check.checkable(editor):
+            return
+        try:
+            diff = disk_check.unsaved_changes(editor.filepath, editor.current_text())
+        except OSError as exc:
+            QMessageBox.warning(self, "Show Unsaved Changes", f"Could not read {editor.filepath}:\n{exc}")
+            return
+        self._diff_view.setPlainText(diff)
+        self.bottom_pane.set_label("diff-widget", f"Unsaved changes for '{editor.filepath}'")
+        self.bottom_pane.show_widget("diff-widget")
+
+    def _refresh_status(self):
+        """ko.projects.refreshStatus: refresh the file status (git) and
+        the Places view; changes on disk are checked as on focus."""
+        if self._vcs_panel is not None:
+            self._vcs_panel.refresh()
+        if self._project is not None:
+            self._show_project_tree()
+        self.check_disk_files()
 
     def _update_tab_icon(self, editor):
         self.tabs.setTabIcon(self.tabs.indexOf(editor), file_icon(editor.language_name()))
@@ -2052,6 +2136,7 @@ class MainWindow(QMainWindow):
         editor.setSavePoint()
         editor.set_lexer_for_filename(path, text)
         editor.filepath = path
+        disk_check.note_disk_state(editor)
         abspath = os.path.abspath(path)
         editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
         editor.breakpointsChanged.connect(lambda ed=editor: self._save_breakpoints_for(ed))
@@ -2106,6 +2191,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Save File", f"Could not save {path}:\n{exc}")
             return False
         editor.setSavePoint()
+        if editor.filepath == path:
+            disk_check.note_disk_state(editor)
+        else:
+            editor.disk_md5 = disk_check.file_md5(path)  # Save As sets filepath next
         return True
 
     def _offer_to_save_editor(self, editor):
