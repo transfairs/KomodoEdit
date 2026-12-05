@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox  # noqa: E402
 
-from qtedit import prefs_panels  # noqa: E402
+from qtedit import prefs_dialog, prefs_panels  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 from qtedit.prefs_dialog import PreferencesDialog  # noqa: E402
 
@@ -78,6 +78,29 @@ class DialogTestCase(unittest.TestCase):
         self.assertNotIn("Printing", visible)
         self.dialog.filter.clear()
         self.assertFalse(any(i.isHidden() for i in self.dialog._items()))
+
+
+
+class StyleTestCase(unittest.TestCase):
+    """Values the dialog takes from Komodo's skin."""
+
+    def test_skin_values(self):
+        from qtedit.skin import qss
+        spec = qss.control_spec(14.67)
+        self.assertEqual((spec.checkbox, spec.radio), (("\uf0c8", "\uf14a"), ("\uf111", "\uf058")))
+        self.assertEqual((spec.glyph_px, spec.checkbox_spacing, spec.radio_spacing), (14, 4, 4))
+        metrics = qss.groupbox_metrics(14.67)
+        self.assertEqual(metrics, {"padding": (5, 0, 5, 0), "body_padding": (10, 10, 10, 10),
+                                   "body_margin_bottom": 22})
+        self.assertEqual(prefs_dialog.category_row_height(), 24)
+
+    def test_inline_style_margins(self):
+        panel = prefs_panels.Panel("chrome://komodo/content/pref/pref-editor.xul")
+        inner = panel.elements["detect_changed_files_vbox"]
+        wrapper = inner.parentWidget()
+        self.assertEqual(wrapper.layout().contentsMargins().left(), 27)  # style="margin-left: 27px;"
+        self.assertIn("padding-top: 5px", panel.elements["showFileConflictAlertDialog"].styleSheet())
+        panel.deleteLater()
 
 
 if __name__ == "__main__":

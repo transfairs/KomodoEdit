@@ -151,6 +151,24 @@ def build_qss(rem_px, line_px):
     styled_button_hover = rule(':not(button) > button:not(.button-toolbar-a):not(.unstyled):not(.spinbuttons-button):hover')
     checkbox = rule("checkbox")
     checkbox_checked = rule('checkbox.label-only[checked="true"]')
+    # Dialog windows (:root that is neither the main window nor a page)
+    # put group box bodies on a lighter background, nested ones lighter
+    # still.
+    dialog_root = rule(":root:not(#komodo_main):not(page):not(.embedded)")
+    dialog_groupbox_body = rule(":root:not(#komodo_main):not(page) .groupbox-body")
+    dialog_nested_groupbox_body = rule(":root:not(#komodo_main):not(page) .groupbox-body .groupbox-body")
+    caption_label = rule("caption label")
+    caption_font = QFont(QApplication.font())
+    caption_font.setPixelSize(_px(caption_label["font-size"], rem_px))
+    caption_font.setBold(True)
+    # line-height via padding: half the leading each side, which may be
+    # negative (Gecko lets the glyphs overflow the line box).
+    caption_leading = _px(caption_label["line-height"], rem_px) - QFontMetrics(caption_font).height()
+    caption_pad = [int(p[:-2]) for p in _box(caption_label["padding"], rem_px).split()]
+    # <label>'s toolkit margins (xul.css: 1px 6px 2px 6px), measured in
+    # Komodo's prefs window; the horizontal ones are the caption's.
+    caption_pad[0] += caption_leading // 2 + 1
+    caption_pad[2] += caption_leading - caption_leading // 2 + 2
 
     workspace_splitter = rule('#komodo_main splitter.workspace_splitter[orient="horizontal"]')
     workspace_left_splitter = rule("#komodo_main splitter#workspace_left_splitter")
@@ -363,6 +381,38 @@ QCheckBox {{
     padding: {_box(checkbox["padding"], rem_px)};
 }}
 
+/* pref-window.less (not part of the global skin snapshot):
+   #pref-filter-textbox {{ border-radius: 0; margin: 0; margin-bottom: 1px }} */
+QLineEdit#pref-filter-textbox {{
+    border-radius: 0;
+    margin: 0 0 1px 0;
+}}
+/* Dialog windows: the window's background shows through every box
+   (koTransparent), group box bodies get their own. */
+QDialog#prefWindow {{
+    background: {dialog_root["background"]};
+}}
+QWidget[koTransparent="true"], QDialog#prefWindow QLabel {{
+    background: transparent;
+}}
+/* toolkit checkbox/radio margin (xul.css), measured in Komodo's prefs */
+QDialog#prefWindow QCheckBox, QDialog#prefWindow QRadioButton {{
+    margin: 2px 0;
+}}
+QLabel[koCaption="true"] {{
+    color: {caption_label["color"]};
+    font-size: {caption_font.pixelSize()}px;
+    font-weight: bold;
+    padding: {" ".join(f"{p}px" for p in caption_pad)};
+}}
+QFrame[koGroupboxBody="true"] {{
+    background: {dialog_groupbox_body["background"]};
+    color: {dialog_groupbox_body["color"]};
+}}
+QFrame[koGroupboxBody="true"] QFrame[koGroupboxBody="true"] {{
+    background: {dialog_nested_groupbox_body["background"]};
+}}
+
 QSplitter::handle, QMainWindow::separator {{
     background: {splitter["background-color"]};
     width: {_px(workspace_splitter["width"], rem_px)}px;
@@ -442,6 +492,47 @@ def menu_spec(rem_px):
                   content('menuitem[type="checkbox"][checked="true"] > .menu-iconic-checker:before')),
         radio=(content('menuitem[type="radio"]:not([checked="true"]) > .menu-iconic-checker:before'),
                content('menuitem[type="radio"][checked="true"] > .menu-iconic-checker:before')),
+    )
+
+
+def groupbox_metrics(rem_px):
+    """Margins of a dialog's <groupbox> (layouts can't take them from QSS):
+    `groupbox` padding left/right, the body's padding and margin-bottom.
+    Komodo's prefs panels show no vertical groupbox padding, so neither
+    do these."""
+    rule = komodo_stylesheet().rule
+    body = {**rule("groupbox .groupbox-body"), **rule(":root:not(#komodo_main):not(page) .groupbox-body")}
+    padding = [int(p[:-2]) for p in _box(rule("groupbox")["padding"], rem_px).split()]
+    top, right, bottom, left = (int(p[:-2]) for p in _box(body["padding"], rem_px).split())
+    # In setContentsMargins() order: left, top, right, bottom.
+    return {
+        "padding": (padding[3], 0, padding[1], 0),
+        "body_padding": (left, top, right, bottom),
+        "body_margin_bottom": _px(body["margin-bottom"], rem_px),
+    }
+
+
+def control_spec(rem_px):
+    """menu_style.ControlSpec from icons.less's checkbox and radio rules."""
+    from qtedit import icons
+    from qtedit.skin.menu_style import ControlSpec
+
+    rule = komodo_stylesheet().rule
+    spacer = rule("checkbox:not(.label-only) .checkbox-spacer-box")
+
+    def content(selector):
+        return icons.css_glyph(rule(selector)["content"])
+
+    return ControlSpec(
+        glyph_px=_px(spacer["font-size"], rem_px),
+        color=rule("checkbox:not(.label-only) .checkbox-spacer-box:before")["color"],
+        checkbox=(content('checkbox:not(.label-only):not([checked="true"]) .checkbox-spacer-box:before'),
+                  content('checkbox:not(.label-only)[checked="true"] .checkbox-spacer-box:before')),
+        checkbox_spacing=_px(spacer["margin-right"], rem_px),
+        radio=(content('radio:not([selected="true"]) .radio-label-box:before'),
+               content('radio[selected="true"] .radio-label-box:before')),
+        radio_spacing=_px(rule("radio .radio-label")["margin-left"], rem_px),
+        disabled_opacity=float(rule('[disabled="true"]')["opacity"]),
     )
 
 
@@ -534,9 +625,11 @@ def apply(app):
         rem_px = ui_font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
     global _rem_px
     _rem_px = rem_px
-    # Komodo's popup menus, drawn below the stylesheet (menu_style.py).
+    # Komodo's popup menus and check/radio glyphs, drawn below the
+    # stylesheet (menu_style.py).
     from qtedit.skin.menu_style import KomodoMenuStyle
-    app.setStyle(KomodoMenuStyle(menu_spec(rem_px), QStyleFactory.create("Fusion")))
+    app.setStyle(KomodoMenuStyle(menu_spec(rem_px), QStyleFactory.create("Fusion"),
+                                 control_spec(rem_px)))
     app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
     QApplication.setFont(ui_font, "QWidget")

@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from qtedit.skin import qss
+
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
 UI_PATH = os.path.join(SNAPSHOT_DIR, "prefs_ui.json")
 DEFAULTS_PATH = os.path.join(SNAPSHOT_DIR, "prefs_defaults.json")
@@ -54,6 +56,12 @@ NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
 
 _ui = None
 _defaults = None
+
+
+def transparent(widget):
+    """A box that shows the dialog's background (qss: koTransparent)."""
+    widget.setProperty("koTransparent", True)
+    return widget
 
 
 def load_ui():
@@ -217,6 +225,7 @@ class Panel(QWidget):
         self.bindings = []
         self.elements = {}
         self._radio_groups = []
+        transparent(self)
         node = load_ui()["panels"].get(url)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -248,10 +257,10 @@ class Panel(QWidget):
                 layout.setAlignment(item, Qt.AlignmentFlag.AlignVCenter)
 
     def _box(self, node, vertical):
-        widget = QWidget()
+        widget = transparent(QWidget())
         layout = QVBoxLayout(widget) if vertical else QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(0)  # XUL boxes don't space their children
         self._build_children(node, layout, vertical)
         if not vertical and not any(int(re.match(r"\d*", c.get("attrs", {}).get("flex", "")).group(0) or 0)
                                     for c in node.get("children", [])):
@@ -314,12 +323,52 @@ class Panel(QWidget):
             widget.setToolTip(attrs["tooltiptext"])
         if attrs.get("disabled") == "true":
             widget.setEnabled(False)
+        if attrs.get("style"):
+            return self._styled(widget, attrs["style"])
         return widget
 
+    _SIDES = ("top", "right", "bottom", "left")
+
+    def _styled(self, widget, style):
+        """The box-model part of an inline style="": padding-* and
+        margin-* in px (what the panels use, e.g. margin-left: 27px)."""
+        margin, padding = [0, 0, 0, 0], {}
+        for declaration in style.split(";"):
+            name, _, value = (part.strip() for part in declaration.partition(":"))
+            match = re.fullmatch(r"(margin|padding)-(top|right|bottom|left)", name)
+            number = re.fullmatch(r"(-?\d+)(px)?", value)
+            if not match or not number:
+                continue
+            side = self._SIDES.index(match.group(2))
+            if match.group(1) == "margin":
+                margin[side] = int(number.group(1))
+            else:
+                padding[match.group(2)] = int(number.group(1))
+        if padding:
+            layout = widget.layout()
+            if layout is not None and widget.property("koTransparent"):
+                m = layout.contentsMargins()
+                layout.setContentsMargins(m.left() + padding.get("left", 0), m.top() + padding.get("top", 0),
+                                          m.right() + padding.get("right", 0),
+                                          m.bottom() + padding.get("bottom", 0))
+            else:
+                widget.setStyleSheet(" ".join(f"padding-{side}: {px}px;" for side, px in padding.items()))
+        if not any(margin):
+            return widget
+        wrapper = transparent(QWidget())
+        layout = QVBoxLayout(wrapper)
+        top, right, bottom, left = margin
+        layout.setContentsMargins(left, top, right, bottom)
+        layout.addWidget(widget)
+        return wrapper
+
     def _groupbox(self, node):
-        frame = QFrame()
+        metrics = qss.groupbox_metrics(qss.rem_px())
+        frame = transparent(QFrame())
         frame.setProperty("koGroupbox", True)
         layout = QVBoxLayout(frame)
+        layout.setContentsMargins(*metrics["padding"])
+        layout.setSpacing(0)
         caption = next((c for c in node.get("children", []) if c["tag"] == "caption"), None)
         if caption is not None:
             title = QLabel(caption.get("attrs", {}).get("label", ""))
@@ -329,14 +378,18 @@ class Panel(QWidget):
         body.setProperty("koGroupboxBody", True)
         vertical = node.get("attrs", {}).get("orient", "vertical") != "horizontal"
         body_layout = QVBoxLayout(body) if vertical else QHBoxLayout(body)
+        body_layout.setContentsMargins(*metrics["body_padding"])
+        body_layout.setSpacing(0)
         self._build_children(node, body_layout, vertical)
         layout.addWidget(body)
+        layout.addSpacing(metrics["body_margin_bottom"])
         return frame
 
     def _grid(self, node):
-        widget = QWidget()
+        widget = transparent(QWidget())
         grid = QGridLayout(widget)
         grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(0)
         rows = next((c for c in node.get("children", []) if c["tag"] == "rows"), {"children": []})
         for r, row in enumerate(c for c in rows.get("children", []) if c["tag"] == "row"):
             for col, cell in enumerate(row.get("children", [])):
@@ -421,10 +474,11 @@ class Panel(QWidget):
 
     def _radiogroup(self, node):
         attrs = node.get("attrs", {})
-        widget = QWidget()
+        widget = transparent(QWidget())
         horizontal = attrs.get("orient") == "horizontal"
         layout = QHBoxLayout(widget) if horizontal else QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         group = QButtonGroup(widget)
         self._radio_groups.append(group)
         attribute = _pref_attribute(node)

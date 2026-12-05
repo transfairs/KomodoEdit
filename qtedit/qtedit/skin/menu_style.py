@@ -12,6 +12,10 @@ reads out of Komodo's CSS.
 
 A menuitem is an hbox: padding, [checker glyph + margin], label (flex),
 [accelerator with margin-left], [submenu arrow glyph], padding.
+
+Form checkboxes and radios (icons.less: `checkbox:not(.label-only)
+.checkbox-spacer-box`, `radio .radio-label-box`) are IcoMoon glyphs as
+well, so the same style draws their indicators (ControlSpec).
 """
 from dataclasses import dataclass
 
@@ -46,6 +50,17 @@ class MenuSpec:
     radio: tuple
 
 
+@dataclass
+class ControlSpec:
+    glyph_px: int
+    color: str
+    checkbox: tuple  # (unchecked, checked)
+    checkbox_spacing: int
+    radio: tuple
+    radio_spacing: int
+    disabled_opacity: float
+
+
 def split_accel(text):
     """'&Close\\tCtrl+W' -> ('&Close', 'Ctrl+W')."""
     label, _, accel = text.partition("\t")
@@ -67,9 +82,10 @@ def action_accel(action, context_menu):
 
 
 class KomodoMenuStyle(QProxyStyle):
-    def __init__(self, spec, base):
+    def __init__(self, spec, base, controls=None):
         super().__init__(base)
         self.spec = spec
+        self.controls = controls
 
     # Metrics ------------------------------------------------------------
 
@@ -79,12 +95,29 @@ class KomodoMenuStyle(QProxyStyle):
             return self.spec.border_width
         if metric in (pm.PM_MenuHMargin, pm.PM_MenuVMargin, pm.PM_MenuDesktopFrameWidth):
             return 0
+        controls = self.controls
+        if controls is not None:
+            if metric in (pm.PM_IndicatorWidth, pm.PM_IndicatorHeight):
+                return self._control_extent(controls.checkbox, metric == pm.PM_IndicatorWidth)
+            if metric in (pm.PM_ExclusiveIndicatorWidth, pm.PM_ExclusiveIndicatorHeight):
+                return self._control_extent(controls.radio, metric == pm.PM_ExclusiveIndicatorWidth)
+            if metric == pm.PM_CheckBoxLabelSpacing:
+                return controls.checkbox_spacing
+            if metric == pm.PM_RadioButtonLabelSpacing:
+                return controls.radio_spacing
         return super().pixelMetric(metric, option, widget)
 
-    def _glyph_font(self):
+    def _glyph_font(self, px=None):
         font = QFont(icons.font_family())
-        font.setPixelSize(self.spec.glyph_px)
+        font.setPixelSize(px or self.spec.glyph_px)
         return font
+
+    def _control_extent(self, glyphs, horizontal):
+        """A glyph box with line-height: 1: its advance wide, font-size high."""
+        if not horizontal:
+            return self.controls.glyph_px
+        metrics = QFontMetricsF(self._glyph_font(self.controls.glyph_px))
+        return int(max(metrics.horizontalAdvance(g) for g in glyphs) + 0.999)
 
     def _glyph_advance(self, glyph):
         return QFontMetricsF(self._glyph_font()).horizontalAdvance(glyph)
@@ -148,6 +181,9 @@ class KomodoMenuStyle(QProxyStyle):
             return
         if element == pe.PE_FrameMenu:
             self._draw_frame(option.rect, painter)
+            return
+        if self.controls is not None and element in (pe.PE_IndicatorCheckBox, pe.PE_IndicatorRadioButton):
+            self._draw_indicator(element == pe.PE_IndicatorRadioButton, option, painter)
             return
         super().drawPrimitive(element, option, painter, widget)
 
@@ -232,17 +268,29 @@ class KomodoMenuStyle(QProxyStyle):
         painter.drawText(QRect(int(x), top, max(0, int(right - x)), fm.height()), int(flags), label)
         painter.restore()
 
-    def _draw_glyph(self, painter, glyph, x, rect):
+    def _draw_indicator(self, radio, option, painter):
+        controls = self.controls
+        on = bool(option.state & (QStyle.StateFlag.State_On | QStyle.StateFlag.State_NoChange))
+        glyph = (controls.radio if radio else controls.checkbox)[1 if on else 0]
+        painter.save()
+        if not option.state & QStyle.StateFlag.State_Enabled:
+            painter.setOpacity(painter.opacity() * controls.disabled_opacity)
+        self._draw_glyph(painter, glyph, option.rect.left(), option.rect,
+                         controls.glyph_px, controls.color)
+        painter.restore()
+
+    def _draw_glyph(self, painter, glyph, x, rect, px=None, color=None):
         """An IcoMoon glyph in a line-height: 1 box centred in the item
         (-moz-box-align: center). Returns its advance."""
-        font = self._glyph_font()
+        px = px or self.spec.glyph_px
+        font = self._glyph_font(px)
         metrics = QFontMetricsF(font)
-        box_top = rect.top() + (rect.height() - self.spec.glyph_px) / 2
-        baseline = box_top + (self.spec.glyph_px - metrics.ascent() - metrics.descent()) / 2 + metrics.ascent()
+        box_top = rect.top() + (rect.height() - px) / 2
+        baseline = box_top + (px - metrics.ascent() - metrics.descent()) / 2 + metrics.ascent()
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setFont(font)
-        painter.setPen(QColor(self.spec.glyph_color))
+        painter.setPen(QColor(color or self.spec.glyph_color))
         painter.drawText(QPointF(x, round(baseline)), glyph)
         painter.restore()
         return metrics.horizontalAdvance(glyph)
