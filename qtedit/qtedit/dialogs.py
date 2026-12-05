@@ -1,6 +1,6 @@
-"""Komodo's generic list and alert dialogs (dialogs/selectFromList.xul,
-dialogs/alert.xul, driven by ko.dialogs.selectFromList / ko.dialogs.alert
-in library/dialogs.js), including their "don't ask me again" prefs.
+"""Komodo's generic dialogs (dialogs/selectFromList.xul, alert.xul,
+yesNo.xul, yesNoCancel.xul, prompt.xul as driven by ko.dialogs in
+library/dialogs.js), including their "don't ask me again" prefs.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QPlainTextEdit,
     QPushButton,
@@ -139,21 +140,24 @@ def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok
         dialog.deleteLater()
 
 
-class AlertDialog(QDialog):
-    """alert.xul: a warning icon, the prompt, an optional read-only text
-    box and an optional "don't show me this again" box; OK only."""
+class MessageDialog(QDialog):
+    """alert.xul / yesNo.xul / yesNoCancel.xul: an icon, the prompt, an
+    optional read-only text box, an optional "don't ask" box and the
+    buttons (the first is OK/Yes; Esc means the last one)."""
 
-    def __init__(self, prompt, text=None, title=None, do_not_ask_ui=False, parent=None):
+    def __init__(self, prompt, text=None, title=None, buttons=("OK",), default=None,
+                 icon=QStyle.StandardPixmap.SP_MessageBoxWarning, do_not_ask_label=None,
+                 parent=None):
         super().__init__(parent)
         self.setWindowTitle(title or "Komodo")
-        self.resize(640, self.sizeHint().height())
+        self.setMinimumWidth(640 if text is not None else 0)
         layout = QVBoxLayout(self)
         row = QHBoxLayout()
-        icon = QLabel()
+        image = QLabel()
         size = self.style().pixelMetric(QStyle.PixelMetric.PM_MessageBoxIconSize)
-        icon.setPixmap(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning).pixmap(size))
-        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
-        row.addWidget(icon)
+        image.setPixmap(self.style().standardIcon(icon).pixmap(size))
+        image.setAlignment(Qt.AlignmentFlag.AlignTop)
+        row.addWidget(image)
         column = QVBoxLayout()
         if prompt:
             label = QLabel(prompt)
@@ -166,24 +170,94 @@ class AlertDialog(QDialog):
             column.addWidget(box, 1)
         row.addLayout(column, 1)
         layout.addLayout(row, 1)
-        self.do_not_ask = QCheckBox("Don't show me this again.")
-        self.do_not_ask.setVisible(do_not_ask_ui)
+        self.do_not_ask = QCheckBox(do_not_ask_label or "")
+        self.do_not_ask.setVisible(bool(do_not_ask_label))
         layout.addWidget(self.do_not_ask)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
-        buttons.setCenterButtons(True)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        box = QDialogButtonBox()
+        box.setCenterButtons(len(buttons) == 1)
+        self.response = buttons[-1]
+        for name in buttons:
+            button = box.addButton(name, QDialogButtonBox.ButtonRole.ActionRole)
+            button.setAutoDefault(False)
+            button.setDefault(name == (default or buttons[0]))
+            button.clicked.connect(lambda _c=False, n=name: self._answer(n))
+        layout.addWidget(box)
+
+    def _answer(self, name):
+        self.response = name
+        self.accept()
+
+    def ask(self):
+        self.exec()
+        return self.response
+
+
+def _ask(prefs, do_not_ask_pref, answers, dialog_args, label):
+    """The doNotAsk handling of ko.dialogs.yesNo / yesNoCancel / alert."""
+    bpref = f"donotask_{do_not_ask_pref}" if do_not_ask_pref else None
+    spref = f"donotask_action_{do_not_ask_pref}" if do_not_ask_pref else None
+    if bpref and prefs.get(bpref, False):
+        action = prefs.get(spref, "") if answers else None
+        if not answers or action in answers:
+            return action
+        prefs.set(bpref, False)  # illegal action: reset the prefs
+        prefs.set(spref, "")
+    dialog = MessageDialog(**dialog_args, do_not_ask_label=label if bpref else None)
+    try:
+        response = dialog.ask()
+        if bpref and dialog.do_not_ask.isChecked():
+            prefs.set(bpref, True)
+            if answers:
+                prefs.set(spref, response)
+        return response
+    finally:
+        dialog.deleteLater()
 
 
 def alert(prefs, prompt, text=None, title=None, do_not_ask_pref=None, parent=None):
     """ko.dialogs.alert."""
-    bpref = f"donotask_{do_not_ask_pref}" if do_not_ask_pref else None
-    if bpref and prefs.get(bpref, False):
-        return
-    dialog = AlertDialog(prompt, text, title, do_not_ask_ui=bool(bpref), parent=parent)
+    _ask(prefs, do_not_ask_pref, None,
+         dict(prompt=prompt, text=text, title=title, parent=parent), "Don't show me this again.")
+
+
+def yes_no(prefs, prompt, response="Yes", text=None, title=None, do_not_ask_pref=None, parent=None):
+    """ko.dialogs.yesNo: "Yes" or "No" (also for Esc)."""
+    return _ask(prefs, do_not_ask_pref, ("Yes", "No"),
+                dict(prompt=prompt, text=text, title=title, buttons=("Yes", "No"), default=response,
+                     icon=QStyle.StandardPixmap.SP_MessageBoxQuestion, parent=parent),
+                "Don't ask me again.")
+
+
+def yes_no_cancel(prefs, prompt, response="Yes", text=None, title=None, do_not_ask_pref=None,
+                  parent=None):
+    """ko.dialogs.yesNoCancel: "Yes", "No" or "Cancel" (also for Esc)."""
+    return _ask(prefs, do_not_ask_pref, ("Yes", "No"),
+                dict(prompt=prompt, text=text, title=title, buttons=("Yes", "No", "Cancel"),
+                     default=response, icon=QStyle.StandardPixmap.SP_MessageBoxQuestion,
+                     parent=parent),
+                "Don't ask me again.")
+
+
+def prompt(prompt_text, value="", title=None, selection=None, parent=None):
+    """ko.dialogs.prompt with a single-line textbox: the entered text, or
+    None for Cancel. selection: (start, end) to select in the value."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title or "Komodo")
+    layout = QVBoxLayout(dialog)
+    if prompt_text:
+        label = QLabel(prompt_text)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+    edit = QLineEdit(value)
+    layout.addWidget(edit)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if selection is not None:
+        start, end = selection
+        edit.setSelection(start, end - start)
     try:
-        dialog.exec()
-        if bpref and dialog.do_not_ask.isChecked():
-            prefs.set(bpref, True)
+        return edit.text() if dialog.exec() == QDialog.DialogCode.Accepted else None
     finally:
         dialog.deleteLater()

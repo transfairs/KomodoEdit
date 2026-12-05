@@ -52,6 +52,11 @@ def load_menus(path=MENUS_PATH):
         return json.load(f)["menus"]
 
 
+def load_context_menu(popup_id, path=MENUS_PATH):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["context_menus"][popup_id]
+
+
 def load_bindings(path=MENUS_PATH):
     with open(path, encoding="utf-8") as f:
         return json.load(f)["bindings"]
@@ -76,6 +81,9 @@ class MenuBuilder:
         self._commands = commands
         self._dynamic = dynamic_menus or {}
         self.actions = {}  # command id -> QAction
+        # Menubar items also carry their shortcut on the window; context
+        # menus only show it.
+        self._window_shortcuts = True
 
     def build(self, menubar, nodes=None, extra_menus=()):
         """extra_menus: [(insert_after_label, QMenu)] for qtedit menus
@@ -100,7 +108,28 @@ class MenuBuilder:
         if not node["children"]:
             menu.setEnabled(False)
             return menu
-        for child in node["children"]:
+        self._fill(menu, node["children"])
+        return menu
+
+    def context_menu(self, popup_id, parent):
+        """A context menu (tabContextMenu) from the snapshot, with the
+        enabled and checked states of the moment."""
+        menu = QMenu(parent)
+        menu.setObjectName(popup_id)
+        builder = MenuBuilder(parent, self._commands, self._dynamic)
+        builder._window_shortcuts = False
+        builder._fill(menu, load_context_menu(popup_id))
+        builder._refresh_all(menu)
+        return menu
+
+    def _refresh_all(self, menu):
+        self._refresh(menu)
+        for action in menu.actions():
+            if action.menu() is not None:
+                self._refresh_all(action.menu())
+
+    def _fill(self, menu, children):
+        for child in children:
             if child.get("hidden"):
                 continue
             if child["type"] == "separator":
@@ -110,31 +139,35 @@ class MenuBuilder:
             else:
                 menu.addAction(self._build_action(child, menu))
         menu.aboutToShow.connect(lambda m=menu: self._refresh(m))
-        menu.aboutToHide.connect(lambda m=menu: self._reenable(m))
+        if self._window_shortcuts:
+            menu.aboutToHide.connect(lambda m=menu: self._reenable(m))
         _drop_redundant_separators(menu)
-        return menu
 
     def _build_action(self, node, menu):
         label = _with_accesskey(node["label"], node.get("accesskey"))
-        command_id = node.get("command")
+        # Items with only an oncommand handler (places_trackCurrentTab)
+        # are looked up by their id.
+        command_id = node.get("command") or node.get("id")
         command = self._commands.get(command_id)
         shortcut = node.get("shortcut")
-        # Text after a tab is what QMenu shows as accelerator; using the
-        # .kkf string keeps Komodo's chord notation ("Ctrl+K Ctrl+V").
-        action = QAction(f"{label}\t{shortcut}" if shortcut else label, menu)
+        # Text after a tab is what QMenu shows as accelerator: the .kkf
+        # key names, chords joined like keysequence2keylabel ("Ctrl+K, R").
+        accel = ", ".join(shortcut.split()) if shortcut else None
+        action = QAction(f"{label}\t{accel}" if accel else label, menu)
         action.setData(command_id)
         if command is None:
             action.setEnabled(False)
             return action
-        if shortcut:
+        if shortcut and self._window_shortcuts:
             action.setShortcut(kkf_to_sequence(shortcut))
         if node.get("checkable") or command.checked is not None:
             action.setCheckable(True)
         action.triggered.connect(lambda _checked=False, c=command: c.run())
         # Shortcuts must work with the menu closed, so the action lives on
         # the window too.
-        self._parent.addAction(action)
-        self.actions[command_id] = action
+        if self._window_shortcuts:
+            self._parent.addAction(action)
+            self.actions[command_id] = action
         return action
 
     def _refresh(self, menu):

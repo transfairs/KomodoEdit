@@ -1,4 +1,5 @@
 import os
+import shutil
 
 from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
@@ -52,13 +53,13 @@ from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
 from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
-from qtedit.save_dialog import SaveModifiedDialog, alert, select_from_list
+from qtedit.dialogs import SaveModifiedDialog, alert, prompt, select_from_list, yes_no, yes_no_cancel
 from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
 from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
-from qtedit.places import PLACE_PREF, PlacesPanel
+from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
 from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
@@ -313,6 +314,7 @@ class MainWindow(QMainWindow):
         editor = self._editor
         has_project = lambda: self._project is not None  # noqa: E731
         has_editor = lambda: editor() is not None  # noqa: E731
+        has_file = lambda: editor() is not None and disk_check.checkable(editor())  # noqa: E731
         can_fold = lambda: editor() is not None and editor().marginWidthN(FOLD_MARGIN) > 0  # noqa: E731
 
         def view_toggle(getter, setter):
@@ -339,6 +341,23 @@ class MainWindow(QMainWindow):
             "cmd_showUnsavedChanges": Command(self._show_unsaved_changes, enabled=lambda: (
                 editor() is not None and disk_check.checkable(editor()) and bool(editor().modify()))),
             "cmd_refreshStatus": Command(self._refresh_status),
+            # morekomodo (tab context menu)
+            "cmd_morekomodo_move": Command(self._move_file, enabled=has_file),
+            "cmd_morekomodo_makeBackup": Command(self._copy_file_to, enabled=has_file),
+            "cmd_morekomodo_rename": Command(self._rename_file, enabled=has_file),
+            "cmd_morekomodo_delete": Command(self._delete_file, enabled=has_file),
+            "cmd_morekomodo_copyFullPath": Command(
+                lambda: self._copy_path(lambda p: p), enabled=has_file),
+            "cmd_morekomodo_copyFileName": Command(
+                lambda: self._copy_path(os.path.basename), enabled=has_file),
+            "cmd_morekomodo_copyDirectoryPath": Command(
+                lambda: self._copy_path(os.path.dirname), enabled=has_file),
+            # places
+            "cmd_placeView_showCurrent_TabInPlaces": Command(self._show_current_tab_in_places,
+                                                             enabled=has_file),
+            "places_trackCurrentTab": Command(
+                self._toggle_track_current_tab,
+                checked=lambda: bool(get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False))),
             # Edit
             "cmd_undo": Command(self._editor_call("undo")),
             "cmd_redo": Command(self._editor_call("redo")),
@@ -656,6 +675,11 @@ class MainWindow(QMainWindow):
         self._find_bar.set_editor(self._editor())
         self._isearch_bar.set_editor(self._editor())
         self.status_bar.set_editor(self._editor())
+        # places.js handle_current_view_changed
+        editor = self._editor()
+        if (get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False) and editor is not None
+                and editor.filepath and getattr(self, "_places", None) is not None):
+            self._places.show_file(editor.filepath)
 
     def start_incremental_search(self):
         self._isearch_bar.start(self._editor())
@@ -1220,48 +1244,157 @@ class MainWindow(QMainWindow):
                 self._close_tab(index, offer_to_save=False)
 
     def _show_tab_context_menu(self, index, global_pos):
-        """komodo.p.xul #tabContextMenu, with morekomodo's path items and
-        places' "Show In Places". It acts on the current view, so the
-        clicked tab is selected first, as a click on it would."""
+        """komodo.p.xul #tabContextMenu with its overlays (morekomodo's
+        file and path items, places' Show In Places), as snapshotted in
+        menus.json. It acts on the current view, so the clicked tab is
+        selected first, as a click on it would."""
         if index < 0:
             return
         self.tabs.setCurrentIndex(index)
-        widget = self.tabs.widget(index)
-        path = os.path.abspath(widget.filepath) if getattr(widget, "filepath", None) else None
-        menu = QMenu(self)
-
-        def command(label, command_id, parent=menu):
-            cmd = self._commands[command_id]
-            action = parent.addAction(label)
-            action.triggered.connect(lambda _c=False: cmd.run())
-            if cmd.enabled is not None:
-                action.setEnabled(bool(cmd.enabled()))
-
-        command("Close", "cmd_bufferClose")
-        command("Close Others", "cmd_bufferCloseOthers")
-        command("Close All", "cmd_closeAll")
-        menu.addSeparator()
-        clipboard = QGuiApplication.clipboard()
-        for label, text in (("Copy Full Path", path),
-                            ("Copy File Name", path and os.path.basename(path)),
-                            ("Copy Directory Name", path and os.path.dirname(path))):
-            action = menu.addAction(label)
-            action.setEnabled(bool(text))
-            action.triggered.connect(lambda _c=False, t=text: clipboard.setText(t))
-        menu.addSeparator()
-        actions = menu.addMenu("File Actions")
-        command("Save", "cmd_save", actions)
-        command("Save As...", "cmd_saveAs", actions)
-        command("Show Unsaved Changes", "cmd_showUnsavedChanges", actions)
-        command("Revert", "cmd_revert", actions)
-        menu.addSeparator()
-        show = menu.addAction("Show In Places")
-        show.setEnabled(bool(path))
-        show.triggered.connect(lambda: (self._places.show_file(path),
-                                        self.left_pane.show_widget("placesViewbox")))
-        menu.addSeparator()
-        command("Refresh Status", "cmd_refreshStatus")
+        menu = self._menu_builder.context_menu("tabContextMenu", self)
         menu.exec(global_pos)
+        menu.deleteLater()
+
+    def _copy_path(self, part):
+        """morekomodo onCopyFullPath / onCopyFileName / onCopyDirectoryPath."""
+        editor = self._editor()
+        QGuiApplication.clipboard().setText(part(os.path.abspath(editor.filepath)))
+        self._return_focus_to_editor()
+
+    def _show_current_tab_in_places(self):
+        """showCurrentEditorTab(forceNewPlaceDir=true)."""
+        self._places.show_file(self._editor().filepath)
+        self.left_pane.show_widget("placesViewbox")
+
+    def _toggle_track_current_tab(self):
+        prefs = get_global_prefs()
+        prefs.set(TRACK_CURRENT_TAB_PREF, not prefs.get(TRACK_CURRENT_TAB_PREF, False))
+        if prefs.get(TRACK_CURRENT_TAB_PREF):
+            self._on_current_tab_changed(self.tabs.currentIndex())
+
+    def _dirty_doc_check(self, editor):
+        """MoreKomodoCommon.dirtyDocCheck: Yes saves, No drops the changes
+        (the file is reloaded), Cancel stops."""
+        if not editor.modify():
+            return True
+        answer = yes_no_cancel(
+            get_global_prefs(),
+            f"Press 'Yes' to save changes to file '{os.path.abspath(editor.filepath)}' before "
+            "renaming, press 'No' to drop all changes.", "Cancel", parent=self)
+        if answer == "Cancel":
+            return False
+        return answer == "No" or self._save_editor(editor)
+
+    def _rename_file(self):
+        """morekomodo onRenameFile: the name with the part before the
+        extension selected; an existing file is replaced after asking."""
+        editor = self._editor()
+        if not self._dirty_doc_check(editor):
+            return
+        old_path = os.path.abspath(editor.filepath)
+        old_name = os.path.basename(old_path)
+        ext = old_name.rfind(".")
+        new_name = prompt(old_name, old_name, "Rename file",
+                          (0, ext if ext >= 0 else len(old_name)), parent=self)
+        if not new_name or new_name == old_name:
+            return
+        new_path = os.path.join(os.path.dirname(old_path), new_name)
+        prefs = get_global_prefs()
+        if os.path.exists(new_path):
+            if not os.path.isfile(new_path):
+                alert(prefs, f"'{new_name}' already exists and isn't a file", parent=self)
+                return
+            if yes_no(prefs, f"File '{new_name}' already exists, do you want to rename?",
+                      "No", parent=self) != "Yes":
+                return
+        try:
+            os.replace(old_path, new_path)
+        except OSError as exc:
+            alert(prefs, f"Error while renaming {exc}", parent=self)
+            return
+        self._file_moved(editor, old_path, new_path)
+
+    def _move_file(self):
+        """morekomodo onMoveFile. Deliberate deviation: the unsaved-changes
+        question comes before the move; Komodo asked afterwards, so "Yes"
+        saved the changes to the old path and recreated the file there."""
+        editor = self._editor()
+        if not self._dirty_doc_check(editor):
+            return
+        old_path = os.path.abspath(editor.filepath)
+        new_path, _ = QFileDialog.getSaveFileName(self, "Move File", old_path)
+        if not new_path or os.path.abspath(new_path) == old_path:
+            return
+        new_path = os.path.abspath(new_path)
+        try:
+            shutil.move(old_path, new_path)
+        except OSError as exc:
+            alert(get_global_prefs(), f"Could not move file: {exc}", parent=self)
+            return
+        self._file_moved(editor, old_path, new_path)
+
+    def _copy_file_to(self):
+        """morekomodo onMakeBackup ("Copy to .."): copies the file on disk,
+        keeping its modification time."""
+        editor = self._editor()
+        path = os.path.abspath(editor.filepath)
+        target, _ = QFileDialog.getSaveFileName(self, "Backup File Name", path)
+        if target:
+            try:
+                shutil.copy2(path, target)
+            except (OSError, shutil.Error) as exc:
+                alert(get_global_prefs(), f"Unable to make backup: {exc}", parent=self)
+        self._return_focus_to_editor()
+
+    def _delete_file(self):
+        """morekomodo onDeleteFile: deletes the file (not to the trash) and
+        closes its view."""
+        editor = self._editor()
+        path = os.path.abspath(editor.filepath)
+        prefs = get_global_prefs()
+        if yes_no(prefs, "Are you sure you want to delete the selected file?", "No",
+                  path, parent=self) != "Yes":
+            return
+        try:
+            os.remove(path)
+        except OSError as exc:
+            alert(prefs, str(exc), parent=self)
+            return
+        self._close_tab(self.tabs.indexOf(editor), offer_to_save=False)
+        mru.remove(prefs, mru.FILE_LIST, path)
+
+    def _file_moved(self, editor, old_path, new_path):
+        """_updateViewsByCommand "rename"/"move": the view shows the file
+        at its new path, at the same place, with the language guessed
+        again, and the MRU entry follows."""
+        pos, anchor = editor.currentPos(), editor.anchor()
+        first_visible, x_offset = editor.firstVisibleLine(), editor.xOffset()
+        try:
+            text = eol.read_text(new_path)
+        except OSError:
+            text = editor.current_text()
+        editor.filepath = new_path
+        editor.setText(text)
+        editor.emptyUndoBuffer()  # a new document
+        length = editor.textLength()
+        editor.setSel(min(anchor, length), min(pos, length))
+        editor.setFirstVisibleLine(first_visible)
+        editor.setXOffset(x_offset)
+        editor.setSavePoint()
+        disk_check.note_disk_state(editor)
+        editor.set_lexer_for_filename(new_path, text)
+        editor.tab_title = os.path.basename(new_path)
+        self._update_tab_title(editor)
+        index = self.tabs.indexOf(editor)
+        self.tabs.setTabToolTip(index, new_path)
+        self._update_tab_icon(editor)
+        self.status_bar.refresh()
+        self._open_files.refresh()
+        prefs = get_global_prefs()
+        if old_path in mru.entries(prefs, mru.FILE_LIST):
+            mru.remove(prefs, mru.FILE_LIST, old_path)
+            mru.add(prefs, mru.FILE_LIST, new_path)
+        self._return_focus_to_editor()
 
     def _activate_open_file(self, index):
         self.tabs.setCurrentIndex(index)

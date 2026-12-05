@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 from qtedit import disk_check  # noqa: E402
 from qtedit.editor import CodeEditor  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
-from qtedit.save_dialog import SelectFromListDialog, alert, select_from_list  # noqa: E402
+from qtedit.dialogs import SelectFromListDialog, alert, select_from_list  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 

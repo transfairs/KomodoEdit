@@ -6,7 +6,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtGui import QKeySequence  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
-from qtedit.menus import Command, MenuBuilder, kkf_to_sequence, load_menus  # noqa: E402
+from qtedit.menus import (  # noqa: E402
+    Command, MenuBuilder, kkf_to_sequence, load_context_menu, load_menus)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -53,7 +54,7 @@ class MenuBuilderTestCase(unittest.TestCase):
         revert = [a for a in self.items if a.data() == "cmd_revert"][0]
         self.assertFalse(revert.isEnabled())
         self.assertTrue(revert.shortcut().isEmpty())
-        self.assertTrue(revert.text().endswith("\tCtrl+K R"))
+        self.assertTrue(revert.text().endswith("\tCtrl+K, R"))
 
     def test_hidden_items_are_skipped(self):
         self.assertEqual(len([a for a in self.items if not a.isSeparator()]), 2)
@@ -66,6 +67,60 @@ class SnapshotTestCase(unittest.TestCase):
             labels,
             ["File", "Edit", "Code", "Navigation", "View", "Project", "Tools", "Help", "Test"],
         )
+
+    def test_tab_context_menu_order(self):
+        """Komodo 12.10's tabContextMenu as dumped from a running instance
+        (overlays from morekomodo and places included)."""
+        def labels(nodes):
+            return [n["label"] if n["type"] != "separator" else "-" for n in nodes
+                    if not n.get("hidden")]
+        nodes = load_context_menu("tabContextMenu")
+        self.assertEqual(labels(nodes), [
+            "Close", "Close Others", "Close All", "-", "Move to ..", "Copy to ..", "Rename",
+            "Delete", "-", "Placement", "File Actions", "-", "Copy Full Path", "Copy File Name",
+            "Copy Directory Name", "-", "Show In Places", "Refresh Status", "File Preferences"])
+        actions = [n for n in nodes if n.get("label") == "File Actions"][0]["children"]
+        self.assertEqual(labels(actions), [
+            "Save", "Save As...", "Save As Other", "Show Unsaved Changes", "Revert", "-", "-",
+            "Create Mapped URI"])
+
+
+class ContextMenuTestCase(unittest.TestCase):
+    def setUp(self):
+        self.window = QMainWindow()
+        self.ran = []
+        self.builder = MenuBuilder(self.window, {
+            "cmd_bufferClose": Command(lambda: self.ran.append("close")),
+            "cmd_save": Command(lambda: None, enabled=lambda: False),
+            "places_trackCurrentTab": Command(lambda: None, checked=lambda: True),
+        })
+
+    def tearDown(self):
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def test_states_and_no_window_shortcuts(self):
+        before = len(self.window.actions())
+        menu = self.builder.context_menu("tabContextMenu", self.window)
+        self.assertEqual(len(self.window.actions()), before)
+        close = menu.actions()[0]
+        self.assertEqual(close.text(), "&Close\tCtrl+W")
+        self.assertTrue(close.shortcut().isEmpty())
+        close.trigger()
+        self.assertEqual(self.ran, ["close"])
+        self.assertFalse(menu.actions()[1].isEnabled())  # Close Others: not implemented here
+        file_actions = [a for a in menu.actions() if a.text() == "File Actions"][0].menu()
+        self.assertFalse(file_actions.actions()[0].isEnabled())  # cmd_save disabled now
+
+    def test_items_without_command_use_their_id(self):
+        nodes = [{"type": "menu", "id": "m", "label": "Navigation", "children": [
+            {"type": "menuitem", "id": "places_trackCurrentTab", "label": "Synchronize",
+             "checkable": "checkbox", "oncommand": "ko.places.manager.trackCurrentTab(this);"}]}]
+        self.builder.build(self.window.menuBar(), nodes)
+        action = self.builder.actions["places_trackCurrentTab"]
+        self.assertTrue(action.isEnabled())
+        self.window.menuBar().actions()[0].menu().aboutToShow.emit()
+        self.assertTrue(action.isChecked())
 
 
 class EnabledStateTestCase(unittest.TestCase):

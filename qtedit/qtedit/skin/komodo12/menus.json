@@ -682,6 +682,13 @@
      "shortcut": "Alt+Right"
     },
     {
+     "type": "menuitem",
+     "id": "places_trackCurrentTab",
+     "label": "Synchronize Current File In Places",
+     "checkable": "checkbox",
+     "oncommand": "ko.places.manager.trackCurrentTab(this);"
+    },
+    {
      "type": "separator",
      "id": "naviation_menupopup_separator_commando"
     },
@@ -1929,6 +1936,217 @@
    "popup_id": "popup_test"
   }
  ],
+ "context_menus": {
+  "tabContextMenu": [
+   {
+    "type": "menuitem",
+    "id": "buffertab-context-close",
+    "label": "Close",
+    "accesskey": "C",
+    "command": "cmd_bufferClose",
+    "shortcut": "Ctrl+W"
+   },
+   {
+    "type": "menuitem",
+    "id": "buffertab-context-close-others",
+    "label": "Close Others",
+    "accesskey": "H",
+    "command": "cmd_bufferCloseOthers"
+   },
+   {
+    "type": "menuitem",
+    "id": "buffertab-context-close-all",
+    "label": "Close All",
+    "accesskey": "A",
+    "command": "cmd_closeAll"
+   },
+   {
+    "type": "separator",
+    "id": null
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-move",
+    "label": "Move to ..",
+    "accesskey": "M",
+    "command": "cmd_morekomodo_move"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-makebackup",
+    "label": "Copy to ..",
+    "accesskey": "C",
+    "command": "cmd_morekomodo_makeBackup"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-rename",
+    "label": "Rename",
+    "accesskey": "R",
+    "command": "cmd_morekomodo_rename"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-delete",
+    "label": "Delete",
+    "accesskey": "D",
+    "command": "cmd_morekomodo_delete"
+   },
+   {
+    "type": "separator",
+    "id": "tabContextMenu_separator_1"
+   },
+   {
+    "type": "menu",
+    "id": "menu_tab_placement",
+    "label": "Placement",
+    "children": [
+     {
+      "type": "menuitem",
+      "id": "menu_movetab",
+      "label": "Move to Split View",
+      "command": "cmd_movetab"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_openTabInNewWindow",
+      "label": "Open in a New Window",
+      "command": "cmd_openTabInNewWindow"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_moveTabToNewWindow",
+      "label": "Move to a New Window",
+      "command": "cmd_moveTabToNewWindow"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_splittab",
+      "label": "Split View",
+      "command": "cmd_splittab"
+     }
+    ]
+   },
+   {
+    "type": "menu",
+    "id": "menu_tab_actions",
+    "label": "File Actions",
+    "children": [
+     {
+      "type": "menuitem",
+      "id": "menu_save2",
+      "label": "Save",
+      "command": "cmd_save",
+      "shortcut": "Ctrl+S"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_saveAs2",
+      "label": "Save As...",
+      "accesskey": "A",
+      "command": "cmd_saveAs"
+     },
+     {
+      "type": "menu",
+      "id": "menu_saveAsSubMenu",
+      "label": "Save As Other",
+      "accesskey": "E",
+      "children": [
+       {
+        "type": "menuitem",
+        "id": "menu_saveAs_remote2",
+        "label": "Remote File...",
+        "command": "cmd_saveAs_remote"
+       },
+       {
+        "type": "menuitem",
+        "id": "menu_saveAsTemplate2",
+        "label": "Template...",
+        "command": "cmd_saveAsTemplate"
+       }
+      ],
+      "popup_id": "menu_saveAsSubPopup"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_showUnsavedChanges2",
+      "label": "Show Unsaved Changes",
+      "command": "cmd_showUnsavedChanges"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_tab_revert",
+      "label": "Revert",
+      "accesskey": "v",
+      "command": "cmd_revert"
+     },
+     {
+      "type": "separator",
+      "id": "tabContextMenu_separator_file_action_changes"
+     },
+     {
+      "type": "separator",
+      "id": "tabContextMenu_separator_advanced"
+     },
+     {
+      "type": "menuitem",
+      "id": "buffertab-context-mapuri",
+      "label": "Create Mapped URI",
+      "command": "cmd_createMappedURI"
+     }
+    ],
+    "popup_id": "menu_tab_actions_popup"
+   },
+   {
+    "type": "separator",
+    "id": "buffertab-context-sep-properties"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-copyFullPath",
+    "label": "Copy Full Path",
+    "accesskey": "P",
+    "command": "cmd_morekomodo_copyFullPath"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-copyFileName",
+    "label": "Copy File Name",
+    "accesskey": "N",
+    "command": "cmd_morekomodo_copyFileName"
+   },
+   {
+    "type": "menuitem",
+    "id": "morekomodo-copyDirectoryPath",
+    "label": "Copy Directory Name",
+    "accesskey": "D",
+    "command": "cmd_morekomodo_copyDirectoryPath"
+   },
+   {
+    "type": "separator",
+    "id": "morekomodo-path-sep"
+   },
+   {
+    "type": "menuitem",
+    "id": "tabContextMenu_show_in_places",
+    "label": "Show In Places",
+    "command": "cmd_placeView_showCurrent_TabInPlaces"
+   },
+   {
+    "type": "menuitem",
+    "id": "menu_refreshStatus3",
+    "label": "Refresh Status",
+    "command": "cmd_refreshStatus",
+    "shortcut": "Ctrl+K R"
+   },
+   {
+    "type": "menuitem",
+    "id": "buffertab-context-properties",
+    "label": "File Preferences",
+    "command": "cmd_editPrefsCurrent"
+   }
+  ]
+ },
  "bindings": {
   "cmd_addNextWordToCaretSet": "Ctrl+D",
   "cmd_back": "Shift+Backspace",

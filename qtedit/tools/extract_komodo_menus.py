@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Snapshot Komodo's main menubar into qtedit/qtedit/skin/komodo12/menus.json.
+"""Snapshot Komodo's main menubar and context menus into
+qtedit/qtedit/skin/komodo12/menus.json.
 
 Dev-time tool, run against an installed Komodo (default ~/.komodo), not at
 qtedit runtime. It reproduces what Gecko does when it builds komodo.xul's
@@ -34,6 +35,8 @@ OUT_PATH = os.path.join(
     "qtedit", "skin", "komodo12", "menus.json",
 )
 MASTER = "chrome://komodo/content/komodo.xul"
+# Context menus (menupopup ids in komodo.xul) qtedit builds from the snapshot.
+CONTEXT_MENUS = ["tabContextMenu"]
 LOCALE = "en-US"
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
@@ -91,11 +94,19 @@ class ChromeRegistry:
         self.content = {}
         self.locale = {}
         self.overlays = {}  # target url -> [overlay url]
+        # Gecko registers the distribution bundles (places, the language
+        # add-ons) before the app's own chrome; with two overlays inserting
+        # after the same element, that order decides which comes first.
+        self._load_extensions(os.path.join(mozilla_dir, "distribution", "bundles"))
         chrome = os.path.join(mozilla_dir, "chrome")
         for name in sorted(os.listdir(chrome)):
             if name.endswith(".manifest"):
                 self._load_manifest(Location(chrome), name)
-        ext_dir = os.path.join(mozilla_dir, "extensions")
+        self._load_extensions(os.path.join(mozilla_dir, "extensions"))
+
+    def _load_extensions(self, ext_dir):
+        if not os.path.isdir(ext_dir):
+            return
         for name in sorted(os.listdir(ext_dir)):
             full = os.path.join(ext_dir, name)
             if name.endswith(".xpi"):
@@ -342,9 +353,16 @@ def main():
         os.path.join(args.komodo, "lib", "support", "schemes", f"{args.scheme}.kkf")
     )
     menus = [m for m in (serialize(c, bindings) for c in menubar) if m]
+    context_menus = {}
+    for popup_id in CONTEXT_MENUS:
+        popup = doc.ids.get(popup_id)
+        if popup is None:
+            sys.exit(f"{popup_id} not found")
+        context_menus[popup_id] = [n for n in (serialize(c, bindings) for c in popup) if n]
     snapshot = {
         "source": f"{args.komodo} (komodo.xul + overlays), keybinding scheme {args.scheme}",
         "menus": menus,
+        "context_menus": context_menus,
         # Every command's first binding, for commands without a menu item.
         "bindings": dict(sorted(bindings.items())),
     }

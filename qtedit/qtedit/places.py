@@ -38,6 +38,8 @@ KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__
 TREE_ICONS_DIR = os.path.join(KOMODO_ROOT, "src", "images", "icons")
 
 PLACE_PREF = "places_currentPlace"
+# places.js trackCurrentTab_pref (Navigation > Synchronize Current File In Places)
+TRACK_CURRENT_TAB_PREF = "places_trackCurrentTab"
 SORT_PREF = "places_sortDirection"
 SHOW_ICONS_PREF = "places_showFileIcons"
 SINGLE_CLICK_PREF = "pref_places_singleClickExpand"

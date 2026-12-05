@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from qtedit.save_dialog import SaveModifiedDialog  # noqa: E402
+from qtedit.dialogs import SaveModifiedDialog  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
