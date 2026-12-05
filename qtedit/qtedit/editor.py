@@ -143,6 +143,21 @@ FOLD_MARGIN = 3
 # languages that can fold at all (here: UDL-lexed buffers).
 FOLD_MARGIN_WIDTH = 15
 FOLD_MARGIN_COLOR = 0x332C2C  # Colors.foldMarginColor
+FOLD_MARKERS_FORE, FOLD_MARKERS_BACK = 0x242020, 0x332C2C  # Default.ksf 'fold markers'
+_M, _O = Scintilla.MarkerSymbol, Scintilla.MarkerOutline
+FOLD_MARKERS = (_O.FolderEnd, _O.FolderOpenMid, _O.FolderMidTail, _O.FolderTail, _O.FolderSub,
+                _O.Folder, _O.FolderOpen)
+# scintilla.xml setFoldStyle: marker per SC_MARKNUM_FOLDER* and style.
+FOLD_STYLES = {
+    "arrows": {_O.FolderOpen: _M.ArrowDown, _O.Folder: _M.Arrow},
+    "plusminus": {_O.FolderOpen: _M.Minus, _O.Folder: _M.Plus},
+    "curvytree": {_O.Folder: _M.CirclePlus, _O.FolderSub: _M.VLine, _O.FolderTail: _M.LCornerCurve,
+                  _O.FolderEnd: _M.CirclePlusConnected, _O.FolderOpen: _M.CircleMinus,
+                  _O.FolderOpenMid: _M.CircleMinusConnected, _O.FolderMidTail: _M.TCornerCurve},
+    "squaretree": {_O.FolderOpen: _M.BoxMinus, _O.Folder: _M.BoxPlus, _O.FolderSub: _M.VLine,
+                   _O.FolderTail: _M.LCorner, _O.FolderEnd: _M.BoxPlusConnected,
+                   _O.FolderOpenMid: _M.BoxMinusConnected, _O.FolderMidTail: _M.TCorner},
+}
 LINE_NUMBER_FONT_SIZE = 10  # linenumbers.size
 LINE_SPACING = 2  # default_fixed.lineSpacing, split into extra ascent/descent
 
@@ -407,21 +422,21 @@ class CodeEditor(ScintillaEdit):
 
         # Margin 3: folding gutter, driven by udl/interpreter.py's
         # compute_fold_levels() for UDL-lexed buffers (see _rehighlight
-        # below) -- Pygments-lexed buffers just get an empty margin, since
-        # Pygments has no fold-flipper data to draw from. Only the classic
-        # two-marker +/- style is set up, not Scintilla's flattened-tree
-        # connector markers (FolderSub/FolderTail/etc.) -- simpler and
-        # sufficient for a first pass.
+        # below) -- Pygments-lexed buffers have no fold levels, so no
+        # margin. The markers follow the editFoldStyle pref
+        # (_apply_fold_style).
         self.setMarginTypeN(FOLD_MARGIN, Scintilla.MarginType.Symbol)
         self.setMarginWidthN(FOLD_MARGIN, 0)
         self.setMarginMaskN(FOLD_MARGIN, Scintilla.MaskFolders)
         self.setFoldMarginColour(True, FOLD_MARGIN_COLOR)
         self.setFoldMarginHiColour(True, FOLD_MARGIN_COLOR)
-        self.markerDefine(Scintilla.MarkerSymbol.Plus, Scintilla.MarkerOutline.Folder)
-        self.markerDefine(Scintilla.MarkerSymbol.Minus, Scintilla.MarkerOutline.FolderOpen)
-        for marker in (Scintilla.MarkerOutline.Folder, Scintilla.MarkerOutline.FolderOpen):
-            self.markerSetBack(marker, MARGIN_FOREGROUND)
-            self.markerSetFore(marker, MARGIN_BACKGROUND)
+        # koScintillaSchemeService: Default.ksf's 'fold markers' colors on
+        # every folding marker, passed swapped as Komodo does ("Scintilla
+        # swaps the fore and back colors for margins").
+        for marker in FOLD_MARKERS:
+            self.markerSetFore(marker, FOLD_MARKERS_BACK)
+            self.markerSetBack(marker, FOLD_MARKERS_FORE)
+        self._fold_style = "none"
         # Let Scintilla handle margin clicks/line show-hide itself instead
         # of routing SCN_MARGINCLICK through marginClicked (which this
         # class already uses for the breakpoint margin) -- no container-side
@@ -490,6 +505,7 @@ class CodeEditor(ScintillaEdit):
         "scrollEndAtLastLine": lambda e, p: e.setEndAtLastLine(bool(p.get("scrollEndAtLastLine"))),
         "editFoldLines": lambda e, p: e.setFoldFlags(
             Scintilla.FoldFlag.LineAfterContracted if p.get("editFoldLines") else 0),
+        "editFoldStyle": lambda e, p: e._apply_fold_style(p.get("editFoldStyle") or "none"),
         # Ctrl+click adds a selection (views-buffer.xml collapses them
         # again when the pref is off); typing goes to all of them.
         "enableMultipleSelectionMouse": lambda e, p: (
@@ -497,6 +513,20 @@ class CodeEditor(ScintillaEdit):
             e.setAdditionalSelectionTyping(True)),
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
+
+    def _apply_fold_style(self, style):
+        """scintilla.xml setFoldStyle / _apply_editFoldStyle."""
+        self._fold_style = style if style in FOLD_STYLES else "none"
+        if self._fold_style == "none":
+            # Unfold everything, so nothing stays hidden without a margin.
+            self.foldAll(Scintilla.FoldAction.Expand)
+            self.setMarginWidthN(FOLD_MARGIN, 0)
+            return
+        markers = FOLD_STYLES[self._fold_style]
+        for marker in FOLD_MARKERS:
+            self.markerDefine(marker, markers.get(marker, Scintilla.MarkerSymbol.Empty))
+        if self._udl_interpreter is not None:
+            self.setMarginWidthN(FOLD_MARGIN, FOLD_MARGIN_WIDTH)
 
     # Komodo's editor keybindings for Return and Backspace
     # (cmd_newline*, cmd_backSmart): automatic indentation.
@@ -727,7 +757,8 @@ class CodeEditor(ScintillaEdit):
 
     def _rehighlight(self):
         self.setMarginWidthN(
-            FOLD_MARGIN, FOLD_MARGIN_WIDTH if self._udl_interpreter is not None else 0
+            FOLD_MARGIN,
+            FOLD_MARGIN_WIDTH if self._udl_interpreter is not None and self._fold_style != "none" else 0
         )
         if self._udl_interpreter is None and self._lexer is None:
             # No lexer for this language: drop a previous one's colours.

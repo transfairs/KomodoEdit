@@ -54,7 +54,7 @@ SUPPORTED_PREFS = {
     "showWhitespace", "showEOL", "showLineNumbers", "showIndentationGuides", "caretStyle",
     "caretWidth", "editWrapType", "editWordWrapMarker", "editWordWrapIndentation", "editUseEdge",
     "ySlop", "xSlop", "scrollWidth", "scrollWidthTracking", "scrollEndAtLastLine", "editFoldLines",
-    "enableMultipleSelectionMouse",
+    "enableMultipleSelectionMouse", "editFoldStyle",
     # editor_commands.cut/copy
     "editSmartCutCopyWithoutSelection",
     # indentation.py

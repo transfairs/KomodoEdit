@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from pyside6_scintilla import Scintilla  # noqa: E402
 
 from qtedit import prefs  # noqa: E402
-from qtedit.editor import LINE_NUMBER_MARGIN, CodeEditor  # noqa: E402
+from qtedit.editor import FOLD_MARGIN, LINE_NUMBER_MARGIN, CodeEditor  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
@@ -52,6 +52,24 @@ class EditorPrefsTestCase(unittest.TestCase):
         self.assertEqual((editor.edgeMode(), editor.edgeColumn()), (Scintilla.EdgeVisualStyle.Line, 100))
         self.assertEqual(editor.wrapMode(), 1)
         self.assertEqual(CodeEditor().viewWS(), 1)  # new views too
+
+    def test_fold_style(self):
+        editor = CodeEditor()
+        editor.set_komodo_language("HTML")
+        editor.setText("<html>\n  <body>\n  </body>\n</html>\n")
+        self.assertEqual(editor.marginWidthN(FOLD_MARGIN), 15)  # squaretree by default
+        self.assertEqual(editor.markerSymbolDefined(Scintilla.MarkerOutline.FolderOpen),
+                         Scintilla.MarkerSymbol.BoxMinus)
+        self.prefs.set("editFoldStyle", "arrows")
+        self.assertEqual(editor.markerSymbolDefined(Scintilla.MarkerOutline.FolderOpen),
+                         Scintilla.MarkerSymbol.ArrowDown)
+        self.assertEqual(editor.markerSymbolDefined(Scintilla.MarkerOutline.FolderSub),
+                         Scintilla.MarkerSymbol.Empty)
+        self.prefs.set("editFoldStyle", "none")
+        self.assertEqual(editor.marginWidthN(FOLD_MARGIN), 0)
+        editor.setText("<p>\n</p>\n")
+        self.assertEqual(editor.marginWidthN(FOLD_MARGIN), 0)
+        self.assertEqual(CodeEditor().marginWidthN(FOLD_MARGIN), 0)  # no fold levels
 
 
 if __name__ == "__main__":
