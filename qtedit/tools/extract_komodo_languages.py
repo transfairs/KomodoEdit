@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Snapshot Komodo's language names, comment delimiters, default extensions
-and the attributes its smart indentation is driven by (supportsSmartIndent,
+whether its language menus list a language at the top (primary), under
+"Other" or not at all (internal), and the attributes its smart indentation is driven by (supportsSmartIndent,
 _indent_open_chars, _lineup_open_chars, _dedenting_statements, ...).
 
 Komodo defines `commentDelimiterInfo` as a class attribute on its language
@@ -28,6 +29,10 @@ INDENT_ATTRS = ("supportsSmartIndent", "_indent_open_chars", "_indent_close_char
                 "_lineup_close_chars", "_dedenting_statements", "_indenting_statements", "isHTMLLanguage")
 # The Scintilla lexer and whether Komodo shows its fold margin
 # (KoLexerLanguageService.supportsFolding, 0 unless set).
+# Komodo's language menus: primary languages at the top, the rest under
+# "Other", internal ones left out (koLanguageRegistryService.getLanguageHierarchy).
+MENU_RE = re.compile(r"^    (primary|internal)\s*=\s*(\w+)", re.M)
+ACCESSKEY_RE = re.compile(r"^    accessKey\s*=\s*([\"'])(.*?)\1", re.M)
 FOLDABLE_RE = re.compile(r"supportsFolding\s*=\s*(\d)")
 LEXER_RE = re.compile(r"SCLEX_([A-Z0-9_]+)")
 LEXER_CLASS_RE = re.compile(r"self\._lexer\s*=\s*(\w+LexerLanguageService)\(\)")
@@ -81,6 +86,15 @@ def scan_file(path):
                 info.setdefault(match.group(1), ast.literal_eval(literal))
             except (ValueError, SyntaxError):
                 pass  # computed, not a literal
+        for match in MENU_RE.finditer(body):
+            # Komodo's build only records number literals: koErrorLanguage's
+            # "internal = True" never reaches the registry, so Komodo 12.10
+            # lists "Errors" under "Other".
+            if match.group(2).isdigit():
+                info.setdefault(match.group(1), match.group(2) != "0")
+        accesskey = ACCESSKEY_RE.search(body)
+        if accesskey:
+            info["accesskey"] = accesskey.group(2)
         folding = FOLDABLE_RE.search(body)
         if folding:
             info["foldable"] = folding.group(1) != "0"
@@ -117,6 +131,20 @@ def collect(src):
             if filename.endswith(".py") and "Language" in filename:
                 classes.update(scan_file(os.path.join(root, filename)))
     return classes
+
+
+UDL_LANGUAGE_RE = re.compile(r"language_name\s*=>\s*\"([^\"]+)\"")
+
+
+def udl_languages(src):
+    """The UDL languages Komodo builds (language_name in src/udl/Conscript).
+    Luddite generates a language class for those without one in
+    src/udl/skel (Smarty, Luddite), with no primary, internal or accessKey."""
+    try:
+        with open(os.path.join(src, "udl", "Conscript"), encoding="utf-8", errors="replace") as f:
+            return set(UDL_LANGUAGE_RE.findall(f.read()))
+    except OSError:
+        return set()
 
 
 def resolve(classes, class_name, attr, seen=()):
@@ -169,10 +197,20 @@ def main(argv):
             owner = lexer_class if lexer_class in classes and lexer_class != "KoLexerLanguageService" else class_name
             folding[info["name"]] = {"foldable": bool(resolve(classes, owner, "foldable")),
                                      "lexer": resolve(classes, owner, "lexer")}
-    names = sorted({info["name"] for info in classes.values() if "name" in info})
+    menu = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            # Not inherited: Komodo's build (chromereg.py) records each
+            # language class's own attributes only.
+            menu[info["name"]] = {attr: info[attr] for attr in ("primary", "internal", "accesskey")
+                                  if info.get(attr)}
+    names = {info["name"] for info in classes.values() if "name" in info}
+    for name in udl_languages(os.path.abspath(src)) - names:
+        menu[name] = {}
+    names = sorted(names | set(menu))
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
                "extensions": extensions, "indentation": indentation,
-               "folding": folding},
+               "folding": folding, "menu": menu},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

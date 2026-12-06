@@ -15,13 +15,14 @@ A menuitem is an hbox: padding, [checker glyph + margin], label (flex),
 
 Form checkboxes and radios (icons.less: `checkbox:not(.label-only)
 .checkbox-spacer-box`, `radio .radio-label-box`) are IcoMoon glyphs as
-well, so the same style draws their indicators (ControlSpec).
+well, so the same style draws their indicators (ControlSpec), and so is
+a menulist's dropmarker (draw_dropmarker, for skin/menulist.py).
 """
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QMenu, QProxyStyle, QStyle, QStyleOptionMenuItem
+from PySide6.QtWidgets import QComboBox, QMenu, QProxyStyle, QStyle, QStyleOptionMenuItem
 
 from qtedit import icons
 from qtedit.workspace import gecko_baseline
@@ -48,6 +49,11 @@ class MenuSpec:
     checker_margin: int
     checkbox: tuple  # (unchecked, checked)
     radio: tuple
+    dropmarker: str = ""  # menulist dropmarker glyph (icons.less: dropmarker)
+    dropmarker_px: int = 0
+    dropmarker_color: str = ""
+    dropmarker_right: int = 0  # menulist padding-right + margin-right
+    dropmarker_top: int = 0  # menulist padding-top + margin-top
 
 
 @dataclass
@@ -137,15 +143,44 @@ class KomodoMenuStyle(QProxyStyle):
         checker = self._checker(option)
         if checker:
             width += self._glyph_advance(checker) + self.spec.checker_margin
+        # .menu-accel-container keeps its margin-left without an accel.
+        width += self.spec.accel_margin
         if accel:
-            width += self.spec.accel_margin + accel_column
+            width += accel_column
         if option.menuItemType == QStyleOptionMenuItem.MenuItemType.SubMenu:
             width += self._glyph_advance(self.spec.arrow)
         return int(width + 0.999)
 
+    def menu_item_width(self, font, label, submenu=False):
+        """A popup item's width for `label` (no checker, no accelerator):
+        what a menulist sizes itself to (Menulist)."""
+        option = QStyleOptionMenuItem()
+        option.font = font
+        option.text = label
+        option.checkType = QStyleOptionMenuItem.CheckType.NotCheckable
+        option.menuItemType = (QStyleOptionMenuItem.MenuItemType.SubMenu if submenu
+                               else QStyleOptionMenuItem.MenuItemType.Normal)
+        return self._item_width(option, 0)
+
+    def dropmarker_width(self):
+        if not self.spec.dropmarker:
+            return 0
+        font = self._glyph_font(self.spec.dropmarker_px)
+        return int(QFontMetricsF(font).horizontalAdvance(self.spec.dropmarker) + 0.999)
+
+    @staticmethod
+    def _menulist_item(option, widget):
+        """A QComboBox's popup item: Gecko's menulist items show no
+        checker (the current one is just highlighted)."""
+        if isinstance(widget, QComboBox):
+            option = QStyleOptionMenuItem(option)
+            option.checkType = QStyleOptionMenuItem.CheckType.NotCheckable
+        return option
+
     def sizeFromContents(self, contents, option, size, widget=None):
         if contents != QStyle.ContentsType.CT_MenuItem or not isinstance(option, QStyleOptionMenuItem):
             return super().sizeFromContents(contents, option, size, widget)
+        option = self._menulist_item(option, widget)
         if option.menuItemType == QStyleOptionMenuItem.MenuItemType.Separator:
             return QSize(1, 1)  # QMenu hides empty sizes
         width = self._item_width(option, self._accel_column(option, widget))
@@ -187,6 +222,21 @@ class KomodoMenuStyle(QProxyStyle):
             return
         super().drawPrimitive(element, option, painter, widget)
 
+    def draw_dropmarker(self, painter, rect, enabled):
+        """A menulist's dropmarker (Menulist.paintEvent): it fills the
+        height of the padding box at its right, its glyph (line-height: 1)
+        at the top. `rect` is the menulist's whole (margin) box."""
+        if not self.spec.dropmarker:
+            return
+        painter.save()
+        if not enabled:
+            painter.setOpacity(painter.opacity() * self.spec.disabled_opacity)
+        width = self.dropmarker_width()
+        x = rect.right() + 1 - self.spec.dropmarker_right - width
+        box = QRect(x, rect.top() + self.spec.dropmarker_top, width, self.spec.dropmarker_px)
+        self._draw_glyph(painter, self.spec.dropmarker, x, box, self.spec.dropmarker_px, self.spec.dropmarker_color)
+        painter.restore()
+
     def _draw_frame(self, rect, painter):
         """.popup-internal-box: border with border-radius."""
         width = self.spec.border_width
@@ -209,7 +259,7 @@ class KomodoMenuStyle(QProxyStyle):
             painter.fillRect(option.rect, QColor(self.spec.background))
             return
         if element == ce.CE_MenuItem and isinstance(option, QStyleOptionMenuItem):
-            self._draw_item(option, painter, widget)
+            self._draw_item(self._menulist_item(option, widget), painter, widget)
             return
         super().drawControl(element, option, painter, widget)
 

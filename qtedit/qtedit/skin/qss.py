@@ -12,7 +12,7 @@ element id they stand in for (e.g. "tabbed-view" for the editor tab bar).
 import re
 import subprocess
 
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPalette
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory
 
 from qtedit.skin.css import komodo_stylesheet, load_colors
@@ -61,6 +61,13 @@ def _faded(color, opacity):
 
 
 _rem_px = None
+_menu_style = None
+
+
+def menu_style():
+    """The KomodoMenuStyle apply() installed (QApplication.style() is the
+    stylesheet style wrapping it), or None."""
+    return _menu_style
 
 
 def rem_px():
@@ -141,6 +148,7 @@ def build_qss(rem_px, line_px):
     thumb = rule("scrollbar thumb")
 
     textbox = rule("textbox")
+    dropmarker_width = _dropmarker_width(rem_px)
     focus_width, focus_color = _shadow(
         rule('textbox:not([disabled="true"]):not([readonly]):focus')["box-shadow"]
     )
@@ -342,8 +350,23 @@ QLineEdit, QComboBox, QSpinBox, QPlainTextEdit#textbox {{
     min-height: {_px(textbox["min-height"], rem_px)}px;
     border: {focus_width}px solid transparent;
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
+QLineEdit:focus, QSpinBox:focus {{
     border-color: {focus_color};
+}}
+/* menulist: no focus ring; its dropmarker is a bare glyph at the right of
+   the padding box, which skin/menulist.py paints over an empty drop-down. */
+QComboBox {{
+    border: 0;
+}}
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: {dropmarker_width}px;
+    border: none;
+    background: transparent;
+}}
+QComboBox::down-arrow {{
+    image: none;
 }}
 
 QPushButton {{
@@ -492,7 +515,32 @@ def menu_spec(rem_px):
                   content('menuitem[type="checkbox"][checked="true"] > .menu-iconic-checker:before')),
         radio=(content('menuitem[type="radio"]:not([checked="true"]) > .menu-iconic-checker:before'),
                content('menuitem[type="radio"][checked="true"] > .menu-iconic-checker:before')),
+        dropmarker=content("dropmarker:before"),
+        dropmarker_px=_px(rule("dropmarker")["font-size"], rem_px),
+        dropmarker_color=rule("dropmarker:before")["color"],
+        dropmarker_right=sum(menulist_metrics(rem_px)[k][1] for k in ("padding", "margin")),
+        dropmarker_top=sum(menulist_metrics(rem_px)[k + "_top"] for k in ("padding", "margin")),
     )
+
+
+def _dropmarker_width(rem_px):
+    from qtedit import icons
+
+    rule = komodo_stylesheet().rule
+    font = QFont(icons.font_family())
+    font.setPixelSize(_px(rule("dropmarker")["font-size"], rem_px))
+    glyph = icons.css_glyph(rule("dropmarker:before")["content"])
+    return int(QFontMetricsF(font).horizontalAdvance(glyph) + 0.999)
+
+
+def menulist_metrics(rem_px):
+    """A menulist's horizontal padding and margin (Menulist sizes itself
+    like Gecko's nsMenuFrame::SizeToPopup)."""
+    menulist = komodo_stylesheet().rule("menulist")
+    padding = [int(p[:-2]) for p in _box(menulist["padding"], rem_px).split()]
+    margin = [int(p[:-2]) for p in _box(menulist["margin"], rem_px).split()]
+    return {"padding": (padding[3], padding[1]), "margin": (margin[3], margin[1]),
+            "padding_top": padding[0], "margin_top": margin[0]}
 
 
 def groupbox_metrics(rem_px):
@@ -628,8 +676,9 @@ def apply(app):
     # Komodo's popup menus and check/radio glyphs, drawn below the
     # stylesheet (menu_style.py).
     from qtedit.skin.menu_style import KomodoMenuStyle
-    app.setStyle(KomodoMenuStyle(menu_spec(rem_px), QStyleFactory.create("Fusion"),
-                                 control_spec(rem_px)))
+    global _menu_style
+    _menu_style = KomodoMenuStyle(menu_spec(rem_px), QStyleFactory.create("Fusion"), control_spec(rem_px))
+    app.setStyle(_menu_style)
     app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
     QApplication.setFont(ui_font, "QWidget")

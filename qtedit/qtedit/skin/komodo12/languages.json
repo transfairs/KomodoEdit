@@ -3158,6 +3158,222 @@
    }
   }
  },
+ "menu": {
+  "APDL": {},
+  "ASN1": {},
+  "ActionScript": {},
+  "Ada": {},
+  "AngularJS": {
+   "accesskey": "n",
+   "primary": true
+  },
+  "Apache": {},
+  "Assembler": {},
+  "AutoIt": {},
+  "Avenue": {},
+  "Baan": {},
+  "Bash": {},
+  "Batch": {
+   "accesskey": "b"
+  },
+  "BlitzBasic": {},
+  "Bullant": {},
+  "C#": {
+   "accesskey": "#"
+  },
+  "C++": {
+   "accesskey": "c",
+   "primary": true
+  },
+  "CLW": {},
+  "CMake": {},
+  "CSS": {
+   "primary": true
+  },
+  "Cobol": {},
+  "CoffeeScript": {
+   "accesskey": "C",
+   "primary": true
+  },
+  "ConTeX": {},
+  "Csound": {},
+  "Diff": {},
+  "Django": {
+   "primary": true
+  },
+  "Docker": {},
+  "EJS": {},
+  "EScript": {},
+  "Eiffel": {},
+  "Erlang": {},
+  "Errors": {},
+  "Flagship": {},
+  "Forth": {},
+  "Fortran": {},
+  "Fortran 77": {},
+  "FreeBasic": {},
+  "GetText": {},
+  "Go": {
+   "accesskey": "g",
+   "primary": true
+  },
+  "Gui4Cli": {},
+  "HLSL": {},
+  "HTML": {
+   "accesskey": "m",
+   "primary": true
+  },
+  "HTML5": {
+   "accesskey": "5",
+   "primary": true
+  },
+  "Haml": {},
+  "Handlebars": {
+   "primary": true
+  },
+  "Haskell": {},
+  "IDL": {
+   "accesskey": "i"
+  },
+  "Ini": {},
+  "JSERB": {},
+  "JSON": {
+   "accesskey": "n",
+   "primary": true
+  },
+  "JSX": {
+   "primary": true
+  },
+  "Java": {
+   "accesskey": "a"
+  },
+  "JavaScript": {
+   "accesskey": "j",
+   "primary": true
+  },
+  "Jinja2": {},
+  "Kix": {},
+  "Komodo Snippet": {},
+  "LaTeX": {},
+  "LaravelBlade": {
+   "primary": true
+  },
+  "Less": {
+   "primary": true
+  },
+  "Lisp": {},
+  "Lot": {},
+  "Lout": {},
+  "Lua": {},
+  "Luddite": {},
+  "MMIXAL": {},
+  "MSSQL": {},
+  "MXML": {},
+  "Makefile": {},
+  "Markdown": {
+   "primary": true
+  },
+  "Mason": {},
+  "Matlab": {},
+  "Metapost": {},
+  "Mustache": {
+   "primary": true
+  },
+  "MySQL": {},
+  "Nimrod": {},
+  "Node.js": {
+   "accesskey": "n",
+   "primary": true
+  },
+  "Nsis": {},
+  "Objective Caml": {},
+  "Octave": {},
+  "PHP": {
+   "accesskey": "h",
+   "primary": true
+  },
+  "PL-SQL": {},
+  "POVRay": {},
+  "Pascal": {},
+  "Perl": {
+   "accesskey": "p",
+   "primary": true
+  },
+  "PostScript": {},
+  "PowerBasic": {},
+  "PowerPro": {},
+  "PowerShell": {},
+  "PureBasic": {},
+  "Python": {
+   "accesskey": "y",
+   "primary": true
+  },
+  "Python3": {
+   "accesskey": "3",
+   "primary": true
+  },
+  "R": {},
+  "REBOL": {},
+  "RHTML": {
+   "primary": true
+  },
+  "Regex": {},
+  "Ruby": {
+   "accesskey": "r",
+   "primary": true
+  },
+  "Rx": {
+   "internal": true
+  },
+  "SCSS": {
+   "primary": true
+  },
+  "SML": {},
+  "SQL": {},
+  "Sass": {},
+  "Scheme": {},
+  "Scriptol": {},
+  "Smalltalk": {},
+  "Smarty": {},
+  "Sorcus": {},
+  "Specman-E": {},
+  "Swift": {
+   "accesskey": "w"
+  },
+  "TACL": {},
+  "TADS3": {},
+  "TAL": {},
+  "Tcl": {
+   "accesskey": "t",
+   "primary": true
+  },
+  "TeX": {},
+  "TemplateToolkit": {},
+  "Text": {
+   "accesskey": "e",
+   "primary": true
+  },
+  "TracWiki": {},
+  "Twig": {},
+  "TypeScript": {},
+  "VBScript": {},
+  "VHDL": {},
+  "Verilog": {},
+  "VisualBasic": {},
+  "XBL": {},
+  "XML": {
+   "accesskey": "x",
+   "primary": true
+  },
+  "XSLT": {
+   "accesskey": "s"
+  },
+  "XUL": {},
+  "YAML": {},
+  "epMojo": {},
+  "nnCrontab": {},
+  "reStructuredText": {}
+ },
  "names": [
   "APDL",
   "ASN1",
@@ -3221,6 +3437,7 @@
   "Lot",
   "Lout",
   "Lua",
+  "Luddite",
   "MMIXAL",
   "MSSQL",
   "MXML",
@@ -3261,6 +3478,7 @@
   "Scheme",
   "Scriptol",
   "Smalltalk",
+  "Smarty",
   "Sorcus",
   "Specman-E",
   "Swift",

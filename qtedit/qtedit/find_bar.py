@@ -18,7 +18,6 @@ import re
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
@@ -37,6 +36,7 @@ from qtedit import find_in_files as fif
 from qtedit import icons
 from qtedit.find_in_files_ui import PlanWorker, ReplacePreviewDialog, SearchWorker
 from qtedit.skin.css import komodo_stylesheet, load_colors
+from qtedit.skin.menulist import Menulist
 
 # "Where:" values, as in embedded.p.xul's #search-in-menu.
 SEARCH_DOCUMENT = "document"
@@ -176,7 +176,7 @@ class FindFrame(QWidget):
         self._replace_all_btn.clicked.connect(self.replace_all)
 
         # --- includes-row
-        self._search_in = QComboBox()
+        self._search_in = Menulist()
         self._search_in.setObjectName("search-in-menu")
         for label, value in (
             ("Current document", SEARCH_DOCUMENT),

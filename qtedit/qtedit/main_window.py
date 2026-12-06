@@ -6,7 +6,6 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, Q
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -38,7 +37,8 @@ from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import editor_commands
 from qtedit import eol
-from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, UDL_LANGUAGES, CodeEditor,
+from qtedit import language_menu
+from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeEditor,
                            language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
@@ -52,6 +52,7 @@ from qtedit.projects import model as project_model
 from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
 from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
+from qtedit.skin.menulist import Menulist
 from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
 from qtedit.dialogs import SaveModifiedDialog, alert, prompt, select_from_list, yes_no, yes_no_cancel
@@ -558,19 +559,33 @@ class MainWindow(QMainWindow):
             menu.removeAction(actions[-1])
 
     def _fill_view_as_language_menu(self, menu):
+        """uilayout.updateViewAsLanguageMenu: the language hierarchy with
+        the current view's language checked, then "Reset to best guess"
+        (cmd_viewAsGuessedLanguage, enabled for editor views)."""
         editor = self._editor()
         current = editor.language_name() if editor is not None else None
-        for name in UDL_LANGUAGES:
-            action = menu.addAction(name)
-            action.setCheckable(True)
-            action.setChecked(name == current)
-            action.triggered.connect(lambda _c=False, n=name: self._set_language(n))
+        language_menu.fill_view_as_menu(
+            menu, current, self._set_language,
+            on_reset=self._set_guessed_language if editor is not None else None,
+            prefs=get_global_prefs())
 
     def _set_language(self, name):
+        """viewManager.do_ViewAs."""
         editor = self._editor()
         if editor is None:
             return
-        editor.set_lexer_by_name(name)
+        if not editor.set_komodo_language(name):
+            editor.set_lexer_by_name(name)
+        self._update_tab_icon(editor)
+        self.status_bar.refresh()
+
+    def _set_guessed_language(self):
+        """do_ViewAs(''): the language Komodo would pick for the file."""
+        editor = self._editor()
+        if editor is None:
+            return
+        name = editor.filepath or self.tabs.tabText(self.tabs.indexOf(editor))
+        editor.set_lexer_for_filename(name, editor.current_text())
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
@@ -786,7 +801,7 @@ class MainWindow(QMainWindow):
         self._active_debug_path = None
         self._debug_current_editors = {}  # path -> editor showing that session's execution-line marker
 
-        self._debug_session_combo = QComboBox()
+        self._debug_session_combo = Menulist()
         self._debug_session_combo.currentIndexChanged.connect(self._on_debug_session_switched)
 
         self._stack_view = QTreeWidget()

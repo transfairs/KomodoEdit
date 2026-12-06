@@ -48,8 +48,7 @@ UDL_EXTENSIONS = {
     # Komodo_Snippet) have no safe unambiguous extension of their own
     # (Django/AngularJS templates are typically plain .html, chosen by
     # explicit language selection in real Komodo too) -- those are still
-    # reachable via the Edit > Set Language... picker below, just not
-    # auto-detected.
+    # reachable via View > View As Language, just not auto-detected.
     ".as": "ActionScript",
     ".asc": "ActionScript",
     ".jsx": "JSX",
@@ -97,19 +96,6 @@ UDL_FILENAMES = {
 UDL_FILENAME_SUFFIXES = {
     ".blade.php": "LaravelBlade",
 }
-
-# All UDL languages with a prebuilt .lexres, in a stable display order --
-# used by the Edit > Set Language... picker (main_window.py) so every
-# language is manually reachable even without an extension mapping above.
-UDL_LANGUAGES = sorted(
-    {
-        "R", "reStructuredText", "HTML", "XML", "Docker", "ActionScript",
-        "AngularJS", "Django", "EJS", "epMojo", "Haml", "Handlebars",
-        "Jinja2", "JSERB", "JSX", "Komodo_Snippet", "LaravelBlade",
-        "Luddite", "Mason", "Mustache", "MXML", "PHP", "RHTML", "Smarty",
-        "TemplateToolkit", "TracWiki", "Twig", "XBL", "XSLT", "XUL",
-    }
-)
 
 SC_CP_UTF8 = 65001
 STYLE_DEFAULT = 32

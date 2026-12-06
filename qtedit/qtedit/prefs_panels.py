@@ -18,7 +18,6 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -34,7 +33,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from qtedit.language_menu import LanguageList
+from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
+from qtedit.skin.menulist import Menulist
 
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
 UI_PATH = os.path.join(SNAPSHOT_DIR, "prefs_ui.json")
@@ -310,6 +312,8 @@ class Panel(QWidget):
             widget = self._textbox(node)
         elif tag == "menulist":
             widget = self._menulist(node)
+        elif tag == "langlist":
+            widget = self._langlist(node)
         elif tag == "radiogroup":
             widget = self._radiogroup(node)
         elif tag == "button":
@@ -452,7 +456,7 @@ class Panel(QWidget):
 
     def _menulist(self, node):
         attrs = node.get("attrs", {})
-        combo = QComboBox()
+        combo = Menulist()
         combo.setEditable(attrs.get("editable") == "true")
         attribute = _pref_attribute(node)
         popup = next((c for c in node.get("children", []) if c["tag"] == "menupopup"), {"children": []})
@@ -482,6 +486,22 @@ class Panel(QWidget):
                 combo.setEditText(",".join(values))
         self._bind(node, combo, get, set_)
         return combo
+
+    def _langlist(self, node):
+        """widgets.xml#lang-list. Only the pref-bound ones work; the others
+        are driven by panel scripts qtedit doesn't have."""
+        attrs = node.get("attrs", {})
+        split = lambda name: attrs[name].split(",") if attrs.get(name) else []
+        langlist = LanguageList(split("default"), split("default-value"), attrs.get("prefix", ""),
+                                prefs=get_global_prefs())
+        langlist.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        langlist.valueChanged.connect(self.changed)
+        if attrs.get("pref") != "true":
+            langlist.setEnabled(False)
+            langlist.setToolTip(NOT_SUPPORTED_TIP)
+        self._bind(node, langlist, lambda: [langlist.value()] if langlist.value() else None,
+                   lambda values: langlist.setValue(",".join(values)))
+        return langlist
 
     def _radiogroup(self, node):
         attrs = node.get("attrs", {})

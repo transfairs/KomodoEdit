@@ -4,10 +4,11 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QFontMetrics, QFontMetricsF  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMenu, QStyleFactory  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu, QStyleFactory, QStyleOptionMenuItem  # noqa: E402
 
 from qtedit.skin import qss  # noqa: E402
 from qtedit.skin.menu_style import KomodoMenuStyle, split_accel, strip_mnemonic  # noqa: E402
+from qtedit.skin.menulist import Menulist  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
@@ -39,7 +40,7 @@ class LayoutTestCase(unittest.TestCase):
 
     def test_items_lay_out_like_menuitem_hboxes(self):
         """Width: the widest item's own hbox (an item without accelerator
-        needs no accelerator column), plus the border."""
+        keeps only the accelerator's margin), plus the border."""
         m = self.menu
         close = m.addAction("&Close\tCtrl+W")
         m.addSeparator()
@@ -52,7 +53,7 @@ class LayoutTestCase(unittest.TestCase):
         fm = QFontMetricsF(m.font())
         column = fm.horizontalAdvance("Ctrl+K, R")
         refresh_width = int(12 + fm.horizontalAdvance("Refresh Status") + 29 + column + 0.999)
-        self.assertGreater(refresh_width, int(12 + fm.horizontalAdvance("Copy Directory Name") + 0.999))
+        self.assertGreater(refresh_width, int(12 + fm.horizontalAdvance("Copy Directory Name") + 29 + 0.999))
         self.assertEqual(size.width(), refresh_width + 2)
         self.assertEqual(size.height(), 4 * 23 + 1 + 2)
         for action in (close, long_label, refresh, sub.menuAction()):
@@ -69,6 +70,35 @@ class LayoutTestCase(unittest.TestCase):
                          int(12 + glyph + 4 + QFontMetrics(plain.font()).horizontalAdvance("Word Wrap") + 0.999)
                          - int(12 + QFontMetrics(plain.font()).horizontalAdvance("Word Wrap") + 0.999))
         plain.deleteLater()
+
+    def test_item_without_accel_keeps_the_accel_margin(self):
+        """View As Language: Komodo's popup is 175px wide although no item
+        has an accelerator (.menu-accel-container's margin-left stays)."""
+        self.menu.addAction("Reset to best guess")
+        fm = QFontMetricsF(self.menu.font())
+        self.assertEqual(self.menu.sizeHint().width(),
+                         int(12 + fm.horizontalAdvance("Reset to best guess") + 29 + 0.999) + 2)
+
+    def test_menulist(self):
+        """Gecko's SizeToPopup: the widest popup item plus the menulist's
+        padding (4 + 4) and margin (2 + 2); popup items show no checker."""
+        saved = qss._menu_style
+        qss._menu_style = self.style
+        try:
+            combo = Menulist()
+            combo.setStyle(self.style)
+            combo.addItems(["UNIX (\\n)", "LaravelBlade"])
+            item = self.style.menu_item_width(combo.font(), "LaravelBlade")
+            self.assertEqual(item, int(12 + QFontMetricsF(combo.font()).horizontalAdvance("LaravelBlade") + 29 + 0.999))
+            self.assertEqual(combo.sizeHint().width(), item + 12)
+            option = QStyleOptionMenuItem()
+            option.checkType = QStyleOptionMenuItem.CheckType.Exclusive
+            self.assertEqual(self.style._menulist_item(option, combo).checkType,
+                             QStyleOptionMenuItem.CheckType.NotCheckable)
+            self.assertFalse(combo.grab().isNull())
+            combo.deleteLater()
+        finally:
+            qss._menu_style = saved
 
     def test_paints(self):
         self.menu.addAction("&Close\tCtrl+W")
