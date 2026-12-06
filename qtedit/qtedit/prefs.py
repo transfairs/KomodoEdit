@@ -21,6 +21,10 @@ from PySide6.QtCore import QObject, QStandardPaths, Signal
 DEFAULT_PREFS = {
     # Komodo's prefs.xml is preprocessed per platform.
     "endOfLine": "CRLF" if sys.platform.startswith("win") else "LF",
+    # Komodo's factory scheme is Default; qtedit's menus were matched
+    # against Legacy (what Komodo 12 kept for upgraded profiles), so that
+    # stays qtedit's until the user picks another.
+    "keybinding-scheme": "Legacy",
 }
 
 

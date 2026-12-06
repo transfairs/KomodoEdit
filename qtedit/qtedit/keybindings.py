@@ -1,0 +1,236 @@
+"""Keybinding schemes: koKeybindingSchemeService (the .kkf files) and the
+part of ko.keybindings.Manager the Key Bindings panel and the menus use.
+
+A scheme is a list of `binding <command> <key> [<key> ...]` lines; a key
+is a .kkf key label ("Ctrl+Shift+F", "Page_Down"), several of them form
+a chord ("Ctrl+K Ctrl+J", shown as "Ctrl+K, Ctrl+J"). Komodo's schemes
+(skin/komodo12/schemes, copied from an installed Komodo by
+tools/extract_komodo_menus.py) are read-only; the user's live in
+<config dir>/schemes and win over a system scheme of the same name.
+"""
+import json
+import os
+import re
+
+from qtedit import menus
+
+PREF = "keybinding-scheme"
+VERSION = 51  # currentKeybindingVersionNumber
+SYSTEM_SCHEME_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12", "schemes")
+HIDDEN_SCHEMES = {"_vi"}  # merged into others for Vi emulation, never chosen
+NAME_RE = re.compile(r"^[\w\d ]*$")  # pref-keys.js newConfiguration
+
+# Called with the scheme name after a scheme file was saved.
+listeners = []
+
+
+def user_scheme_dir():
+    from qtedit.prefs import _prefs_file_path
+    return os.path.join(os.path.dirname(_prefs_file_path()), "schemes")
+
+
+def _scheme_files():
+    """{name: (path, writeable)}: system schemes, then the user's."""
+    found = {}
+    for directory, writeable in ((SYSTEM_SCHEME_DIR, False), (user_scheme_dir(), True)):
+        if not os.path.isdir(directory):
+            continue
+        for filename in os.listdir(directory):
+            name, ext = os.path.splitext(filename)
+            if ext == ".kkf":
+                found[name] = (os.path.join(directory, filename), writeable)
+    return found
+
+
+def scheme_names():
+    """getSchemeNames, without the hidden ones (updateConfigMenu)."""
+    return sorted(n for n in _scheme_files() if n not in HIDDEN_SCHEMES)
+
+
+def is_writeable(name):
+    entry = _scheme_files().get(name)
+    return bool(entry and entry[1])
+
+
+def read_scheme(name):
+    """The scheme's text; an unknown name falls back to Default
+    (SchemeServiceBase.getScheme)."""
+    files = _scheme_files()
+    path = (files.get(name) or files.get("Default") or (None,))[0]
+    if path is None:
+        return ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def label_of(sequence):
+    """keysequence2keylabel: ["Ctrl+K", "Ctrl+J"] -> "Ctrl+K, Ctrl+J"."""
+    return ", ".join(sequence)
+
+
+def sequence_of(label):
+    """keylabel2keysequence: both "Ctrl+K, Ctrl+J" and "Ctrl+K Ctrl+J"."""
+    return label.replace(", ", " ").split()
+
+
+def to_qt(label):
+    return menus.kkf_to_sequence(" ".join(sequence_of(label)))
+
+
+class Bindings:
+    """Manager's command2key and keyTree for one scheme. The tree is kept
+    flat: {key sequence tuple: command}; as in Komodo a binding replaces
+    every binding it collides with in the tree (the same keys, a prefix of
+    them, or keys they are a prefix of), while the overridden command keeps
+    the label in command2key, which is what saving writes."""
+
+    def __init__(self, text=""):
+        self.command2key = {}
+        self.tree = {}
+        self.parse(text)
+
+    def parse(self, text):
+        """parseConfiguration (binding lines; parambindings belong to
+        toolbox items, which qtedit doesn't bind)."""
+        for line in text.splitlines():
+            if re.match(r"^\s*(#.*)?$", line):
+                continue
+            parts = line.split()
+            if parts[0] == "binding" and len(parts) >= 3:
+                self.assign(parts[1], parts[2:])
+
+    def assign(self, command, sequence):
+        """assignKey: the new label goes first."""
+        sequence = tuple(sequence)
+        for used in self._colliding(sequence):
+            del self.tree[used]
+        self.tree[sequence] = command
+        self.command2key[command] = [label_of(sequence)] + self.command2key.get(command, [])
+
+    def _colliding(self, sequence):
+        n = len(sequence)
+        return [seq for seq in self.tree if seq[:n] == sequence[:len(seq)]]
+
+    def used_by(self, sequence):
+        """usedBy: [(command, label)] a sequence would intercept, in tree
+        order."""
+        return [(self.tree[seq], label_of(seq)) for seq in self._colliding(tuple(sequence))]
+
+    def keys(self, command):
+        """command2keysequences."""
+        return list(self.command2key.get(command, []))
+
+    def active_keys(self, command):
+        """The command's labels still in the tree: what triggers it."""
+        return [label for label in self.command2key.get(command, [])
+                if self.tree.get(tuple(sequence_of(label))) == command]
+
+    def clear_sequence(self, command, label):
+        """clearSequence (without restoring the scheme's binding: the
+        panel edits the scheme itself)."""
+        sequence = tuple(sequence_of(label))
+        if self.tree.get(sequence) != command:
+            return
+        del self.tree[sequence]
+        labels = self.command2key.get(command, [])
+        if label in labels:
+            labels.remove(label)
+
+    def clear_binding(self, command):
+        for label in self.keys(command):
+            self.clear_sequence(command, label)
+
+    def clear_used_bys(self, command, sequence):
+        """clearUsedBys: other commands lose what the sequence collides with."""
+        for other, label in self.used_by(sequence):
+            if other != command:
+                self.clear_sequence(other, label)
+
+    def serialize(self):
+        """saveCurrentConfiguration."""
+        lines = [f"version {VERSION}"]
+        for command, labels in self.command2key.items():
+            for label in labels:
+                lines.append(f"binding {command} {' '.join(sequence_of(label))}")
+        return "\n".join(lines)
+
+    def copy(self):
+        clone = Bindings()
+        clone.command2key = {c: list(labels) for c, labels in self.command2key.items()}
+        clone.tree = dict(self.tree)
+        return clone
+
+
+def load(name):
+    return Bindings(read_scheme(name))
+
+
+def save_scheme(name, text):
+    """Scheme.save: into the user's directory."""
+    directory = user_scheme_dir()
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, name + ".kkf"), "w", encoding="utf-8") as f:
+        f.write(text)
+    _cache.clear()
+    for listener in list(listeners):
+        listener(name)
+
+
+def delete_scheme(name):
+    """Scheme.remove: only the user's own."""
+    entry = _scheme_files().get(name)
+    if entry and entry[1]:
+        os.remove(entry[0])
+        _cache.clear()
+
+
+_cache = {}
+
+
+def current(prefs=None):
+    """The Bindings of the keybinding-scheme pref's scheme."""
+    if prefs is None:
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+    name = prefs.get(PREF, "Default")
+    if name not in _cache:
+        _cache.clear()
+        _cache[name] = load(name)
+    return _cache[name]
+
+
+def descriptions():
+    """{command id: desc} of Komodo's commands and broadcasters
+    (parseGlobalData), from the menu snapshot."""
+    global _descriptions
+    if _descriptions is None:
+        with open(menus.MENUS_PATH, encoding="utf-8") as f:
+            _descriptions = json.load(f).get("commands", {})
+    return _descriptions
+
+
+_descriptions = None
+
+
+def command_items():
+    """Manager.commanditems: (desc, command) sorted by desc."""
+    return sorted((desc, command) for command, desc in descriptions().items())
+
+
+def describe(command, label=None):
+    """commandId2desc: "Desc [label]", the id when it has no desc."""
+    desc = descriptions().get(command) or command
+    return f"{desc} [{label}]" if label else desc
+
+
+def valid_new_name(name, names):
+    """None if fine, else newConfiguration's complaint."""
+    if name in names:
+        return f"The scheme name '{name}' is already used.  Please choose another."
+    if not NAME_RE.match(name):
+        return ("Scheme names must contain alphanumeric characters, spaces or underscores only.  "
+                "Please choose another name.")
+    return None

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QInputDialog,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -36,7 +37,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import catalogs, file_associations, icons
+from qtedit import catalogs, file_associations, icons, keybindings
+from qtedit.key_prefs import KeyBindingEditor
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
 from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
@@ -388,6 +390,8 @@ class Panel(QWidget):
             widget = self._env_prefs(node)
         elif tag == "mappededitor":
             widget = self._mapped_editor(node)
+        elif tag == "editkeybinding":
+            widget = KeyBindingEditor()
         elif tag in ("image", "script", "columns", "column", "menupopup", "treecols"):
             return None
         else:
@@ -1209,7 +1213,193 @@ class EnvironPanelScript(QObject):
         pass
 
 
+class KeysPanelScript(QObject):
+    """pref-keys.js: the keybinding schemes, the filterable command list
+    and the key editor. System schemes are read-only: the first edit asks
+    for a new scheme based on the shown one (newConfiguration). OK saves
+    the edited schemes and makes the shown one keybinding-scheme. (Vi
+    emulation isn't supported.)"""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        e = panel.elements
+        self.configs = e.get("configurations")
+        self.new_button = e.get("newConfiguration")
+        self.delete_button = e.get("deleteConfiguration")
+        self.filter = e.get("commands-filter-textbox")
+        self.deck = e.get("deck")
+        self.tree = e.get("keybinding-tree")
+        self.editor = e.get("keybinding")
+        self.name = None
+        self.edited = {}  # scheme name -> Bindings, as shown
+        self.dirty = set()  # names of the ones OK saves
+        if None in (self.configs, self.new_button, self.delete_button, self.filter,
+                    self.deck, self.tree, self.editor):
+            self.configs = None
+            return
+        for widget in (self.tree, self.new_button):
+            widget.setEnabled(True)
+            widget.setToolTip("")
+        self.tree.setToolTip("Select a Command")
+        self.tree.setHeaderHidden(True)
+        # The panel overflows in Komodo, so the flexed deck is held at its
+        # min-height: 100px.
+        self.tree.body_height_hint = 100
+        self.tree.setMinimumHeight(100)
+        for button in self.new_button.parent().findChildren(QPushButton):
+            if not button.text():  # .packages-icon: no add-ons in qtedit
+                button.setIcon(icons.icon("download"))
+        self.delete_button.setToolTip("")
+        self.configs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.editor.ensure_writeable = self.ensure_writeable
+        self.editor.edited.connect(self._edited)
+        self.editor.commandChosen.connect(self.select_command)
+        self.configs.activated.connect(lambda _i: self.switch(self.configs.currentData()))
+        self.new_button.clicked.connect(self.new_configuration)
+        self.delete_button.clicked.connect(self.delete_configuration)
+        self.filter.textChanged.connect(lambda _t: self.update_command_list())
+        self.tree.currentItemChanged.connect(lambda item, _prev: self.select_key(item))
+
+    def loaded(self):
+        if self.configs is None:
+            return
+        if self.name is None:
+            self.name = self.panel.prefs.get(keybindings.PREF, "Default")
+        self.edited.clear()
+        self.dirty.clear()
+        self.update_config_menu()
+        self.switch(self.name)
+        self.update_command_list()
+
+    def bindings(self, name):
+        if name not in self.edited:
+            self.edited[name] = keybindings.load(name)
+        return self.edited[name]
+
+    def names(self):
+        return sorted(set(keybindings.scheme_names()) | set(self.edited))
+
+    def writeable(self, name):
+        return keybindings.is_writeable(name) or (name in self.edited and name not in keybindings.scheme_names())
+
+    def update_config_menu(self):
+        """updateConfigMenu: system schemes in bold."""
+        self.configs.blockSignals(True)
+        self.configs.clear()
+        for name in self.names():
+            self.configs.addItem(name, name)
+            if not self.writeable(name):
+                font = self.configs.font()
+                font.setBold(True)
+                self.configs.setItemData(self.configs.count() - 1, font, Qt.ItemDataRole.FontRole)
+        self.configs.blockSignals(False)
+
+    def switch(self, name):
+        """switchConfig."""
+        if name not in self.names():
+            name = "Default"
+        self.name = name
+        self.configs.setCurrentIndex(max(0, self.configs.findData(name)))
+        self.delete_button.setEnabled(self.writeable(name))
+        self.editor.bindings = self.bindings(name)
+        self.editor.update_current_key()
+        self.editor.update_used_bys()
+        self.panel.changed.emit()
+
+    def update_command_list(self):
+        """updateCommandList: every command with a desc that has all the
+        filter's words."""
+        words = self.filter.text().lower().split(" ")
+        selected = self.editor.command
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        for desc, command in keybindings.command_items():
+            if all(w in desc.lower() for w in words):
+                item = self.tree.add_row([desc])
+                item.setData(0, Qt.ItemDataRole.UserRole, command)
+                if command == selected:
+                    self.tree.setCurrentItem(item)
+        self.tree.blockSignals(False)
+        self.deck.setCurrentIndex(1 if self.tree.topLevelItemCount() else 0)
+
+    def select_key(self, item):
+        if item is not None:
+            self.editor.set_command(item.data(0, Qt.ItemDataRole.UserRole))
+
+    def select_command(self, command):
+        """selectCommandFromSelectedUseBy."""
+        for i in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(i)
+            if item.data(0, Qt.ItemDataRole.UserRole) == command:
+                self.tree.blockSignals(True)
+                self.tree.setCurrentItem(item)
+                self.tree.scrollToItem(item)
+                self.tree.blockSignals(False)
+                self.editor.command = command
+                self.editor.update_current_key()
+                return
+
+    def ensure_writeable(self):
+        return self.writeable(self.name) or self.new_configuration()
+
+    def new_configuration(self):
+        """newConfiguration: a copy of the shown scheme under a new name."""
+        default = ""
+        while True:
+            name, ok = QInputDialog.getText(
+                self.panel, "New Scheme Name:",
+                f"Enter a new scheme name.  The new scheme will be based on the currently selected "
+                f"'{self.name}' scheme.", text=default)
+            if not ok or not name:
+                return False
+            problem = keybindings.valid_new_name(name, self.names())
+            if problem is None:
+                break
+            QMessageBox.warning(self.panel, "Komodo", problem)
+            default = name
+        self.edited[name] = self.bindings(self.name).copy()
+        self.dirty.add(name)
+        self.update_config_menu()
+        self.switch(name)
+        return True
+
+    def delete_configuration(self):
+        """deleteConfiguration: at once, after asking."""
+        name = self.name
+        answer = QMessageBox.question(
+            self.panel, "Komodo",
+            f"Are you sure you want to delete the scheme '{name}'?  This action cannot be undone.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        keybindings.delete_scheme(name)
+        self.edited.pop(name, None)
+        self.dirty.discard(name)
+        self.update_config_menu()
+        self.switch(self.names()[0])
+
+    def _edited(self):
+        self.dirty.add(self.name)
+        self.panel.changed.emit()
+
+    def ok(self):
+        """saveAndApply: the edited schemes are written."""
+        if self.configs is None:
+            return True
+        for name in sorted(self.dirty):
+            if self.writeable(name):
+                keybindings.save_scheme(name, self.edited[name].serialize())
+        self.dirty.clear()
+        return True
+
+    def changes(self, prefs):
+        if self.configs is None or self.name == prefs.get(keybindings.PREF, "Default"):
+            return {}
+        return {keybindings.PREF: self.name}
+
+
 PANEL_SCRIPTS = {
+    "pref-keys.xul": KeysPanelScript,
     "pref-editor.xul": EditorPanelScript,
     "pref-syntax-checking.xul": SyntaxCheckingPanelScript,
     "pref-languages.xul": LanguagesPanelScript,

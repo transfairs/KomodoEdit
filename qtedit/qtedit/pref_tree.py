@@ -277,4 +277,5 @@ class PrefTree(QTreeWidget):
 
     def sizeHint(self):
         hint = super().sizeHint()
-        return QSize(hint.width(), self.header().sizeHint().height() + self.body_height_hint)
+        header = 0 if self.isHeaderHidden() else self.header().sizeHint().height()
+        return QSize(hint.width(), header + self.body_height_hint)

@@ -18,6 +18,10 @@ is needed. Shortcuts come from the keybinding scheme (Legacy.kkf by
 default, matching the keybinding-scheme pref), keyed by command id, the way
 ko.keybindings adds accelerator text to menu items at runtime.
 
+It also records every <command>'s and <broadcaster>'s desc (the Key
+Bindings panel's command list, KeybindingManager.parseGlobalData) and
+copies the installed keybinding schemes (*.kkf) to skin/komodo12/schemes.
+
     python3 qtedit/tools/extract_komodo_menus.py [--komodo ~/.komodo] [--scheme Legacy]
 """
 import argparse
@@ -26,6 +30,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -295,6 +300,25 @@ def load_keybindings(path):
     return bindings
 
 
+def command_descriptions(root):
+    """parseGlobalData: commands first, then broadcasters; the first desc
+    found for an id wins."""
+    descs = {}
+    for tag in ("command", "broadcaster"):
+        for elem in root.iter(tag):
+            if elem.get("id") and elem.get("desc") and elem.get("id") not in descs:
+                descs[elem.get("id")] = elem.get("desc")
+    return dict(sorted(descs.items()))
+
+
+def copy_schemes(scheme_dir, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    names = sorted(f for f in os.listdir(scheme_dir) if f.endswith(".kkf"))
+    for name in names:
+        shutil.copy(os.path.join(scheme_dir, name), os.path.join(out_dir, name))
+    return names
+
+
 def _command_of(elem):
     for attr in ("observes", "command"):
         if elem.get(attr):
@@ -365,6 +389,7 @@ def main():
         "context_menus": context_menus,
         # Every command's first binding, for commands without a menu item.
         "bindings": dict(sorted(bindings.items())),
+        "commands": command_descriptions(doc.root),
     }
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(snapshot, f, indent=1, ensure_ascii=False)
@@ -373,7 +398,11 @@ def main():
     def count(nodes):
         return sum(1 + count(n.get("children", [])) for n in nodes)
 
-    print(f"wrote {args.out}: {len(menus)} menus, {count(menus)} entries")
+    print(f"wrote {args.out}: {len(menus)} menus, {count(menus)} entries, "
+          f"{len(snapshot['commands'])} command descriptions")
+    schemes = copy_schemes(os.path.join(args.komodo, "lib", "support", "schemes"),
+                           os.path.join(os.path.dirname(args.out), "schemes"))
+    print(f"copied {len(schemes)} keybinding schemes")
 
 
 if __name__ == "__main__":

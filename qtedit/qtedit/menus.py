@@ -76,14 +76,18 @@ def _with_accesskey(label, accesskey):
 
 
 class MenuBuilder:
-    def __init__(self, parent, commands, dynamic_menus=None):
+    def __init__(self, parent, commands, dynamic_menus=None, keys=None):
         """commands: {command id: Command}; dynamic_menus: {menu id:
         callable(QMenu)} for popups Komodo fills at runtime (recent
-        files, View as Language, Tabs & Sidebars, ...)."""
+        files, View as Language, Tabs & Sidebars, ...); keys(command id)
+        -> the command's key labels in the keybinding scheme (without it,
+        the snapshot's Legacy shortcut)."""
         self._parent = parent
         self._commands = commands
         self._dynamic = dynamic_menus or {}
+        self._keys = keys
         self.actions = {}  # command id -> QAction
+        self._items = []  # (QAction, label, command id, snapshot shortcut)
         # Menubar items also carry their shortcut on the window; context
         # menus only show it.
         self._window_shortcuts = True
@@ -119,7 +123,7 @@ class MenuBuilder:
         enabled and checked states of the moment."""
         menu = QMenu(parent)
         menu.setObjectName(popup_id)
-        builder = MenuBuilder(parent, self._commands, self._dynamic)
+        builder = MenuBuilder(parent, self._commands, self._dynamic, self._keys)
         builder._window_shortcuts = False
         builder._fill(menu, load_context_menu(popup_id))
         builder._refresh_all(menu)
@@ -152,19 +156,15 @@ class MenuBuilder:
         # are looked up by their id.
         command_id = node.get("command") or node.get("id")
         command = self._commands.get(command_id)
-        shortcut = node.get("shortcut")
-        # Text after a tab is what QMenu shows as accelerator: the .kkf
-        # key names, chords joined like keysequence2keylabel ("Ctrl+K, R").
-        accel = ", ".join(shortcut.split()) if shortcut else None
-        action = QAction(f"{label}\t{accel}" if accel else label, menu)
+        action = QAction(menu)
         action.setData(command_id)
+        self._items.append((action, label, command_id, node.get("shortcut")))
+        self._apply_keys(action, label, command_id, node.get("shortcut"))
         if command is None:
             # Komodo still shows an unimplemented item's checkbox.
             action.setCheckable(bool(node.get("checkable")))
             action.setEnabled(False)
             return action
-        if shortcut and self._window_shortcuts:
-            action.setShortcut(kkf_to_sequence(shortcut))
         if node.get("checkable") or command.checked is not None:
             action.setCheckable(True)
         action.triggered.connect(lambda _checked=False, c=command: c.run())
@@ -174,6 +174,26 @@ class MenuBuilder:
             self._parent.addAction(action)
             self.actions[command_id] = action
         return action
+
+    def _labels(self, command_id, snapshot):
+        if self._keys is None:
+            return [", ".join(snapshot.split())] if snapshot else []
+        return self._keys(command_id) if command_id else []
+
+    def _apply_keys(self, action, label, command_id, snapshot):
+        """The accelerator text is the scheme's first binding of the
+        command (the last of command2key, which prepends), the .kkf key
+        names with chords joined like keysequence2keylabel ("Ctrl+K, R");
+        implemented menubar commands get all of them as shortcuts."""
+        labels = self._labels(command_id, snapshot)
+        action.setText(f"{label}\t{labels[-1]}" if labels else label)
+        if self._window_shortcuts and command_id in self._commands:
+            action.setShortcuts([kkf_to_sequence(" ".join(lb.replace(", ", " ").split())) for lb in labels])
+
+    def apply_keybindings(self):
+        """After the keybinding scheme changed."""
+        for action, label, command_id, snapshot in self._items:
+            self._apply_keys(action, label, command_id, snapshot)
 
     def _refresh(self, menu):
         for action in menu.actions():

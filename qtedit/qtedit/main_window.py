@@ -36,6 +36,7 @@ from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import catalogs
+from qtedit import keybindings
 from qtedit import environ
 from qtedit import mapped_uris
 from qtedit import editor_commands
@@ -45,7 +46,7 @@ from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeE
                            language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
-from qtedit.menus import Command, MenuBuilder, add_window_shortcut, load_bindings
+from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
@@ -262,14 +263,30 @@ class MainWindow(QMainWindow):
             "menu_recentlyClosedTabs": self._fill_recently_closed_tabs_menu,
             "menu_mruFiles": self._fill_recent_files_menu,
             "menu_recentProjects": self._fill_recent_projects_menu,
-        })
+        }, keys=lambda command_id: keybindings.current().active_keys(command_id))
         self._menu_builder.build(self.menuBar(), extra_menus=[("View", self._build_debug_menu())])
         # Keybindings of commands that have no menu item.
-        bindings = load_bindings()
+        self._window_shortcuts = {}
         for command_id in ("cmd_findPrevious", "cmd_viewBottomPane", "cmd_focusEditor",
                            "cmd_reopenLastClosedTab"):
-            add_window_shortcut(self, bindings[command_id], self._komodo_commands()[command_id].run)
+            self._window_shortcuts[command_id] = add_window_shortcut(
+                self, "", self._komodo_commands()[command_id].run)
+        self._apply_keybindings()
+        get_global_prefs().changed.connect(
+            lambda name: self._apply_keybindings() if name == keybindings.PREF else None)
+        listener = lambda _name: self._apply_keybindings()
+        keybindings.listeners.append(listener)
+        self.destroyed.connect(lambda *_: listener in keybindings.listeners
+                               and keybindings.listeners.remove(listener))
         self._build_toolbar()
+
+    def _apply_keybindings(self):
+        """The keybinding-scheme pref's scheme, on the menus and the
+        window shortcuts (also after the Key Bindings panel saved it)."""
+        scheme = keybindings.current()
+        self._menu_builder.apply_keybindings()
+        for command_id, action in self._window_shortcuts.items():
+            action.setShortcuts([keybindings.to_qt(label) for label in scheme.active_keys(command_id)])
 
     def _editor_call(self, method_name, *args):
         """Command body that forwards to the current editor."""
@@ -620,8 +637,8 @@ class MainWindow(QMainWindow):
                       manage=("&Manage the Most Recent Projects List", None))
 
     def _fill_recently_closed_tabs_menu(self, menu):
-        self._closed_tabs.fill_menu(menu, self._reopen_closed_tab,
-                                    load_bindings().get("cmd_reopenLastClosedTab"))
+        keys = keybindings.current().active_keys("cmd_reopenLastClosedTab")
+        self._closed_tabs.fill_menu(menu, self._reopen_closed_tab, keys[-1] if keys else None)
 
     def _open_history_location(self, loc):
         """history.js view_and_line_from_loc: the buffer's tab, reopening
