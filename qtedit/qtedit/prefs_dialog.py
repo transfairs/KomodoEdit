@@ -8,8 +8,7 @@ import os
 import re
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -28,12 +27,11 @@ from PySide6.QtWidgets import (
 from qtedit import icons
 from qtedit.places import KoTreeDelegate
 from qtedit.prefs import get_global_prefs
-from qtedit.prefs_panels import Panel, load_ui, node_text, transparent
-from qtedit.skin.css import komodo_stylesheet
+from qtedit.pref_tree import svg_icon
+from qtedit.prefs_panels import Panel, add_search_icon, load_ui, node_text, transparent
 
 PREF_WINDOW_LESS = os.path.join(icons.KOMODO_ROOT, "src", "chrome", "komodo", "skin", "prefs",
                                 "pref-window.less")
-FONTAWESOME_DIR = os.path.join(icons.KOMODO_ROOT, "src", "modules", "fontawesome", "content")
 _ROW_HEIGHT_RE = re.compile(r"#prefWindow\s*\{.*?::-moz-tree-row\s*\{\s*height:\s*(\d+)px", re.S)
 _ICON_RE = re.compile(r"moz-tree-cell\((\w+)\)\s*\{\s*background-image:\s*url\(\"koicon://ko-svg/"
                       r"chrome/fontawesome/skin/([\w-]+)\.svg")
@@ -56,22 +54,6 @@ def category_icons():
 def category_row_height(default=24):
     match = _ROW_HEIGHT_RE.search(_pref_window_less())
     return int(match.group(1)) if match else default
-
-
-def svg_icon(name, size=16, color="#ffffff"):
-    """koicon://ko-svg/...?size=16: the SVG in the icon color."""
-    path = os.path.join(FONTAWESOME_DIR, f"{name}.svg")
-    renderer = QSvgRenderer(path)
-    if not renderer.isValid():
-        return QIcon()
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    renderer.render(painter)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-    painter.fillRect(pixmap.rect(), QColor(color))
-    painter.end()
-    return QIcon(pixmap)
 
 
 class PrefsTreeDelegate(KoTreeDelegate):
@@ -159,14 +141,7 @@ class PreferencesDialog(QDialog):
         self.filter.setObjectName("pref-filter-textbox")
         self.filter.setPlaceholderText("")
         self.filter.setClearButtonEnabled(True)
-        # <textbox type="search">: the .textbox-search-icons glyph.
-        css = komodo_stylesheet()
-        search = css.rule(".textbox-search-icons")
-        glyph = icons.css_glyph(css.value(".textbox-search-icons:before", "content", '"\\f002"'))
-        self.filter.addAction(
-            icons.glyph(glyph, 16, QColor(css.value(".textbox-search-icons:before", "color", "#ffffff")),
-                        font_px=int(search.get("font-size", "14px").rstrip("px"))),
-            QLineEdit.ActionPosition.TrailingPosition)
+        add_search_icon(self.filter)  # <textbox type="search">
         self.filter.setToolTip("Filter the preference categories")
         self.filter.textChanged.connect(self._apply_filter)
 

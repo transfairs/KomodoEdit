@@ -15,6 +15,7 @@ import os
 import re
 
 from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -33,9 +34,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit.language_menu import LanguageList
+from qtedit import icons
+from qtedit.language_menu import LanguageList, language_hierarchy
+from qtedit.pref_tree import PrefTree
 from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
+from qtedit.skin.css import komodo_stylesheet
 from qtedit.skin.menulist import Menulist
 
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
@@ -103,6 +107,17 @@ def with_accesskey(text, accesskey):
         if index >= 0:
             return text[:index] + "&" + text[index:]
     return text
+
+
+def add_search_icon(edit):
+    """<textbox type="search">: the .textbox-search-icons glyph."""
+    css = komodo_stylesheet()
+    search = css.rule(".textbox-search-icons")
+    glyph = icons.css_glyph(css.value(".textbox-search-icons:before", "content", '"\\f002"'))
+    edit.addAction(
+        icons.glyph(glyph, 16, QColor(css.value(".textbox-search-icons:before", "color", "#ffffff")),
+                    font_px=int(search.get("font-size", "14px").rstrip("px"))),
+        QLineEdit.ActionPosition.TrailingPosition)
 
 
 def node_text(node):
@@ -238,6 +253,8 @@ class Panel(QWidget):
         self.bindings = []
         self.elements = {}
         self._radio_groups = []
+        self._buddies = []  # (QLabel, control id)
+        self.prefs = None  # set by load()
         transparent(self)
         node = load_ui()["panels"].get(url)
         layout = QVBoxLayout(self)
@@ -247,6 +264,11 @@ class Panel(QWidget):
             return
         self._build_children(node, layout, vertical=True)
         layout.addStretch(1)
+        for label, control in self._buddies:
+            if control in self.elements:
+                label.setBuddy(self.elements[control])
+            else:
+                label.setText(label.text().replace("&&", "\0").replace("&", "").replace("\0", "&"))
         script = PANEL_SCRIPTS.get(os.path.basename(url))
         self._script = script(self) if script else None
 
@@ -295,7 +317,13 @@ class Panel(QWidget):
         elif tag == "caption":
             return None  # handled by _groupbox
         elif tag in ("label", "text"):
-            widget = QLabel(with_accesskey(attrs.get("value", node.get("text", "")), attrs.get("accesskey")))
+            text = attrs.get("value", node.get("text", ""))
+            if attrs.get("control"):
+                # The accesskey focuses the control (a QLabel buddy).
+                widget = QLabel(with_accesskey(text, attrs.get("accesskey")))
+                self._buddies.append((widget, attrs["control"]))
+            else:
+                widget = QLabel(text)
             widget.setTextFormat(Qt.TextFormat.PlainText)
         elif tag == "description":
             widget = QLabel(node.get("text", attrs.get("value", "")))
@@ -312,6 +340,8 @@ class Panel(QWidget):
             widget = self._textbox(node)
         elif tag == "menulist":
             widget = self._menulist(node)
+        elif tag == "tree":
+            widget = self._tree(node)
         elif tag == "langlist":
             widget = self._langlist(node)
         elif tag == "radiogroup":
@@ -449,6 +479,8 @@ class Panel(QWidget):
             width = int(attrs.get("size") or attrs.get("maxlength") or 6)
             edit.setMaximumWidth(edit.fontMetrics().horizontalAdvance("0") * (width + 2) + 12)
         edit.textChanged.connect(self.changed)
+        if attrs.get("type") == "search":
+            add_search_icon(edit)
         if attrs.get("readonly") == "true":
             edit.setReadOnly(True)
         self._bind(node, edit, lambda: [edit.text()], lambda v: edit.setText(",".join(v)))
@@ -486,6 +518,22 @@ class Panel(QWidget):
                 combo.setEditText(",".join(values))
         self._bind(node, combo, get, set_)
         return combo
+
+    def _tree(self, node):
+        """A pref-tree; it stays disabled unless a panel script fills it."""
+        attrs = node.get("attrs", {})
+        columns = []
+        for treecols in (c for c in node.get("children", []) if c["tag"] == "treecols"):
+            for col in treecols.get("children", []):
+                col_attrs = col.get("attrs", {})
+                if col["tag"] != "treecol" or col_attrs.get("hidden") == "true":
+                    continue
+                columns.append((col_attrs.get("label", ""), col_attrs.get("type") == "checkbox",
+                                bool(col_attrs.get("flex"))))
+        tree = PrefTree(columns, multiple=attrs.get("seltype") == "multiple")
+        tree.setEnabled(False)
+        tree.setToolTip(NOT_SUPPORTED_TIP)
+        return tree
 
     def _langlist(self, node):
         """widgets.xml#lang-list. Only the pref-bound ones work; the others
@@ -556,6 +604,7 @@ class Panel(QWidget):
     # Loading and saving -------------------------------------------------
 
     def load(self, prefs):
+        self.prefs = prefs
         for binding in self.bindings:
             binding.load(prefs)
             if not binding.supported:
@@ -569,6 +618,8 @@ class Panel(QWidget):
         for binding in self.bindings:
             if binding.supported:
                 result.update(binding.changes(prefs))
+        if self._script is not None and hasattr(self._script, "changes"):
+            result.update(self._script.changes(prefs))
         return result
 
 
@@ -599,6 +650,55 @@ class EditorPanelScript(QObject):
                 widget.setEnabled(on)
 
 
+class LanguagesPanelScript(QObject):
+    """pref-languages.js with koLanguageStatusTreeView: every language
+    (internal ones aside) with its primary status, filtered by name; OK
+    saves languages/<name>/primary for each changed one."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.tree = panel.elements.get("languageStatus")
+        self.filter = panel.elements.get("languageStatus-filter-textbox")
+        self._original = {}
+        if self.tree is None:
+            return
+        self.tree.setEnabled(True)
+        self.tree.setToolTip("")
+        self.tree.toggled.connect(panel.changed)
+        if self.filter is not None:
+            self.filter.textChanged.connect(self.update_filter)
+
+    def loaded(self):
+        if self.tree is None:
+            return
+        primaries, others = language_hierarchy(self.panel.prefs)
+        self.tree.clear()
+        self._original = {}
+        for name in sorted(primaries + others, key=str.lower):
+            self._original[name] = name in primaries
+            self.tree.add_row([name], checked=name in primaries)
+        self.update_filter(self.filter.text() if self.filter is not None else "")
+
+    def update_filter(self, text):
+        text = text.lower()
+        for i in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(i)
+            item.setHidden(bool(text) and text not in item.text(1).lower())
+
+    def changes(self, prefs):
+        result = {}
+        if self.tree is None:
+            return result
+        for i in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(i)
+            name, on = item.text(1), self.tree.is_checked(item, 0)
+            if on != self._original.get(name):
+                result[f"languages/{name}/primary"] = on
+        return result
+
+
 PANEL_SCRIPTS = {
     "pref-editor.xul": EditorPanelScript,
+    "pref-languages.xul": LanguagesPanelScript,
 }
