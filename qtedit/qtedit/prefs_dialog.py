@@ -293,12 +293,16 @@ class PreferencesDialog(QDialog):
         return result
 
     def apply(self):
-        """doApply: write the changed prefs."""
+        """doApply: write the changed prefs, unless a panel's
+        OnPreferencePageOK says no. Returns whether it applied."""
+        if not all(panel.ok() for panel in self._panels.values()):
+            return False
         for name, value in self.changes().items():
             self._prefs.set(name, value)
         for panel in self._panels.values():
             panel.load(self._prefs)
+        return True
 
     def accept(self):
-        self.apply()
-        super().accept()
+        if self.apply():
+            super().accept()

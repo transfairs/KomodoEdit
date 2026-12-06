@@ -1,0 +1,81 @@
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QFontDatabase  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from qtedit import editor as editor_module, prefs  # noqa: E402
+from qtedit.prefs import PrefSet  # noqa: E402
+from qtedit.prefs_dialog import PreferencesDialog  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+URL = "chrome://komodo/content/pref/pref-ui.xul"
+
+
+class EditorFontTestCase(unittest.TestCase):
+    def setUp(self):
+        self.prefs = PrefSet()
+        saved = prefs._global_prefs
+        prefs._global_prefs = self.prefs
+        self.addCleanup(setattr, prefs, "_global_prefs", saved)
+
+    def test_effective_font(self):
+        installed = QFontDatabase.families()[0]
+        self.assertEqual(editor_module.effective_font(f'"No Such Font", "{installed}", serif'), installed)
+        self.assertEqual(editor_module.effective_font('"No Such Font", Fallback'), "Fallback")
+
+    def test_defer_uses_the_scheme(self):
+        self.assertEqual(editor_module.editor_font_settings(self.prefs)[1:],
+                         (editor_module.EDITOR_FONT_SIZE, editor_module.LINE_SPACING))
+
+    def test_prefs_apply_to_open_editors(self):
+        editor = editor_module.CodeEditor()
+        self.addCleanup(editor.deleteLater)
+        family = QFontDatabase.families()[0]
+        self.prefs.set("editor-font", family)
+        self.prefs.set("editor-font-size", 17)
+        self.prefs.set("editor-line-spacing", 5)
+        self.assertEqual(editor.styleSize(editor_module.STYLE_DEFAULT), editor_module.EDITOR_FONT_SIZE)
+        self.prefs.set("editor-font-defer", False)
+        self.assertEqual(editor.styleSize(editor_module.STYLE_DEFAULT), 17)
+        self.assertEqual(editor.styleSize(0), 17)
+        self.assertEqual(editor.styleFont(editor_module.STYLE_DEFAULT), family)
+        self.assertEqual(editor.extraDescent(), 3)  # ceil(5 / 2)
+        self.prefs.set("editor-font-defer", True)
+        self.assertEqual(editor.styleSize(0), editor_module.EDITOR_FONT_SIZE)
+
+
+class AppearancePanelTestCase(unittest.TestCase):
+    def setUp(self):
+        self.prefs = PrefSet()
+        self.dialog = PreferencesDialog(prefs=self.prefs)
+        self.addCleanup(self.dialog.deleteLater)
+        self.e = self.dialog.panel(URL).elements
+
+    def test_defer_disables_the_font_widgets(self):
+        self.assertTrue(self.e["editor-font-defer"].isChecked())
+        self.assertFalse(self.e["editor-font"].isEnabled())
+        self.assertFalse(self.e["editor-font-size"].isEnabled())
+        self.e["editor-font-defer"].setChecked(False)
+        self.assertTrue(self.e["editor-font"].isEnabled())
+        self.assertTrue(self.e["editor-line-spacing"].isEnabled())
+        self.assertFalse(self.e["interface-font"].isEnabled())  # not supported
+        self.assertEqual(self.dialog.changes(), {"editor-font-defer": False})
+
+    def test_choosing_a_font_saves_it(self):
+        self.assertEqual(self.e["editor-font"].value(),
+                         editor_module.effective_font(self.prefs.get("editor-font")))
+        family = QFontDatabase.families()[-1]
+        self.e["editor-font-defer"].setChecked(False)
+        self.e["editor-font"]._choose(family)
+        self.e["editor-font-size"].setCurrentIndex(self.e["editor-font-size"].findData("14"))
+        self.dialog.accept()
+        self.assertEqual(self.prefs.get("editor-font"), family)
+        self.assertEqual(self.prefs.get("editor-font-size"), 14)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -51,12 +51,20 @@ def _checkbox_pixmap(checked, color):
     return svg_icon("check-square" if checked else "square", CHECKBOX_PX, color).pixmap(CHECKBOX_PX, CHECKBOX_PX)
 
 
+def _length(value):
+    """A CSS length in px, unrounded."""
+    value = value.strip()
+    if value.endswith("rem"):
+        return float(value[:-3]) * qss.rem_px()
+    return float(value.rstrip("px") or 0)
+
+
 def _rule(selector):
     return komodo_stylesheet().rule(selector)
 
 
 class _Header(QHeaderView):
-    def __init__(self, check_columns, parent=None):
+    def __init__(self, check_columns, parent=None, listbox=False):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self._check_columns = check_columns
         self.setSectionsClickable(False)
@@ -65,6 +73,11 @@ class _Header(QHeaderView):
         pad = _rule("treecol label").get("padding", "0.5rem 4px").split()
         self._pad_v = qss._px(pad[0], rem)
         self._pad_h = qss._px(pad[1] if len(pad) > 1 else pad[0], rem)
+        if listbox:
+            # listheader {padding: 0.2rem 4px} around its label's padding
+            outer = _rule("listheader").get("padding", "0.2rem 4px").split()
+            self._pad_v += qss._px(outer[0], rem)
+            self._pad_h += qss._px(outer[1] if len(outer) > 1 else outer[0], rem) - self._pad_h
         self._color = _rule("treecol").get("color", "#a0a0a8")
         self._background = _rule("tree:not(.bg_transparent) treecol").get("background", "#3b3b42")
         check = _rule('treecol[type="checkbox"]')
@@ -113,6 +126,10 @@ class _Delegate(QStyledItemDelegate):
         rem = qss.rem_px()
         self._cell_margin = qss._px(cell.get("margin-left", "4px"), rem)
         self._text_padding = qss._px(text.get("padding-left", "2px"), rem)
+        if tree.listbox:
+            # listitem and listcell {padding: 0.2rem 4px}
+            self._cell_margin = 2 * qss._px(_rule("listcell").get("padding", "0.2rem 4px").split()[-1], rem)
+            self._text_padding = 0
         selected = _rule("treechildren::-moz-tree-row(selected)")
         self._selected_background = selected.get("background", "#3f8aff")
         self._selected_color = selected.get("color", "#ffffff")
@@ -122,7 +139,7 @@ class _Delegate(QStyledItemDelegate):
         self._icon_color = _rule("dropmarker:before").get("color", "#ffffff")  # @icons
 
     def sizeHint(self, option, index):
-        return QSize(super().sizeHint(option, index).width(), ROW_HEIGHT)
+        return QSize(super().sizeHint(option, index).width(), self._tree.row_height)
 
     def paint(self, painter, option, index):
         painter.save()
@@ -159,11 +176,22 @@ class PrefTree(QTreeWidget):
 
     toggled = Signal()  # a check column changed by the user
 
-    def __init__(self, columns, multiple=False, parent=None):
+    def __init__(self, columns, multiple=False, parent=None, listbox=False):
+        """listbox: a XUL listbox's metrics (listitem, listcell and
+        listheader padding) instead of a tree's."""
         super().__init__(parent)
+        self.listbox = listbox
+        self.row_height = ROW_HEIGHT
+        if listbox:
+            pad = lambda selector: _length(_rule(selector).get("padding", "0.2rem 4px").split()[0])
+            line = _length(_rule("label").get("line-height", "1.5rem"))
+            # Gecko adds the fractional lengths up, then truncates.
+            self.row_height = int(2 * pad("listitem") + 2 * pad("listcell") + line)
+            # measured: Komodo's association listbox body (no rows attribute)
+            self.body_height_hint = 160
         self.check_columns = {i for i, (_label, check, _flex) in enumerate(columns) if check}
         self.setColumnCount(len(columns))
-        self.setHeader(_Header(self.check_columns, self))
+        self.setHeader(_Header(self.check_columns, self, listbox=listbox))
         self.setHeaderLabels([label for label, _check, _flex in columns])
         self.setRootIsDecorated(False)
         self.setIndentation(0)

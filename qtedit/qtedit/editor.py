@@ -300,9 +300,37 @@ def language_for_filename(filename):
     return editor_commands.komodo_language_name([lexer.name, *lexer.aliases]) or lexer.name
 
 
-def _gtk_line_height_correction():
-    font = QFont(_editor_font())
-    font.setPointSizeF(EDITOR_FONT_SIZE)
+def effective_font(font_list):
+    """ko/fonts getEffectiveFont: the first installed family of a CSS
+    font list, else its last entry."""
+    stack = [f.strip().replace('"', "").replace("'", "") for f in (font_list or "").split(",")]
+    stack = [f for f in stack if f]
+    installed = set(QFontDatabase.families())
+    for face in stack:
+        if face in installed:
+            return face
+    return stack[-1] if stack else _editor_font()
+
+
+def editor_font_settings(prefs):
+    """koScintillaSchemeService: the scheme's default_fixed face, size and
+    lineSpacing, unless editor-font-defer is off: then the prefs'."""
+    if prefs is None or prefs.get("editor-font-defer", True):
+        return _editor_font(), EDITOR_FONT_SIZE, LINE_SPACING
+    try:
+        size = int(prefs.get("editor-font-size", EDITOR_FONT_SIZE))
+    except (TypeError, ValueError):
+        size = EDITOR_FONT_SIZE
+    try:
+        spacing = int(prefs.get("editor-line-spacing", LINE_SPACING))
+    except (TypeError, ValueError):
+        spacing = LINE_SPACING
+    return effective_font(prefs.get("editor-font", "")), size, spacing
+
+
+def _gtk_line_height_correction(face=None, size=None):
+    font = QFont(face or _editor_font())
+    font.setPointSizeF(size or EDITOR_FONT_SIZE)
     metrics = QFontMetricsF(font)
     gtk = math.ceil(metrics.ascent()) + math.ceil(metrics.descent())
     return max(0, gtk - round(metrics.ascent() + metrics.descent()))
@@ -492,7 +520,23 @@ class CodeEditor(ScintillaEdit):
         self.setEdgeMode(Scintilla.EdgeVisualStyle.Line if prefs.get("editUseEdge")
                          else Scintilla.EdgeVisualStyle.None_)
 
+    def _apply_font(self, prefs):
+        """The editor font prefs (Appearance): every style's face and size
+        (line numbers keep their own size), and the line spacing split
+        floor above, ceil below."""
+        face, size, spacing = editor_font_settings(prefs)
+        for style in range(Scintilla.StylesCommon.Max + 1):
+            self.styleSetFont(style, face)
+            if style != Scintilla.StylesCommon.LineNumber:
+                self.styleSetSize(style, size)
+        self.setExtraAscent(spacing // 2 + _gtk_line_height_correction(face, size))
+        self.setExtraDescent(spacing - spacing // 2)
+
     _PREF_APPLIERS = {
+        "editor-font-defer": _apply_font,
+        "editor-font": _apply_font,
+        "editor-font-size": _apply_font,
+        "editor-line-spacing": _apply_font,
         "useTabs": lambda e, p: e.setUseTabs(bool(p.get("useTabs"))),
         "tabWidth": lambda e, p: e.setTabWidth(p.get("tabWidth")),
         "indentWidth": lambda e, p: e.setIndent(p.get("indentWidth")),

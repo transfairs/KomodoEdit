@@ -11,7 +11,7 @@ stylesheet style draws a drop-down's arrow only as an image, or with a
 native bevel around it, so qss.py leaves the drop-down empty and
 paintEvent adds the glyph.
 """
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QComboBox
 
@@ -49,3 +49,44 @@ class Menulist(QComboBox):
             painter = QPainter(self)
             style.draw_dropmarker(painter, self.rect(), self.isEnabled())
             painter.end()
+
+
+class FontMenulist(Menulist):
+    """pref-ui.xul's font menulists: a "Monospace" and an "All Fonts"
+    submenu (ko/fonts getMonoFonts/getSystemFonts); the label is the
+    chosen family, shown in that family (populateFontList)."""
+
+    fontChosen = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.addItem("")
+
+    def popup_labels(self):
+        return [("Monospace", True), ("All Fonts", True)]
+
+    def value(self):
+        return self.itemText(0)
+
+    def setValue(self, family):
+        self.setItemText(0, family)
+        font = self.font()
+        font.setFamily(family)
+        self.setFont(font)
+
+    def showPopup(self):
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        families = sorted(QFontDatabase.families(), key=str.lower)
+        for title, names in (("Monospace", [f for f in families if QFontDatabase.isFixedPitch(f)]),
+                             ("All Fonts", families)):
+            submenu = menu.addMenu(title)
+            for family in names:
+                action = submenu.addAction(family)
+                action.triggered.connect(lambda _checked=False, f=family: self._choose(f))
+        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+
+    def _choose(self, family):
+        self.setValue(family)
+        self.fontChosen.emit(family)

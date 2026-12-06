@@ -15,7 +15,7 @@ import os
 import re
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QFontInfo
+from PySide6.QtGui import QColor, QFontInfo, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import catalogs, icons
+from qtedit import catalogs, file_associations, icons
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
 from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
@@ -44,8 +44,10 @@ from qtedit.pref_tree import PrefTree
 from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
 from qtedit.skin.css import komodo_stylesheet
-from qtedit.skin.menulist import Menulist
+from qtedit.skin.menulist import FontMenulist, Menulist
+from qtedit.skin.wrapping_checkbox import WrappingCheckBox
 from qtedit.statusbar import file_icon
+from qtedit.editor import effective_font
 
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
 UI_PATH = os.path.join(SNAPSHOT_DIR, "prefs_ui.json")
@@ -76,6 +78,8 @@ SUPPORTED_PREFS = {
     "userEnvironmentStartupOverride",
     # mapped_uris.py: dropped URLs
     "mappedPaths",
+    # editor.py CodeEditor._apply_font
+    "editor-font-defer", "editor-font-size", "editor-line-spacing",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -316,8 +320,12 @@ class Panel(QWidget):
         layout = QVBoxLayout(widget) if vertical else QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)  # XUL boxes don't space their children
+        attrs = node.get("attrs", {})
+        at_end = attrs.get("pack") == "end" or (not vertical and attrs.get("align") == "right")
+        if at_end and not _has_flex_child(node):
+            layout.addStretch(1)  # pack="end" (Gecko also takes align="right" in an hbox)
         self._build_children(node, layout, vertical)
-        if not _has_flex_child(node):
+        if not at_end and not _has_flex_child(node):
             layout.addStretch(1)  # pack="start": a flexed box doesn't spread its children
         return widget
 
@@ -363,6 +371,8 @@ class Panel(QWidget):
             widget = self._deck(node)
         elif tag == "tree":
             widget = self._tree(node)
+        elif tag == "listbox":
+            widget = self._listbox(node)
         elif tag == "langlist":
             widget = self._langlist(node)
         elif tag == "radiogroup":
@@ -393,6 +403,12 @@ class Panel(QWidget):
             widget.setToolTip(attrs["tooltiptext"])
         if attrs.get("disabled") == "true":
             widget.setEnabled(False)
+        if isinstance(widget, QLabel) and attrs.get("width", "").isdigit():
+            widget.setMinimumWidth(int(attrs["width"]))  # e.g. pref-ui.xul's width="100"
+        if isinstance(widget, QLabel) and re.search(r"font-weight:\s*bold", attrs.get("style", "")):
+            font = widget.font()
+            font.setBold(True)
+            widget.setFont(font)
         if attrs.get("style"):
             return self._styled(widget, attrs["style"])
         return widget
@@ -463,11 +479,21 @@ class Panel(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(0)
         rows = next((c for c in node.get("children", []) if c["tag"] == "rows"), {"children": []})
-        for r, row in enumerate(c for c in rows.get("children", []) if c["tag"] == "row"):
+        r = 0
+        for row in rows.get("children", []):
+            if row["tag"] == "separator":  # a row of its own, e.g. pref-association.xul
+                spacing = self._build(row)
+                if isinstance(spacing, int) and spacing > 0:
+                    grid.setRowMinimumHeight(r, spacing)
+                    r += 1
+                continue
+            if row["tag"] != "row":
+                continue
             for col, cell in enumerate(row.get("children", [])):
                 item = self._build(cell)
                 if isinstance(item, QWidget):
                     grid.addWidget(item, r, col)
+            r += 1
         return widget
 
     # Pref widgets -------------------------------------------------------
@@ -480,7 +506,7 @@ class Panel(QWidget):
 
     def _checkbox(self, node):
         attrs = node.get("attrs", {})
-        box = QCheckBox(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
+        box = WrappingCheckBox(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
         invert = bool(attrs.get("invert"))
         box.toggled.connect(self.changed)
 
@@ -515,6 +541,15 @@ class Panel(QWidget):
 
     def _menulist(self, node):
         attrs = node.get("attrs", {})
+        popup = next((c for c in node.get("children", []) if c["tag"] == "menupopup"), {"children": []})
+        if any(c["tag"] == "menu" for c in popup.get("children", [])):
+            # pref-ui.xul's font lists: filled by the panel script
+            combo = FontMenulist()
+            combo.setEnabled(False)
+            combo.setToolTip(NOT_SUPPORTED_TIP)
+            if attrs.get("width", "").isdigit():
+                combo.setFixedWidth(int(attrs["width"]))
+            return combo
         combo = Menulist()
         combo.setEditable(attrs.get("editable") == "true")
         attribute = _pref_attribute(node)
@@ -576,6 +611,20 @@ class Panel(QWidget):
                 columns.append((col_attrs.get("label", ""), col_attrs.get("type") == "checkbox",
                                 bool(col_attrs.get("flex"))))
         tree = PrefTree(columns, multiple=attrs.get("seltype") == "multiple")
+        tree.setEnabled(False)
+        tree.setToolTip(NOT_SUPPORTED_TIP)
+        return tree
+
+    def _listbox(self, node):
+        """A listbox with a listhead: drawn like a tree (Komodo's skin
+        styles both the same); disabled unless a panel script fills it."""
+        columns = []
+        for head in (c for c in node.get("children", []) if c["tag"] == "listhead"):
+            for header in head.get("children", []):
+                if header["tag"] == "listheader":
+                    columns.append((header.get("attrs", {}).get("label", ""), False, True))
+        tree = PrefTree(columns or [("", False, True)],
+                        multiple=node.get("attrs", {}).get("seltype") == "multiple", listbox=True)
         tree.setEnabled(False)
         tree.setToolTip(NOT_SUPPORTED_TIP)
         return tree
@@ -672,6 +721,12 @@ class Panel(QWidget):
                 binding.widget.setToolTip(NOT_SUPPORTED_TIP)
         if self._script is not None:
             self._script.loaded()
+
+    def ok(self):
+        """OnPreferencePageOK: False keeps the dialog open."""
+        if self._script is not None and hasattr(self._script, "ok"):
+            return self._script.ok() is not False
+        return True
 
     def changes(self, prefs):
         result = {}
@@ -956,6 +1011,189 @@ class CodeIntelPanelScript(QObject):
         return {} if value == prefs.get(catalogs.PREF, "[]") else {catalogs.PREF: value}
 
 
+class AssociationPanelScript(QObject):
+    """pref-association.js: every file association (factory ones with the
+    user's diffs), its language editable; new ones added by pattern. OK
+    saves the diff against the factory set as fileAssociationDiffs."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        e = panel.elements
+        self.list = e.get("associationList")
+        self.language = e.get("languageList")
+        self.remove_button = e.get("removeButton")
+        self.pattern = e.get("addPatternTextfield")
+        self.add_language = e.get("addLanguageList")
+        self.add_button = e.get("addButton")
+        self._modified = False
+        if None in (self.list, self.language, self.remove_button, self.pattern,
+                    self.add_language, self.add_button):
+            return
+        for widget in (self.list, self.language, self.remove_button, self.add_language):
+            widget.setEnabled(True)
+            widget.setToolTip("")
+        self.list.currentItemChanged.connect(lambda *_: self.select_association())
+        self.language.valueChanged.connect(self.update_association)
+        self.remove_button.clicked.connect(self.remove_association)
+        self.add_button.setToolTip("")
+        self.add_button.clicked.connect(self.add_association)
+        self.pattern.textChanged.connect(self.update_button_states)
+        delete = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.list)  # key_ass_delete
+        delete.setContext(Qt.ShortcutContext.WidgetShortcut)
+        delete.activated.connect(self.remove_association)
+        self.update_button_states()
+
+    def _rows(self):
+        return [self.list.topLevelItem(i) for i in range(self.list.topLevelItemCount())]
+
+    def _pairs(self):
+        return [(item.text(0), item.data(0, Qt.ItemDataRole.UserRole)) for item in self._rows()]
+
+    def _add_row(self, pattern, language):
+        item = self.list.add_row([pattern])
+        item.setData(0, Qt.ItemDataRole.UserRole, language)
+        return item
+
+    def loaded(self):
+        if self.list is None:
+            return
+        self.list.clear()
+        for pattern, language in file_associations.associations(self.panel.prefs):
+            self._add_row(pattern, language)
+        self._modified = False
+        first = self.add_language.popup_labels()
+        if first and not self.add_language.value():
+            self.add_language.setValue(first[0][0])
+        if self.list.topLevelItemCount():
+            self.list.setCurrentItem(self.list.topLevelItem(0))
+
+    def select_association(self):
+        item = self.list.currentItem()
+        if item is not None:
+            self.language.setValue(item.data(0, Qt.ItemDataRole.UserRole))
+
+    def update_association(self, language):
+        item = self.list.currentItem()
+        if item is not None and language and item.data(0, Qt.ItemDataRole.UserRole) != language:
+            item.setData(0, Qt.ItemDataRole.UserRole, language)
+            self._modified = True
+            self.panel.changed.emit()
+
+    def remove_association(self):
+        item = self.list.currentItem()
+        if item is None:
+            return
+        index = self.list.indexOfTopLevelItem(item)
+        self.list.takeTopLevelItem(index)
+        if self.list.topLevelItemCount():
+            self.list.setCurrentItem(self.list.topLevelItem(min(index, self.list.topLevelItemCount() - 1)))
+        self._modified = True
+        self.panel.changed.emit()
+        self.update_button_states()
+
+    def update_button_states(self):
+        pattern = self.pattern.text().strip()
+        self.add_button.setEnabled(bool(pattern) and pattern not in (p for p, _l in self._pairs()))
+
+    def add_association(self):
+        pattern = self.pattern.text()
+        language = self.add_language.value()
+        if not pattern or not language:
+            return
+        item = self._add_row(pattern, language)
+        self.list.scrollToItem(item)
+        self.list.setCurrentItem(item)
+        self.pattern.clear()
+        self.pattern.setFocus()
+        self._modified = True
+        self.panel.changed.emit()
+        self.update_button_states()
+
+    def ok(self):
+        """A typed pattern that wasn't added and isn't known yet: ask."""
+        pattern = self.pattern.text() if self.pattern is not None else ""
+        if not pattern or file_associations.suggest_language_for_file(pattern.replace("*", "sample")):
+            return True
+        box = QMessageBox(QMessageBox.Icon.Question, "Unadded New File Association",
+                          f"Would you like to add an association for {pattern} and language "
+                          f"{self.add_language.value()}?", parent=self.panel)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                               | QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        answer = box.exec()
+        if answer == QMessageBox.StandardButton.Yes:
+            self.add_association()
+        elif answer == QMessageBox.StandardButton.Cancel:
+            return False
+        return True
+
+    def changes(self, prefs):
+        if self.list is None or not self._modified:
+            return {}
+        value = file_associations.create_pref_string(self._pairs())
+        current = prefs.get(file_associations.DIFFS_PREF, "") or "[]"
+        if file_associations.parse_diffs(value) == file_associations.parse_diffs(current):
+            return {}
+        return {file_associations.DIFFS_PREF: value}
+
+
+class AppearancePanelScript(QObject):
+    """pref-ui.js, the editor font part: the font list shows the effective
+    family of editor-font and OK saves the chosen one; font, size and
+    spacing are off while the color scheme decides. (Color schemes and
+    the interface font aren't supported.)"""
+
+    SCHEME_DIR = os.path.join(icons.KOMODO_ROOT, "src", "schemes", "color_schemes")
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        e = panel.elements
+        # populateSchemeList: Komodo's schemes (qtedit draws Default only,
+        # so the lists stay disabled).
+        names = sorted(os.path.splitext(f)[0] for f in os.listdir(self.SCHEME_DIR)
+                       if f.endswith(".ksf")) if os.path.isdir(self.SCHEME_DIR) else ["Default"]
+        for scheme_id in ("interface-scheme", "widget-scheme", "editor-scheme"):
+            combo = e.get(scheme_id)
+            if combo is not None and not combo.count():
+                for name in names:
+                    combo.addItem(name, name)
+        self.defer = e.get("editor-font-defer")
+        self.font = e.get("editor-font")
+        self.size = e.get("editor-font-size")
+        self.spacing = e.get("editor-line-spacing")
+        if None in (self.defer, self.font, self.size, self.spacing):
+            self.defer = None
+            return
+        self.font.setToolTip("")
+        self.font.fontChosen.connect(lambda _f: panel.changed.emit())
+        self.defer.toggled.connect(self.update_font_state)
+
+    def loaded(self):
+        if self.defer is None:
+            return
+        self.font.setValue(effective_font(self.panel.prefs.get("editor-font", "")))
+        interface = self.panel.elements.get("interface-font")
+        if interface is not None:  # shown like Komodo, not supported
+            interface.setValue(effective_font(self.panel.prefs.get("interface-font", "")))
+        self.update_font_state()
+
+    def update_font_state(self):
+        on = not self.defer.isChecked()
+        for widget in (self.font, self.size, self.spacing):
+            widget.setEnabled(on)
+
+    def changes(self, prefs):
+        """OnPreferencePageOK: editor-font becomes the shown family."""
+        if self.defer is None:
+            return {}
+        family = self.font.value()
+        if not family or family == effective_font(prefs.get("editor-font", "")):
+            return {}
+        return {"editor-font": family}
+
+
 class EnvironPanelScript(QObject):
     """pref-environ.js: the startup environment, read-only; a
     double-click copies a variable into the user's overrides."""
@@ -977,4 +1215,6 @@ PANEL_SCRIPTS = {
     "pref-languages.xul": LanguagesPanelScript,
     "pref-environ.xul": EnvironPanelScript,
     "pref-codeintel.xul": CodeIntelPanelScript,
+    "pref-association.xul": AssociationPanelScript,
+    "pref-ui.xul": AppearancePanelScript,
 }

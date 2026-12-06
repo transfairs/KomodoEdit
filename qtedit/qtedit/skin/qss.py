@@ -353,6 +353,11 @@ QLineEdit, QComboBox, QSpinBox, QPlainTextEdit#textbox {{
 QLineEdit:focus, QSpinBox:focus {{
     border-color: {focus_color};
 }}
+/* [disabled="true"] {{ opacity }}: the whole box fades, background too */
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{
+    background: {_faded(textbox["background"], disabled_opacity)};
+    color: {_faded(textbox["color"], disabled_opacity)};
+}}
 /* menulist: no focus ring; its dropmarker is a bare glyph at the right of
    the padding box, which skin/menulist.py paints over an empty drop-down. */
 QComboBox {{
