@@ -7,7 +7,6 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from qtedit import prefs_panels  # noqa: E402
 from qtedit.pref_tree import PrefTree  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 from qtedit.prefs_dialog import PreferencesDialog  # noqa: E402
@@ -76,13 +75,6 @@ class LanguagesPanelTestCase(unittest.TestCase):
         label = next(w for w in self.panel.findChildren(QLabel) if "names" in w.text())
         self.assertEqual(label.text(), "&Language names:")
         self.assertIs(label.buddy(), self.panel.elements["languageStatus-filter-textbox"])
-
-    def test_unscripted_trees_are_disabled(self):
-        panel = self.dialog.panel("chrome://komodo/content/pref/pref-codeintel.xul")
-        tree = panel.elements["catalogs"]
-        self.assertFalse(tree.isEnabled())
-        self.assertEqual(tree.toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
-        self.assertEqual(tree.columnCount(), 4)  # the Path column is hidden
 
 
 class SyntaxCheckingPanelTestCase(unittest.TestCase):

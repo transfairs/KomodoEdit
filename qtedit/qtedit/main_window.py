@@ -35,6 +35,7 @@ from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
+from qtedit import catalogs
 from qtedit import environ
 from qtedit import mapped_uris
 from qtedit import editor_commands
@@ -1855,11 +1856,27 @@ class MainWindow(QMainWindow):
         self.codeintel.errorOccurred.connect(
             lambda msg: self.status_bar.showMessage(msg, 5000)
         )
+        # The API catalogs (pref-codeintel.xul): where they are, which
+        # ones are selected.
+        self.codeintel.request("add-dirs", **{"catalog-dirs": catalogs.catalog_dirs()})
+        self._send_catalog_selections()
+        get_global_prefs().changed.connect(
+            lambda name: self._send_catalog_selections() if name == catalogs.PREF else None)
+        rescan = self._rescan_catalogs
+        catalogs.listeners.append(rescan)
+        self.destroyed.connect(lambda *_: rescan in catalogs.listeners and catalogs.listeners.remove(rescan))
         self.completion_popup = CompletionPopup(self)
         self.completion_popup.accepted.connect(self._insert_completion)
         self._pending_editor = None
         self._pending_pos = None
 
+
+    def _send_catalog_selections(self):
+        self.codeintel.prefs[catalogs.PREF] = catalogs.selections(get_global_prefs())
+
+    def _rescan_catalogs(self):
+        """koCatalogsTree's adder and remover: no new dirs, a rescan."""
+        self.codeintel.request("add-dirs", **{"catalog-dirs": []})
 
     def trigger_autocomplete(self):
         editor = self._editor()

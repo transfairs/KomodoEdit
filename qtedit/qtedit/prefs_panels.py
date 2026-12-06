@@ -15,7 +15,7 @@ import os
 import re
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFontInfo
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
@@ -35,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import icons
+from qtedit import catalogs, icons
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
 from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
@@ -44,6 +45,7 @@ from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
 from qtedit.skin.css import komodo_stylesheet
 from qtedit.skin.menulist import Menulist
+from qtedit.statusbar import file_icon
 
 SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
 UI_PATH = os.path.join(SNAPSHOT_DIR, "prefs_ui.json")
@@ -826,6 +828,134 @@ class SyntaxCheckingPanelScript(QObject):
             self.deck.setCurrentWidget(page)
 
 
+class CodeIntelPanelScript(QObject):
+    """pref-codeintel.js with koCatalogsTree: the API catalogs, checked
+    when selected; Add copies .cix files into the user's catalogs, Remove
+    deletes the user's own. Catalogs for languages codeintel3 doesn't
+    complete are shown disabled."""
+
+    UNSUPPORTED_TIP = "qtedit's code intelligence covers Python only"
+    _KEYS = {1: "name", 2: "lang", 3: "description"}
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.tree = panel.elements.get("catalogs")
+        self.add_button = panel.elements.get("add-catalog")
+        self.remove_button = panel.elements.get("remove-catalog")
+        self._changed = False
+        self._sort = (None, False)
+        if self.tree is None:
+            return
+        self.tree.setEnabled(True)
+        self.tree.setToolTip("")
+        em = QFontInfo(self.tree.font()).pixelSize()
+        for column in (1, 2):  # style="width: 7em;"
+            self.tree.header().resizeSection(column, 7 * em)
+        self.tree.toggled.connect(self._toggled)
+        self.tree.header().setSectionsClickable(True)
+        self.tree.header().sectionClicked.connect(self.cycle_header)
+        self.tree.itemSelectionChanged.connect(self.update_ui)
+        if self.add_button is not None:
+            self.add_button.setEnabled(True)
+            self.add_button.setToolTip("")
+            self.add_button.clicked.connect(self.add_catalog)
+        if self.remove_button is not None:
+            self.remove_button.setToolTip("")
+            self.remove_button.clicked.connect(self.remove_catalog)
+
+    def _toggled(self):
+        self._changed = True
+        self.panel.changed.emit()
+
+    def loaded(self):
+        if self.tree is None:
+            return
+        self._selections = catalogs.selections(self.panel.prefs)
+        self._reload()
+
+    def _rows(self):
+        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+
+    def _reload(self, select_paths=()):
+        """koCatalogsTree._reload: (lang, name) order unless sorted."""
+        checked = {item.data(1, Qt.ItemDataRole.UserRole)["selection"]: self.tree.is_checked(item, 0)
+                   for item in self._rows()}
+        rows = catalogs.available_catalogs()
+        key, reverse = self._sort
+        if key is None:
+            rows.sort(key=lambda r: (r["lang"], r["name"].lower()))
+        else:
+            rows.sort(key=lambda r: (r[key] or "").lower(), reverse=reverse)
+        self.tree.clear()
+        for row in rows:
+            on = checked.get(row["selection"], row["selection"] in self._selections)
+            if row["cix_path"] in select_paths:
+                on = True
+                self._changed = True
+            item = self.tree.add_row([row["name"], row["lang"], row["description"]], checked=on)
+            item.setData(1, Qt.ItemDataRole.UserRole, row)
+            item.setToolTip(3, row["description"])
+            item.setIcon(2, file_icon(row["lang"]))  # getCellProperties: Language<lang>
+            if row["lang"] not in catalogs.SUPPORTED_LANGS:
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+                for column in range(self.tree.columnCount()):
+                    item.setToolTip(column, self.UNSUPPORTED_TIP)
+            if row["cix_path"] in select_paths:
+                item.setSelected(True)
+        self.update_ui()
+
+    def cycle_header(self, column):
+        key = self._KEYS.get(column)
+        if key is None:
+            return
+        old_key, reverse = self._sort
+        self._sort = (key, not reverse if key == old_key else False)
+        self._reload()
+
+    def update_ui(self):
+        """PrefCodeIntel_UpdateCatalogsUI."""
+        if self.remove_button is None:
+            return
+        selected = self.tree.selectedItems()
+        self.remove_button.setEnabled(bool(selected) and all(
+            catalogs.is_removable(item.data(1, Qt.ItemDataRole.UserRole)["cix_path"]) for item in selected))
+
+    def add_catalog(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.panel, "Add API Catalog", "",
+                                                "Code Intelligence XML (*.cix);;All (*)")
+        if not paths:
+            return
+        added, errors = catalogs.add_catalogs(paths)
+        if errors:
+            QMessageBox.warning(self.panel, "Code Intelligence", "\n".join(errors))
+        self.tree.clearSelection()
+        self._reload(select_paths=set(added))
+        catalogs.notify_changed()
+        self.panel.changed.emit()
+        self.tree.setFocus()
+
+    def remove_catalog(self):
+        answer = QMessageBox.question(self.panel, "Komodo", "Are you sure you want to remove this catalog?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        paths = [item.data(1, Qt.ItemDataRole.UserRole)["cix_path"] for item in self.tree.selectedItems()]
+        _removed, errors = catalogs.remove_catalogs(paths)
+        if errors:
+            QMessageBox.warning(self.panel, "Code Intelligence", "\n".join(errors))
+        self._reload()
+        catalogs.notify_changed()
+
+    def changes(self, prefs):
+        """koCatalogsTree.save: only when something was toggled."""
+        if self.tree is None or not self._changed:
+            return {}
+        names = [item.data(1, Qt.ItemDataRole.UserRole)["selection"]
+                 for item in self._rows() if self.tree.is_checked(item, 0)]
+        value = catalogs.selection_string(names)
+        return {} if value == prefs.get(catalogs.PREF, "[]") else {catalogs.PREF: value}
+
+
 class EnvironPanelScript(QObject):
     """pref-environ.js: the startup environment, read-only; a
     double-click copies a variable into the user's overrides."""
@@ -846,4 +976,5 @@ PANEL_SCRIPTS = {
     "pref-syntax-checking.xul": SyntaxCheckingPanelScript,
     "pref-languages.xul": LanguagesPanelScript,
     "pref-environ.xul": EnvironPanelScript,
+    "pref-codeintel.xul": CodeIntelPanelScript,
 }

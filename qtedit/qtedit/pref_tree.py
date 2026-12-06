@@ -27,6 +27,8 @@ FONTAWESOME_DIR = os.path.join(icons.KOMODO_ROOT, "src", "modules", "fontawesome
 ROW_HEIGHT = 24
 CHECK_COLUMN_WIDTH = 31  # Komodo's fixed checkbox treecol, measured
 CHECKBOX_PX = 16
+CELL_IMAGE_PX = 16
+CELL_IMAGE_GAP = 3  # measured: Komodo's text starts 21px after the image
 
 def svg_icon(name, size=16, color="#ffffff"):
     """koicon://ko-svg/chrome/fontawesome/skin/<name>.svg?size=16: the
@@ -127,7 +129,7 @@ class _Delegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         if selected:
             painter.fillRect(option.rect, QColor(self._selected_background))
-        if not self._tree.isEnabled():
+        if not self._tree.isEnabled() or not index.flags() & Qt.ItemFlag.ItemIsEnabled:
             painter.setOpacity(0.5)
         if index.column() in self._tree.check_columns:
             checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
@@ -139,7 +141,14 @@ class _Delegate(QStyledItemDelegate):
         else:
             text = index.data(Qt.ItemDataRole.DisplayRole) or ""
             painter.setPen(QColor(self._selected_color if selected else self._color))
-            rect = option.rect.adjusted(self._cell_margin + self._text_padding, 0, 0, 0)
+            rect = option.rect.adjusted(self._cell_margin, 0, 0, 0)
+            icon = index.data(Qt.ItemDataRole.DecorationRole)
+            if isinstance(icon, QIcon) and not icon.isNull():
+                # ::-moz-tree-image, e.g. languages.less's Language<name>
+                top = rect.top() + (rect.height() - CELL_IMAGE_PX) // 2
+                painter.drawPixmap(rect.left(), top, icon.pixmap(CELL_IMAGE_PX, CELL_IMAGE_PX))
+                rect.setLeft(rect.left() + CELL_IMAGE_PX + CELL_IMAGE_GAP)
+            rect.setLeft(rect.left() + self._text_padding)
             elided = option.fontMetrics.elidedText(str(text), self._tree.textElideMode(), rect.width())
             painter.drawText(rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), elided)
         painter.restore()
@@ -212,7 +221,8 @@ class PrefTree(QTreeWidget):
         if not self.check_columns:
             return
         column = min(self.check_columns)
-        items = [item for item in self.selectedItems() if not item.isHidden()]
+        items = [item for item in self.selectedItems()
+                 if not item.isHidden() and item.flags() & Qt.ItemFlag.ItemIsEnabled]
         if not items:
             return
         target = not all(self.is_checked(item, column) for item in items)
@@ -222,7 +232,8 @@ class PrefTree(QTreeWidget):
 
     def mousePressEvent(self, event):
         index = self.indexAt(event.position().toPoint())
-        if index.isValid() and index.column() in self.check_columns and self.isEnabled():
+        if (index.isValid() and index.column() in self.check_columns and self.isEnabled()
+                and index.flags() & Qt.ItemFlag.ItemIsEnabled):
             item = self.itemFromIndex(index)
             self.set_checked(item, index.column(), not self.is_checked(item, index.column()))
             self.toggled.emit()

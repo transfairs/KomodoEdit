@@ -48,6 +48,10 @@ class CodeIntelClient(QObject):
         self._callbacks = {}
         self._recv_buf = b""
         self._expected_len = None
+        # The document prefs codeintel3 reads (env.get_pref), e.g.
+        # codeintel_selected_catalogs; sent with each document request,
+        # which updates the buffer's environment.
+        self.prefs = {}
 
         args = [OOP_DRIVER]
         if extra_args:
@@ -78,6 +82,9 @@ class CodeIntelClient(QObject):
         self._proc.write(frame)
         return req_id
 
+    def _env(self):
+        return {"prefs": [dict(self.prefs)]}
+
     def scan_document(self, path, text, language="Python", callback=None):
         return self.request(
             "scan-document",
@@ -85,12 +92,13 @@ class CodeIntelClient(QObject):
             text=text,
             language=language,
             priority=1,
+            env=self._env(),
             callback=callback,
         )
 
     def trg_from_pos(self, path, pos, callback, implicit=False):
         return self.request(
-            "trg-from-pos", path=path, pos=pos, implicit=implicit, callback=callback
+            "trg-from-pos", path=path, pos=pos, implicit=implicit, env=self._env(), callback=callback
         )
 
     def eval_trigger(self, trg, callback):
