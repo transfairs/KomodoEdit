@@ -19,6 +19,8 @@ dependency, matching the rest of this project's "wrap the real tool" style
 import subprocess
 from dataclasses import dataclass
 
+from qtedit import environ
+
 
 @dataclass
 class FileStatus:
@@ -49,6 +51,7 @@ def _run(base_dir, args):
             ["git", "-C", base_dir, *args],
             capture_output=True,
             text=True,
+            env=environ.user_environment(),
         )
     except (FileNotFoundError, OSError) as exc:
         # `git` not on PATH at all (e.g. the packaged Snap's confinement

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtedit import icons
+from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
 from qtedit.pref_tree import PrefTree
 from qtedit.prefs import get_global_prefs
@@ -68,6 +69,8 @@ SUPPORTED_PREFS = {
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace",
     # soft_chars.py
     "editSmartSoftCharacters", "enableSmartSoftCharactersInsideLine", "enableSmartTabSkipsSoftCharacters",
+    # environ.py: toolbox commands, git
+    "userEnvironmentStartupOverride",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -178,6 +181,15 @@ def pref_ids(node):
     return [attrs.get("id", "")]
 
 
+def _flex(node):
+    return int(re.match(r"\d*", node.get("attrs", {}).get("flex", "")).group(0) or 0)
+
+
+def _has_flex_child(node):
+    return any(_flex(c) for c in node.get("children", [])
+               if c.get("attrs", {}).get("hidden") != "true" and c.get("attrs", {}).get("collapsed") != "true")
+
+
 class PrefBinding:
     """One pref-hooked widget: reads prefs into it, and its value back."""
 
@@ -265,7 +277,8 @@ class Panel(QWidget):
             layout.addWidget(QLabel("This panel is not available."))
             return
         self._build_children(node, layout, vertical=True)
-        layout.addStretch(1)
+        if not _has_flex_child(node):
+            layout.addStretch(1)
         for label, control in self._buddies:
             if control in self.elements:
                 label.setBuddy(self.elements[control])
@@ -299,9 +312,8 @@ class Panel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)  # XUL boxes don't space their children
         self._build_children(node, layout, vertical)
-        if not vertical and not any(int(re.match(r"\d*", c.get("attrs", {}).get("flex", "")).group(0) or 0)
-                                    for c in node.get("children", [])):
-            layout.addStretch(1)
+        if not _has_flex_child(node):
+            layout.addStretch(1)  # pack="start": a flexed box doesn't spread its children
         return widget
 
     def _build(self, node):
@@ -357,6 +369,8 @@ class Panel(QWidget):
             widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         elif tag == "pathlist":
             widget = self._pathlist(node)
+        elif tag == "EnvPrefs":
+            widget = self._env_prefs(node)
         elif tag in ("image", "script", "columns", "column", "menupopup", "treecols"):
             return None
         else:
@@ -430,7 +444,9 @@ class Panel(QWidget):
         body_layout.setContentsMargins(*metrics["body_padding"])
         body_layout.setSpacing(0)
         self._build_children(node, body_layout, vertical)
-        layout.addWidget(body)
+        if not _has_flex_child(node):
+            body_layout.addStretch(1)
+        layout.addWidget(body, 1)
         layout.addSpacing(metrics["body_margin_bottom"])
         return frame
 
@@ -532,8 +548,10 @@ class Panel(QWidget):
             page = self._build(child)
             if isinstance(page, QWidget):
                 # The page gets the deck's height; a vbox packs at its start.
+                # (An alignment, not a stretch: that would make the deck
+                # expanding, and the boxes around it with it.)
                 if isinstance(page.layout(), QVBoxLayout):
-                    page.layout().addStretch(1)
+                    page.layout().setAlignment(Qt.AlignmentFlag.AlignTop)
                 deck.addWidget(page)
                 if child.get("attrs", {}).get("id"):
                     deck.pages[child["attrs"]["id"]] = page
@@ -612,6 +630,14 @@ class Panel(QWidget):
             if joined in values:
                 group.button(values.index(joined)).setChecked(True)
         self._bind(node, widget, get, set_)
+        return widget
+
+    def _env_prefs(self, node):
+        widget = EnvPrefs(node.get("attrs", {}).get("editable") == "true")
+        widget.changed.connect(self.changed)
+        # Unchanged, it keeps the stored text (set_value sorts it).
+        self._bind(node, widget, lambda: [widget.value()] if widget.dirty else None,
+                   lambda v: widget.set_value(",".join(v)))
         return widget
 
     def _pathlist(self, node):
@@ -788,8 +814,24 @@ class SyntaxCheckingPanelScript(QObject):
             self.deck.setCurrentWidget(page)
 
 
+class EnvironPanelScript(QObject):
+    """pref-environ.js: the startup environment, read-only; a
+    double-click copies a variable into the user's overrides."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        system = panel.elements.get("env-sys")
+        if system is not None:
+            system.uservars = panel.elements.get("user-env-prefs")
+            system.set_value(startup_environment_text())
+
+    def loaded(self):
+        pass
+
+
 PANEL_SCRIPTS = {
     "pref-editor.xul": EditorPanelScript,
     "pref-syntax-checking.xul": SyntaxCheckingPanelScript,
     "pref-languages.xul": LanguagesPanelScript,
+    "pref-environ.xul": EnvironPanelScript,
 }

@@ -35,6 +35,7 @@ from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
+from qtedit import environ
 from qtedit import editor_commands
 from qtedit import eol
 from qtedit import language_menu
@@ -1718,6 +1719,7 @@ class MainWindow(QMainWindow):
 
     def _run_toolbox_command(self, item):
         proc = QProcess(self)
+        proc.setProcessEnvironment(environ.process_environment())
         if item.cwd:
             proc.setWorkingDirectory(item.cwd)
         proc.finished.connect(

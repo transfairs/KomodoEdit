@@ -17,7 +17,7 @@ import os
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem, QWidget
 
 from qtedit import icons
 from qtedit.skin import qss
@@ -178,6 +178,12 @@ class PrefTree(QTreeWidget):
         if not flexible and columns:
             header.setStretchLastSection(True)
         self.itemDoubleClicked.connect(lambda *_: self.toggle_selected())
+        # Gecko's scrollbar starts below the column headers; above it the
+        # header row goes on.
+        corner = QWidget()
+        corner.setFixedHeight(self.header().sizeHint().height())
+        corner.setStyleSheet(f"background: {self.header()._background};")
+        self.addScrollBarWidget(corner, Qt.AlignmentFlag.AlignTop)
 
     def add_row(self, values, checked=None):
         """values: the text columns' texts in order; checked: the check
