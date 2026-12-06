@@ -30,12 +30,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from qtedit import icons
-from qtedit.language_menu import LanguageList, language_hierarchy
+from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
 from qtedit.pref_tree import PrefTree
 from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
@@ -255,6 +256,7 @@ class Panel(QWidget):
         self._radio_groups = []
         self._buddies = []  # (QLabel, control id)
         self.prefs = None  # set by load()
+        self.current_language = None  # the current view's, set by the dialog
         transparent(self)
         node = load_ui()["panels"].get(url)
         layout = QVBoxLayout(self)
@@ -340,6 +342,8 @@ class Panel(QWidget):
             widget = self._textbox(node)
         elif tag == "menulist":
             widget = self._menulist(node)
+        elif tag == "deck":
+            widget = self._deck(node)
         elif tag == "tree":
             widget = self._tree(node)
         elif tag == "langlist":
@@ -518,6 +522,22 @@ class Panel(QWidget):
                 combo.setEditText(",".join(values))
         self._bind(node, combo, get, set_)
         return combo
+
+    def _deck(self, node):
+        """A XUL deck: one child shown at a time, as tall as the tallest
+        (QStackedWidget sizes like that too). Pages are found by id."""
+        deck = transparent(QStackedWidget())
+        deck.pages = {}
+        for child in node.get("children", []):
+            page = self._build(child)
+            if isinstance(page, QWidget):
+                # The page gets the deck's height; a vbox packs at its start.
+                if isinstance(page.layout(), QVBoxLayout):
+                    page.layout().addStretch(1)
+                deck.addWidget(page)
+                if child.get("attrs", {}).get("id"):
+                    deck.pages[child["attrs"]["id"]] = page
+        return deck
 
     def _tree(self, node):
         """A pref-tree; it stays disabled unless a panel script fills it."""
@@ -698,7 +718,78 @@ class LanguagesPanelScript(QObject):
         return result
 
 
+class SyntaxCheckingPanelScript(QObject):
+    """pref-syntax-checking.js: the language list (on the current view's
+    language) picks the deck page: the language's own, or that of the
+    language it maps to, else "Check syntax for X" when Komodo has a
+    linter for it, else "Komodo does no syntax-checking on X documents".
+    The background checking options follow editUseLinting
+    (pref_lint_doEnabling). qtedit has no linters, so the pages' own
+    widgets stay disabled."""
+
+    MAPPED_NAMES = {"HTML5": "HTML", "Node.js": "JavaScript", "AngularJS": "HTML", "JSX": "JavaScript"}
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.langlist = panel.elements.get("languageList")
+        self.deck = panel.elements.get("docSyntaxCheckByLang")
+        if self.langlist is not None:
+            self.langlist.setEnabled(True)
+            self.langlist.setToolTip("")
+            self.langlist.valueChanged.connect(self.show_language)
+        generic = panel.elements.get("generic_linter_for_current_language")
+        if generic is not None:
+            generic.setEnabled(False)
+            generic.setToolTip(NOT_SUPPORTED_TIP)
+        use = panel.elements.get("editUseLinting")
+        if use is not None:
+            use.toggled.connect(self.update_enabling)
+
+    def loaded(self):
+        language = self.panel.current_language
+        if self.langlist is not None and language:
+            self.langlist.setValue(language)
+        self.show_language(self.langlist.value() if self.langlist is not None else language)
+        self.update_enabling()
+
+    def update_enabling(self):
+        use = self.panel.elements.get("editUseLinting")
+        on = use is not None and use.isChecked()
+        for name in ("lintDelay", "lintEOLs", "lintClearOnTextChange"):
+            widget = self.panel.elements.get(name)
+            binding = next((b for b in self.panel.bindings if b.widget is widget), None)
+            if widget is not None and (binding is None or binding.supported):
+                widget.setEnabled(on)
+
+    def show_language(self, language):
+        """showLanguageNamePanel."""
+        if self.deck is None:
+            return
+        pages = self.deck.pages
+        for name in (language, self.MAPPED_NAMES.get(language)):
+            if name and f"langSyntaxCheck-{name}" in pages:
+                self.deck.setCurrentWidget(pages[f"langSyntaxCheck-{name}"])
+                return
+        if language and language in linter_languages():
+            page = pages.get("langSyntaxCheckFallback_GenericLinter")
+            check = self.panel.elements.get("generic_linter_for_current_language")
+            if check is not None:
+                check.setText(f"Check syntax for {language}")
+                prefs = self.panel.prefs
+                check.setChecked(bool(prefs.get(f"genericLinter:{language}", True)) if prefs else True)
+        else:
+            page = pages.get("langSyntaxCheckFallback_NoLinter")
+            if page is not None:
+                label = page.findChild(QLabel)
+                if label is not None:
+                    label.setText(f"Komodo does no syntax-checking on {language or '<unknown>'} documents")
+        if page is not None:
+            self.deck.setCurrentWidget(page)
+
+
 PANEL_SCRIPTS = {
     "pref-editor.xul": EditorPanelScript,
+    "pref-syntax-checking.xul": SyntaxCheckingPanelScript,
     "pref-languages.xul": LanguagesPanelScript,
 }

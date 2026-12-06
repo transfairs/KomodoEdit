@@ -147,6 +147,36 @@ def udl_languages(src):
         return set()
 
 
+LINTER_RE = re.compile(r"""^[ \t]*\(\s*["']category-komodo-linter["']\s*,\s*["']([^"'&]+)""", re.M)
+BUILT_MODULE_RE = re.compile(r"\$build/modules/(\w+)/Conscript")
+
+
+def linter_languages(src):
+    """Languages Komodo has a linter for (koLintService: a
+    category-komodo-linter entry, "&type=..." aside), from the modules
+    Komodo's Construct builds; commented-out entries (C++) and the
+    test linter don't count."""
+    construct = os.path.join(os.path.dirname(src), "Construct")
+    try:
+        with open(construct, encoding="utf-8", errors="replace") as f:
+            built = set(BUILT_MODULE_RE.findall(f.read()))
+    except OSError:
+        built = None
+    languages = set()
+    for root, _dirs, files in os.walk(src):
+        parts = os.path.relpath(root, src).split(os.sep)
+        if any(skip in root + "/" for skip in SKIP_DIRS):
+            continue
+        if parts[0] == "modules" and len(parts) > 1 and built is not None and parts[1] not in built:
+            continue
+        for filename in files:
+            if not filename.endswith(".py") or "Test" in filename:
+                continue
+            with open(os.path.join(root, filename), encoding="utf-8", errors="replace") as f:
+                languages.update(LINTER_RE.findall(f.read()))
+    return sorted(languages, key=str.lower)
+
+
 def resolve(classes, class_name, attr, seen=()):
     info = classes.get(class_name)
     if info is None or class_name in seen:
@@ -210,7 +240,7 @@ def main(argv):
     names = sorted(names | set(menu))
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
                "extensions": extensions, "indentation": indentation,
-               "folding": folding, "menu": menu},
+               "folding": folding, "menu": menu, "linters": linter_languages(os.path.abspath(src))},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

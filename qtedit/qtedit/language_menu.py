@@ -27,6 +27,7 @@ OTHER = "Other"
 RESET_TO_BEST_GUESS = "Reset to best guess"
 
 _menu_data = None
+_linters = None
 
 
 def _languages():
@@ -38,6 +39,18 @@ def _languages():
         except (OSError, ValueError):
             _menu_data = {}
     return _menu_data
+
+
+def linter_languages():
+    """The languages Komodo has a linter for (koLintService)."""
+    global _linters
+    if _linters is None:
+        try:
+            with open(LANGUAGES_PATH, encoding="utf-8") as f:
+                _linters = frozenset(json.load(f).get("linters", []))
+        except (OSError, ValueError):
+            _linters = frozenset()
+    return _linters
 
 
 def language_hierarchy(prefs=None):

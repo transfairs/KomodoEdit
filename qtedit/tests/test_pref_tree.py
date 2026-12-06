@@ -85,5 +85,33 @@ class LanguagesPanelTestCase(unittest.TestCase):
         self.assertEqual(tree.columnCount(), 4)  # the Path column is hidden
 
 
+class SyntaxCheckingPanelTestCase(unittest.TestCase):
+    URL = "chrome://komodo/content/pref/pref-syntax-checking.xul"
+
+    def page(self, current_language, choose=None):
+        dialog = PreferencesDialog(prefs=PrefSet(), current_language=current_language)
+        self.addCleanup(dialog.deleteLater)
+        panel = dialog.panel(self.URL)
+        if choose:
+            panel.elements["languageList"]._choose(choose)
+        deck = panel.elements["docSyntaxCheckByLang"]
+        current = deck.currentWidget()
+        page_id = next(k for k, v in deck.pages.items() if v is current)
+        return panel, page_id
+
+    def test_pages_like_show_language_name_panel(self):
+        panel, page = self.page("Python")
+        self.assertEqual(page, "langSyntaxCheck-Python")
+        self.assertTrue(panel.elements["languageList"].isEnabled())
+        self.assertEqual(self.page("Node.js")[1], "langSyntaxCheck-JavaScript")  # mapped
+        panel, page = self.page("Lua")
+        self.assertEqual(page, "langSyntaxCheckFallback_GenericLinter")
+        self.assertEqual(panel.elements["generic_linter_for_current_language"].text(), "Check syntax for Lua")
+        panel, page = self.page("Text", choose="Fortran")
+        self.assertEqual(page, "langSyntaxCheckFallback_NoLinter")
+        label = panel.elements["docSyntaxCheckByLang"].currentWidget().findChild(QLabel)
+        self.assertEqual(label.text(), "Komodo does no syntax-checking on Fortran documents")
+
+
 if __name__ == "__main__":
     unittest.main()

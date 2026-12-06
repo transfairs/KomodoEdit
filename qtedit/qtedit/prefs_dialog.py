@@ -127,12 +127,14 @@ class PrefsTree(QTreeWidget):
 
 
 class PreferencesDialog(QDialog):
-    def __init__(self, parent=None, prefs=None):
+    def __init__(self, parent=None, prefs=None, current_language=None):
         super().__init__(parent)
         self.setObjectName("prefWindow")
         self.setWindowTitle("Preferences")
         self.resize(700, 700)  # pref.xul width/height
         self._prefs = prefs if prefs is not None else get_global_prefs()
+        # The current view's language (panels like Syntax Checking open on it).
+        self.current_language = current_language
         self._panels = {}  # url -> Panel
         ui = load_ui()
         self._texts = {url: node_text(node).lower() for url, node in ui["panels"].items()}
@@ -235,6 +237,7 @@ class PreferencesDialog(QDialog):
         panel = self._panels.get(url)
         if panel is None:
             panel = Panel(url)
+            panel.current_language = self.current_language
             panel.load(self._prefs)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)

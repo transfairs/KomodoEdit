@@ -684,7 +684,9 @@ class MainWindow(QMainWindow):
         if self._prefs_dialog is None or not self._prefs_dialog.isVisible():
             if self._prefs_dialog is not None:
                 self._prefs_dialog.deleteLater()
-            self._prefs_dialog = PreferencesDialog(self)
+            editor = self._editor()
+            self._prefs_dialog = PreferencesDialog(
+                self, current_language=editor.language_name() if editor is not None else None)
         if panel:
             self._prefs_dialog.show_panel(panel)
         self._prefs_dialog.show()
