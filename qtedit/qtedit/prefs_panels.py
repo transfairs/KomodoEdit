@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
+from qtedit.mapped_uris import MappedEditor
 from qtedit.language_menu import LanguageList, language_hierarchy, linter_languages
 from qtedit.pref_tree import PrefTree
 from qtedit.prefs import get_global_prefs
@@ -71,6 +72,8 @@ SUPPORTED_PREFS = {
     "editSmartSoftCharacters", "enableSmartSoftCharactersInsideLine", "enableSmartTabSkipsSoftCharacters",
     # environ.py: toolbox commands, git
     "userEnvironmentStartupOverride",
+    # mapped_uris.py: dropped URLs
+    "mappedPaths",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -371,6 +374,8 @@ class Panel(QWidget):
             widget = self._pathlist(node)
         elif tag == "EnvPrefs":
             widget = self._env_prefs(node)
+        elif tag == "mappededitor":
+            widget = self._mapped_editor(node)
         elif tag in ("image", "script", "columns", "column", "menupopup", "treecols"):
             return None
         else:
@@ -636,6 +641,13 @@ class Panel(QWidget):
         widget = EnvPrefs(node.get("attrs", {}).get("editable") == "true")
         widget.changed.connect(self.changed)
         # Unchanged, it keeps the stored text (set_value sorts it).
+        self._bind(node, widget, lambda: [widget.value()] if widget.dirty else None,
+                   lambda v: widget.set_value(",".join(v)))
+        return widget
+
+    def _mapped_editor(self, node):
+        widget = MappedEditor()
+        widget.changed.connect(self.changed)
         self._bind(node, widget, lambda: [widget.value()] if widget.dirty else None,
                    lambda v: widget.set_value(",".join(v)))
         return widget

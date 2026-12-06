@@ -1,0 +1,144 @@
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from qtedit import mapped_uris  # noqa: E402
+from qtedit.mapped_uris import MappedEditor  # noqa: E402
+from qtedit.prefs import PrefSet  # noqa: E402
+from qtedit.prefs_dialog import PreferencesDialog  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+URL = "chrome://komodo/content/pref/pref-mappeduri.xul"
+
+
+def prefs_with(mapping):
+    prefs = PrefSet()
+    prefs.set("mappedPaths", mapping)
+    return prefs
+
+
+class GetMappedURITestCase(unittest.TestCase):
+    """uriparse.getMappedURI."""
+
+    def test_longest_prefix_wins(self):
+        prefs = prefs_with("http://test/a/##file:///test/a/::http://test/a/b/##file:///local/b/")
+        self.assertEqual(mapped_uris.get_mapped_uri("http://test/a/x.php", prefs), "file:///test/a/x.php")
+        self.assertEqual(mapped_uris.get_mapped_uri("http://test/a/b/c/y.php", prefs), "file:///local/b/c/y.php")
+        self.assertEqual(mapped_uris.get_mapped_uri("http://other/z", prefs), "http://other/z")
+
+    def test_plain_path_target_becomes_uri(self):
+        prefs = prefs_with("http://test/##/srv/www/")
+        self.assertEqual(mapped_uris.get_mapped_uri("http://test/i.html", prefs), "file:///srv/www/i.html")
+
+    def test_parse_skips_broken_entries(self):
+        self.assertEqual(mapped_uris.parse("::a##b::junk"), [("a", "b")])
+        self.assertEqual(mapped_uris.parse(""), [])
+
+
+class ResolveDropTestCase(unittest.TestCase):
+    def test_file_and_mapped_url(self):
+        prefs = prefs_with("http://site/##file:///srv/site/")
+        self.assertEqual(mapped_uris.resolve_dropped_url("file:///tmp/x.py", prefs=prefs), ("file", "/tmp/x.py"))
+        self.assertEqual(mapped_uris.resolve_dropped_url("http://site/i.php", prefs=prefs),
+                         ("file", "/srv/site/i.php"))
+        self.assertEqual(mapped_uris.resolve_dropped_url("ftp://h/x", prefs=prefs), ("remote", "ftp://h/x"))
+
+    def test_unmapped_web_url_asks(self):
+        prefs = PrefSet()
+        ask = lambda _parent: "text"
+        self.assertEqual(mapped_uris.resolve_dropped_url("http://h/p", prefs=prefs, ask=ask), ("text", "http://h/p"))
+        self.assertIsNone(mapped_uris.resolve_dropped_url("http://h/p", prefs=prefs, ask=lambda _p: None))
+
+    def test_map_the_url_adds_a_mapping_and_retries(self):
+        prefs = prefs_with("")
+        edit = lambda uri, _path, _parent: ("http://h/", "file:///srv/h/")
+        result = mapped_uris.resolve_dropped_url("http://h/p.html", prefs=prefs, ask=lambda _p: "map", edit=edit)
+        self.assertEqual(result, ("file", "/srv/h/p.html"))
+        self.assertEqual(prefs.get("mappedPaths"), "::http://h/##file:///srv/h/")  # uriparse.js addMappedURI
+
+
+class MappedEditorPanelTestCase(unittest.TestCase):
+    def setUp(self):
+        self.prefs = prefs_with("http://a/##file:///a/::http://b/##file:///b/")
+        self.dialog = PreferencesDialog(prefs=self.prefs)
+        self.editor = self.dialog.panel(URL).elements["mappings"]
+        self.answers = []
+        MappedEditor.edit_window = staticmethod(lambda uri, path, parent: self.answers.pop(0))
+
+    def tearDown(self):
+        MappedEditor.edit_window = staticmethod(mapped_uris.edit_mapping)
+        self.dialog.deleteLater()
+        _app.processEvents()
+
+    def test_loads_without_changes(self):
+        self.assertTrue(self.editor.isEnabled())
+        self.assertEqual(self.editor.tree.topLevelItemCount(), 2)
+        self.assertFalse(self.editor.buttons["deleteDir"].isEnabled())
+        self.assertEqual(self.dialog.changes(), {})
+
+    def test_add_move_delete(self):
+        self.answers = [("http://c/", "file:///c/")]
+        self.editor.buttons["addDir"].click()
+        self.assertTrue(self.editor.buttons["moveUpDir"].isEnabled())
+        self.assertFalse(self.editor.buttons["moveDownDir"].isEnabled())
+        self.editor.buttons["moveUpDir"].click()
+        self.assertEqual(self.dialog.changes()["mappedPaths"],
+                         "http://a/##file:///a/::http://c/##file:///c/::http://b/##file:///b/")
+        self.editor.tree.setCurrentItem(self.editor.tree.topLevelItem(0))
+        self.editor.buttons["deleteDir"].click()
+        self.dialog.accept()
+        self.assertEqual(self.prefs.get("mappedPaths"), "http://c/##file:///c/::http://b/##file:///b/")
+
+    def test_double_click_edits(self):
+        item = self.editor.tree.topLevelItem(1)
+        self.editor.tree.setCurrentItem(item)
+        self.answers = [("http://b2/", "file:///b2/")]
+        self.editor.tree.itemDoubleClicked.emit(item, 0)
+        self.assertEqual(self.dialog.changes()["mappedPaths"], "http://a/##file:///a/::http://b2/##file:///b2/")
+
+
+class PathMapDialogTestCase(unittest.TestCase):
+    def test_ok_needs_both_and_path_becomes_uri(self):
+        from PySide6.QtWidgets import QDialogButtonBox
+        dialog = mapped_uris.PathMapDialog("http://x/", "file:///srv/x/")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.path_edit.text(), "/srv/x/")
+        ok = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.assertTrue(ok.isEnabled())
+        dialog.uri_edit.clear()
+        self.assertFalse(ok.isEnabled())
+        self.assertEqual(dialog.path(), "file:///srv/x/")
+
+
+class EditorDropTestCase(unittest.TestCase):
+    def test_dropped_file_reaches_the_window(self):
+        from PySide6.QtWidgets import QMainWindow
+        from qtedit.editor import CodeEditor
+
+        class Window(QMainWindow):
+            dropped = []
+
+            def open_dropped_urls(self, urls):
+                self.dropped.extend(urls)
+
+        window = Window()
+        self.addCleanup(window.deleteLater)
+        editor = CodeEditor()
+        window.setCentralWidget(editor)
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile("/tmp/dropped.txt")])
+        event = QDropEvent(QPoint(5, 5), Qt.DropAction.CopyAction, data,
+                           Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+        editor.dropEvent(event)
+        self.assertEqual([QUrl(u).toLocalFile() for u in Window.dropped], ["/tmp/dropped.txt"])
+        self.assertEqual(editor.length(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

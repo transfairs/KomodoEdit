@@ -36,6 +36,7 @@ from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import environ
+from qtedit import mapped_uris
 from qtedit import editor_commands
 from qtedit import eol
 from qtedit import language_menu
@@ -110,6 +111,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("KomodoEdit (Qt MVP)")
         self._untitled_counters = {}  # koDocumentService._docCounters
         self.resize(1100, 700)
+        self.setAcceptDrops(True)
         if os.path.isfile(APP_ICON_PATH):
             self.setWindowIcon(QIcon(APP_ICON_PATH))
 
@@ -2273,6 +2275,41 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Open File")
         if path:
             self.open_file(path)
+
+    # Dropped files and URLs (dragdrop.js) -------------------------------
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        if not event.mimeData().hasUrls():
+            return
+        event.acceptProposedAction()
+        self.open_dropped_urls([url.toString() for url in event.mimeData().urls()])
+
+    def open_dropped_urls(self, urls):
+        """Files open; a URL goes through the mapped URIs first, and an
+        unmapped web URL asks what to do."""
+        for url in urls:
+            result = mapped_uris.resolve_dropped_url(url, self)
+            if result is None:
+                return  # cancelled: the rest of the drop too
+            kind, value = result
+            if kind == "file":
+                if os.path.isdir(value):
+                    continue
+                self.open_file(value)
+            elif kind == "text":
+                editor = self._editor()
+                if editor is not None:
+                    editor.insertText(editor.currentPos(), value)
+            else:
+                QMessageBox.warning(self, "Open File", f"qtedit can't open remote files:\n{value}")
 
     def open_file(self, path):
         for i in range(self.tabs.count()):

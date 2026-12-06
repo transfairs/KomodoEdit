@@ -140,7 +140,7 @@ class _Delegate(QStyledItemDelegate):
             text = index.data(Qt.ItemDataRole.DisplayRole) or ""
             painter.setPen(QColor(self._selected_color if selected else self._color))
             rect = option.rect.adjusted(self._cell_margin + self._text_padding, 0, 0, 0)
-            elided = option.fontMetrics.elidedText(str(text), Qt.TextElideMode.ElideRight, rect.width())
+            elided = option.fontMetrics.elidedText(str(text), self._tree.textElideMode(), rect.width())
             painter.drawText(rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), elided)
         painter.restore()
 
@@ -234,7 +234,8 @@ class PrefTree(QTreeWidget):
             return
         super().keyPressEvent(event)
 
+    body_height_hint = 8 * ROW_HEIGHT  # rows="8" (the language tree's)
+
     def sizeHint(self):
-        """rows="8" (the language tree's)."""
         hint = super().sizeHint()
-        return QSize(hint.width(), self.header().sizeHint().height() + 8 * ROW_HEIGHT)
+        return QSize(hint.width(), self.header().sizeHint().height() + self.body_height_hint)

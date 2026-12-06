@@ -324,6 +324,8 @@ class CodeEditor(ScintillaEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # A dropped file or URL opens (main_window.open_dropped_urls).
+        self.uriDropped.connect(self._uri_dropped)
         self._lexer = None
         self._udl_interpreter = None
         self._udl_language = None
@@ -467,10 +469,16 @@ class CodeEditor(ScintillaEdit):
         self._apply_editor_prefs()
         self._prefs.changed.connect(self._on_pref_changed)
 
+    def _uri_dropped(self, uri):
+        window = self.window()
+        if hasattr(window, "open_dropped_urls"):
+            window.open_dropped_urls([uri])
+
     # koDocumentSettingsManager._apply_<pref>: how each editor pref shows
     # in a view. Applied when the view is created and again whenever the
     # pref changes; the View menu's toggles change only the view, as in
     # Komodo (koLanguageCommandHandler._do_cmd_viewWhitespace etc.).
+
     def _apply_caret_policy(self, prefs):
         slop = prefs.get("ySlop")
         self.setYCaretPolicy(_CARET_POLICY, slop)
