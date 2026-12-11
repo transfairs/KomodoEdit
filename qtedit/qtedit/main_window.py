@@ -36,6 +36,7 @@ from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import catalogs
+from qtedit import help_menu
 from qtedit import keybindings
 from qtedit import environ
 from qtedit import mapped_uris
@@ -484,7 +485,11 @@ class MainWindow(QMainWindow):
             "cmd_closeAllProjects": Command(self.close_project, enabled=has_project),
             # Help
             "cmd_helpAbout": Command(self._about),
+            "cmd_helpHelp": Command(lambda: help_menu.open_url(help_menu.help_url())),
+            "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
         }
+        for command_id, url in help_menu.URLS.items():
+            self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
         return self._commands
 
     def _build_debug_menu(self):
