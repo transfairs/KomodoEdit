@@ -1,7 +1,7 @@
 import os
 import shutil
 
-from PySide6.QtCore import QFile, QPoint, QProcess, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QFile, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QTabBar,
     QTabWidget,
@@ -38,9 +37,9 @@ from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
+from qtedit import run
 from qtedit import tail
 from qtedit import keybindings
-from qtedit import environ
 from qtedit import mapped_uris
 from qtedit import editor_commands
 from qtedit import eol
@@ -163,7 +162,6 @@ class MainWindow(QMainWindow):
 
         self._prefs_dialog = None
         self._last_replace_undo = []
-        self._running_processes = []
         self._closed_tabs = mru.ClosedTabs()
         self._build_menu()
         self._build_places(project_dir)
@@ -266,6 +264,8 @@ class MainWindow(QMainWindow):
             "menu_recentlyClosedTabs": self._fill_recently_closed_tabs_menu,
             "menu_mruFiles": self._fill_recent_files_menu,
             "menu_recentProjects": self._fill_recent_projects_menu,
+            "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
+                menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
         self._menu_builder.build(self.menuBar(), extra_menus=[("View", self._build_debug_menu())])
         # Keybindings of commands that have no menu item.
@@ -493,6 +493,7 @@ class MainWindow(QMainWindow):
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
             "menu_compareFiles": Command(self._compare_files),
+            "cmd_toolsRunCommand": Command(lambda: self._runner.show_dialog()),
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
@@ -1766,9 +1767,10 @@ class MainWindow(QMainWindow):
 
         self.right_pane.add_widget("toolbox2viewbox", "Toolbox", self._toolbox_view)
 
-        self._output_view = QPlainTextEdit()
-        self._output_view.setReadOnly(True)
-        self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._output_view)
+        self._run_pane = run.RunOutputPane()
+        self._output_view = self._run_pane.view  # the debugger's output goes here too
+        self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._run_pane)
+        self._runner = run.Runner(self, self._run_pane)
 
     def _refresh_toolbox(self):
         project_toolbox_root = None
@@ -1799,29 +1801,17 @@ class MainWindow(QMainWindow):
         QWidget.setFocus(editor)
 
     def _run_toolbox_command(self, item):
-        proc = QProcess(self)
-        proc.setProcessEnvironment(environ.process_environment())
-        if item.cwd:
-            proc.setWorkingDirectory(item.cwd)
-        proc.finished.connect(
-            lambda code, _status, proc=proc, item=item: self._on_command_finished(
-                proc, item, code
-            )
-        )
-        self._output_view.appendPlainText(f"$ {item.value}")
-        self._running_processes.append(proc)
-        proc.start("/bin/sh", ["-c", item.value])
+        """A toolbox command runs as ko.run.command does it (interpolated,
+        in the Command Output pane)."""
+        self._runner.command(item.value, cwd=item.cwd, name=item.name)
 
-    def _on_command_finished(self, proc, item, exit_code):
-        output = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
-        errors = bytes(proc.readAllStandardError()).decode("utf-8", errors="replace")
-        if output:
-            self._output_view.appendPlainText(output.rstrip("\n"))
-        if errors:
-            self._output_view.appendPlainText(errors.rstrip("\n"))
-        self._output_view.appendPlainText(f"[{item.name}] exited with code {exit_code}\n")
-        self._running_processes.remove(proc)
-        proc.deleteLater()
+    def add_command_to_toolbox(self, command, options):
+        """Run Command's Add to Toolbox (ko.toolboxes.addCommand): the
+        command string is its name."""
+        name = command.replace(os.sep, "_").strip() or "command"
+        toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
+                                  options.get("cwd", ""))
+        self._refresh_toolbox()
 
     def _show_toolbox_context_menu(self, pos):
         index = self._toolbox_view.indexAt(pos)
