@@ -36,6 +36,7 @@ from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import catalogs
+from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import tail
 from qtedit import keybindings
@@ -491,6 +492,7 @@ class MainWindow(QMainWindow):
             "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
+            "menu_compareFiles": Command(self._compare_files),
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
@@ -711,6 +713,48 @@ class MainWindow(QMainWindow):
         if path:
             tail.watch_file(path, self)
 
+    def _compare_files(self):
+        """Tools > Compare Files...: compare.xul, then the diff window."""
+        editor = self._editor()
+        current = editor.filepath if editor is not None and editor.filepath else None
+        cwd = os.path.dirname(current) if current else (self._project.base_dir if self._project else None)
+        dialog = diff_view.CompareDialog(current, cwd, parent=self)
+        if dialog.exec():
+            self.open_diff_window(*dialog.paths())
+
+    def open_diff_window(self, path1, path2):
+        window = diff_view.show_diffs(path1, path2, self)
+        if window is not None:
+            self._connect_diff_window(window)
+        return window
+
+    def _connect_diff_window(self, window):
+        window.revealRequested.connect(self._reveal_from_diff)
+        window.moveToEditorRequested.connect(self._diff_to_editor)
+
+    def _reveal_from_diff(self, path, anchor_line, anchor_col, line, col):
+        """views-diff revealPositionInEditor: open_file with a position
+        (or the selection) in the main window."""
+        self.open_file(path)
+        editor = self._editor()
+        if editor is None or editor.filepath != path:
+            return
+        def pos(ln, c):
+            start = editor.positionFromLine(ln)
+            return min(start + c, editor.lineEndPosition(ln))
+        editor.setSel(pos(anchor_line, anchor_col), pos(line, col))
+        editor.scrollCaret()
+        self.activateWindow()
+        self.raise_()
+        QWidget.setFocus(editor)
+
+    def _diff_to_editor(self, text):
+        """moveToEditor: a new Diff buffer holding the diff."""
+        editor = self.new_file("Diff")
+        editor.setText(text)
+        editor.emptyUndoBuffer()
+        editor.setSavePoint()
+
     def _about(self):
         QMessageBox.about(
             self, "About Komodo",
@@ -803,13 +847,6 @@ class MainWindow(QMainWindow):
         self._vcs_panel = None
         self.left_pane.add_widget("scc-widget", "Git", QWidget(), "code-fork", visible=False)
 
-        self._diff_view = QPlainTextEdit()
-        self._diff_view.setReadOnly(True)
-        font = self._diff_view.font()
-        font.setFamily("monospace")
-        self._diff_view.setFont(font)
-        self.bottom_pane.add_widget("diff-widget", "Diff", self._diff_view, "code", visible=False)
-
     def _refresh_vcs(self):
         if self._project is not None and vcs.is_git_repo(self._project.base_dir):
             if self._vcs_panel is None or self._vcs_panel.base_dir != self._project.base_dir:
@@ -821,13 +858,19 @@ class MainWindow(QMainWindow):
             self.left_pane.set_widget_visible("scc-widget", True)
         else:
             self.left_pane.set_widget_visible("scc-widget", False)
-            self.bottom_pane.set_widget_visible("diff-widget", False)
 
     def _show_diff(self, path, staged):
+        """The file's git diff in the diff window (as Komodo IDE's SCC
+        diff); Reveal finds its a/ and b/ paths below the repository."""
         diff_text = vcs.git_diff(self._project.base_dir, path, staged=staged)
-        self._diff_view.setPlainText(diff_text or "(no changes)")
-        self.bottom_pane.set_label("diff-widget", f"Diff: {path}")
-        self.bottom_pane.show_widget("diff-widget")
+        self.show_diff_window(diff_text or "(no changes)", f"Diff: {path}", cwd=self._project.base_dir)
+
+    def show_diff_window(self, diff, title="Diff", message=None, cwd=None):
+        """ko.launch.diff."""
+        window = diff_view.DiffWindow(diff, title, message, cwd=cwd, parent=self)
+        self._connect_diff_window(window)
+        window.show()
+        return window
 
     def _build_debugger(self):
         # Multiple simultaneous debug sessions: keyed by script path, since
@@ -2280,8 +2323,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(100, lambda: setattr(self, "_in_check_disk_files", False))
 
     def _show_unsaved_changes(self):
-        """cmd_showUnsavedChanges: the buffer against the file on disk.
-        Komodo opens its diff window; qtedit shows the Diff pane."""
+        """cmd_showUnsavedChanges: the buffer against the file on disk,
+        in the diff window."""
         editor = self._editor()
         if editor is None or not disk_check.checkable(editor):
             return
@@ -2290,9 +2333,8 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, "Show Unsaved Changes", f"Could not read {editor.filepath}:\n{exc}")
             return
-        self._diff_view.setPlainText(diff)
-        self.bottom_pane.set_label("diff-widget", f"Unsaved changes for '{editor.filepath}'")
-        self.bottom_pane.show_widget("diff-widget")
+        self.show_diff_window(diff, f"Unsaved changes for '{editor.filepath}'",
+                              cwd=os.path.dirname(editor.filepath))
 
     def _refresh_status(self):
         """ko.projects.refreshStatus: refresh the file status (git) and

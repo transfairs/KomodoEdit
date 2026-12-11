@@ -242,6 +242,50 @@ def batch_pieces(text):
         yield eol, STYLE_DEFAULT
 
 
+# Scintilla's diff lexer (SCLEX_DIFF, LexDiff.cxx ColouriseDiffLine),
+# coloured from Default.ksf's 'Diff' styles: chunkheader is
+# SCE_DIFF_HEADER, diffline SCE_DIFF_POSITION.
+DIFF_HEADER_STYLE = 9
+DIFF_POSITION_STYLE = 10
+DIFF_DELETED_STYLE = 11
+DIFF_ADDED_STYLE = 12
+DIFF_STYLES = [
+    (DIFF_HEADER_STYLE, 0xA8A0A0),  # chunkheader 11051168
+    (DIFF_POSITION_STYLE, 0x74C6F0),  # diffline 7653104
+    (DIFF_DELETED_STYLE, 0x6666CC),  # deletionline 6710988
+    (DIFF_ADDED_STYLE, 0x68BDB5),  # additionline 6864309
+]
+DIFF_COMMENT_STYLE = 1  # comments
+
+
+def diff_line_style(line):
+    """ColouriseDiffLine's choice for one line."""
+    if line.startswith(("diff ", "Index: ")):
+        return STYLE_DEFAULT  # SCE_DIFF_COMMAND: the scheme leaves it plain
+    if line.startswith("---") and not line.startswith("----"):
+        rest = line[3:]
+        if not rest.strip() or (rest[:1] == " " and rest[1:].split(",")[0].strip().isdigit() and "/" not in rest):
+            return DIFF_POSITION_STYLE  # a context diff's "--- 12,14 ----"
+        return DIFF_HEADER_STYLE
+    if line.startswith(("+++ ", "====", "***", "? ")):
+        return DIFF_HEADER_STYLE
+    if line[:1] == "@" or line[:1].isdigit():
+        return DIFF_POSITION_STYLE
+    if line[:1] in ("-", "<"):
+        return DIFF_DELETED_STYLE
+    if line[:1] in ("+", ">"):
+        return DIFF_ADDED_STYLE
+    if line[:1] in (" ", "!", ""):
+        return STYLE_DEFAULT
+    return DIFF_COMMENT_STYLE
+
+
+def diff_pieces(text):
+    """(text, style id) pieces for a diff, a whole line at a time."""
+    for line in text.splitlines(True):
+        yield line, diff_line_style(line.rstrip("\r\n"))
+
+
 def _style_id_for(token_type):
     for token, style_id, _color in TOKEN_STYLES:
         if token_type in token:
@@ -405,6 +449,8 @@ class CodeEditor(ScintillaEdit):
         self.setExtraDescent(LINE_SPACING - LINE_SPACING // 2)
         self.styleClearAll()
         for _token, style_id, color in TOKEN_STYLES:
+            self.styleSetFore(style_id, color)
+        for style_id, color in DIFF_STYLES:
             self.styleSetFore(style_id, color)
 
         self.styleSetFore(Scintilla.StylesCommon.LineNumber, MARGIN_FOREGROUND)
@@ -881,6 +927,9 @@ class CodeEditor(ScintillaEdit):
             elif self.language_name() == "Batch":
                 udl_spans = None
                 pieces = batch_pieces(text)
+            elif self.language_name() == "Diff":
+                udl_spans = None
+                pieces = diff_pieces(text)
             else:
                 udl_spans = None
                 tokens = list(self._lexer.get_tokens(text))
