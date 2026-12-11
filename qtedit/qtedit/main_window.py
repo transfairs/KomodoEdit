@@ -37,6 +37,7 @@ from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import help_menu
+from qtedit import tail
 from qtedit import keybindings
 from qtedit import environ
 from qtedit import mapped_uris
@@ -487,6 +488,9 @@ class MainWindow(QMainWindow):
             "cmd_helpAbout": Command(self._about),
             "cmd_helpHelp": Command(lambda: help_menu.open_url(help_menu.help_url())),
             "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
+            "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
+            # Tools
+            "cmd_toolsWatchFile": Command(self._watch_file),
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
@@ -697,6 +701,15 @@ class MainWindow(QMainWindow):
             match = editor.braceMatch(pos - 1, 0)
         if match >= 0:
             editor.gotoPos(match)
+
+    def _watch_file(self):
+        """ko.launch.watchLocalFile: a file picked (from the current
+        file's directory) in a Watch File Viewer."""
+        editor = self._editor()
+        start = os.path.dirname(editor.filepath) if editor is not None and editor.filepath else ""
+        path, _ = QFileDialog.getOpenFileName(self, "Open File", start)
+        if path:
+            tail.watch_file(path, self)
 
     def _about(self):
         QMessageBox.about(

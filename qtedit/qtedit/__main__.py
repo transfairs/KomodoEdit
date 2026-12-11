@@ -56,6 +56,9 @@ def main():
     # e.g. "-c" or "__main__" depending on how the app was launched.
     app.setApplicationName("qtedit")
     app.setOrganizationName("qtedit")
+    # Komodo's pystderr.log, for Help > Troubleshooting > View Log File.
+    from qtedit import tail
+    tail.start_log()
     # Matches DESKTOP_FILE_ID above so Wayland/GNOME can resolve this
     # running instance back to the .desktop file _ensure_desktop_file()
     # just wrote (Dock/App-Grid icon resolution, see its docstring).
