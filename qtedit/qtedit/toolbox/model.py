@@ -14,10 +14,15 @@ import json
 import os
 from dataclasses import dataclass, field
 
+import re
+import shutil
+
 ITEM_EXTENSION = ".komodotool"
+CLEAN_EXTENSION = ".ktf"  # koToolbox2.TOOL_EXTENSION_CLEAN
 SNIPPET = "snippet"
 COMMAND = "command"
 MACRO = "macro"
+TEMPLATE = "template"
 # koToolbox2 macro defaults (macros.js saveToToolbox).
 _MACRO_FIELDS = {"language": "JavaScript", "async": False, "trigger_enabled": False,
                  "trigger": "trigger_postopen"}
@@ -30,6 +35,7 @@ class ToolboxItem:
     value: str
     cwd: str = ""
     path: str = ""
+    language: str = ""
 
 
 @dataclass
@@ -64,24 +70,71 @@ def ensure_default_toolbox(root_path):
             json.dump(data, f, indent=2)
 
 
+TOOL_META_START = "komodo tool: "
+_META_RE = re.compile(r"(\w+):\s*(.*)\n")
+
+
+def read_clean_data(text, path=""):
+    """koToolbox2.DataParser.readCleanData, without "komodo meta"
+    sub-sections: the "komodo tool: <name>" line (within the first two),
+    its "===" underline, "key: value" lines in the language's comments up
+    to the closing "===" line, then the value. None if it isn't a tool."""
+    data = {"value": "", "is_clean": "true"}
+    lines = text.splitlines(keepends=True)
+    start = None
+    for num, line in enumerate(lines[:2]):
+        at = line.lower().find(TOOL_META_START)
+        if at != -1:
+            data["name"] = line[at + len(TOOL_META_START):]
+            start = num + 2  # skip the underline
+            break
+    if start is None:
+        return None
+    i = start
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        match = _META_RE.search(line if line.endswith("\n") else line + "\n")
+        if match:
+            data[match.group(1)] = match.group(2)
+        elif "===" in line:
+            break
+    data["value"] = "".join(lines[i:])
+    data["name"] = (data.get("name") or os.path.splitext(os.path.basename(path))[0]).strip()
+    return data
+
+
+def _read_data(path):
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    if path.endswith(CLEAN_EXTENSION):
+        return read_clean_data(text, path)
+    return json.loads(text)
+
+
 def _parse_item(path):
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = _read_data(path)
     except (OSError, ValueError):
         return None
-    item_type = data.get("type")
-    if item_type not in (SNIPPET, COMMAND, MACRO):
+    if not data:
         return None
+    item_type = data.get("type")
+    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE):
+        return None
+    if item_type != TEMPLATE and path.endswith(CLEAN_EXTENSION):
+        return None  # clean-format snippets carry markup not handled here
     if item_type == MACRO and data.get("language", "JavaScript") != "JavaScript":
         return None  # Python macros need Komodo's XPCOM API
-    value_list = data.get("value") or [""]
+    value = data.get("value") or [""]
     return ToolboxItem(
         name=data.get("name", os.path.basename(path)),
         type=item_type,
-        value="\n".join(value_list),  # koTools writes value.splitlines()
+        # koTools writes value.splitlines(); clean files hold the text.
+        value=value if isinstance(value, str) else "\n".join(value),
         cwd=data.get("cwd", ""),
         path=path,
+        language=data.get("language", ""),
     )
 
 
@@ -97,14 +150,18 @@ def scan_toolbox(root_path):
         full_path = os.path.join(root_path, entry)
         if os.path.isdir(full_path):
             folder.folders.append(scan_toolbox(full_path))
-        elif entry.endswith(ITEM_EXTENSION):
+        elif entry.endswith((ITEM_EXTENSION, CLEAN_EXTENSION)):
             item = _parse_item(full_path)
             if item is not None:
                 folder.items.append(item)
     return folder
 
 
-def _item_data(name, item_type, value, cwd):
+def _item_data(name, item_type, value, cwd, language=""):
+    if item_type == TEMPLATE:
+        # views.p.js do_cmd_saveAsTemplate's attributes.
+        return {"name": name, "type": item_type, "value": value.splitlines(), "language": language,
+                "treat_as_ejs": "false", "lang_default": "false"}
     if item_type == MACRO:
         return {"name": name, "type": item_type, "value": value.splitlines(), **_MACRO_FIELDS}
     data = {"name": name, "type": item_type, "value": [value]}
@@ -113,21 +170,69 @@ def _item_data(name, item_type, value, cwd):
     return data
 
 
-def create_item(folder_path, name, item_type, value="", cwd=""):
+def create_item(folder_path, name, item_type, value="", cwd="", language=""):
     """Write a new `.komodotool` file and return its path."""
-    data = _item_data(name, item_type, value, cwd)
+    data = _item_data(name, item_type, value, cwd, language)
     path = os.path.join(folder_path, name + ITEM_EXTENSION)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     return path
 
 
-def update_item(path, name, item_type, value, cwd=""):
+def update_item(path, name, item_type, value, cwd="", language=""):
     """Overwrite an existing item file's content in place -- the path/
-    filename stays the same, renaming isn't supported here."""
-    data = _item_data(name, item_type, value, cwd)
+    filename stays the same, renaming isn't supported here. A clean
+    (.ktf) file keeps its header and gets the new value after it."""
+    if path.endswith(CLEAN_EXTENSION):
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+        lines = text.splitlines(keepends=True)
+        data = read_clean_data(text, path)
+        head = len(lines) - len(data["value"].splitlines(keepends=True)) if data["value"] else len(lines)
+        header = "".join(lines[:head])
+        if not header.endswith("\n"):
+            header += "\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(header + value)
+        return
+    data = _item_data(name, item_type, value, cwd, language)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+
+
+FILE_TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))), "src", "samples", "tools", "File Templates")
+_TEMPLATES_IMPORTED = ".file-templates-imported"
+
+
+def import_file_templates(root_path, src_dir=FILE_TEMPLATES_DIR):
+    """koToolbox2 _import_files_templates: Komodo's "File Templates"
+    folder copied into the toolbox, once (a marker file remembers it, so
+    a deleted folder stays deleted)."""
+    marker = os.path.join(root_path, _TEMPLATES_IMPORTED)
+    if os.path.exists(marker) or not os.path.isdir(src_dir):
+        return False
+    dest = os.path.join(root_path, "File Templates")
+    if not os.path.exists(dest):
+        shutil.copytree(src_dir, dest, ignore=shutil.ignore_patterns(".consign"))
+    with open(marker, "w", encoding="utf-8"):
+        pass
+    return True
+
+
+def templates(folder):
+    """Every TEMPLATE item below a scan_toolbox() folder, as
+    (folder names, item)."""
+    found = []
+
+    def walk(node, trail):
+        for item in node.items:
+            if item.type == TEMPLATE:
+                found.append((trail, item))
+        for sub in node.folders:
+            walk(sub, trail + [sub.name])
+    walk(folder, [])
+    return found
 
 
 def create_folder(parent_path, name):

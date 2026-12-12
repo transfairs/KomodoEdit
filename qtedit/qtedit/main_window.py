@@ -41,6 +41,7 @@ from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
+from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
 from qtedit import preview
 from qtedit import printing
@@ -369,6 +370,8 @@ class MainWindow(QMainWindow):
             # File
             "cmd_new": Command(self.new_file),
             "cmd_newTab": Command(self.open_quickstart),
+            "cmd_newTemplate": Command(self._new_from_template),
+            "cmd_saveAsTemplate": Command(self._save_as_template, enabled=has_editor),
             "cmd_open": Command(self.open_file_dialog),
             "cmd_bufferClose": Command(lambda: self._close_tab(self.tabs.currentIndex())),
             "cmd_bufferCloseOthers": Command(self._close_other_tabs),
@@ -2116,6 +2119,7 @@ class MainWindow(QMainWindow):
         )
         self._toolbox_root = os.path.join(config_dir, "toolbox")
         toolbox_model.ensure_default_toolbox(self._toolbox_root)
+        toolbox_model.import_file_templates(self._toolbox_root)
         self._session_path = os.path.join(config_dir, session.FILENAME)
         self._breakpoints_path = os.path.join(config_dir, breakpoint_store.FILENAME)
 
@@ -2154,6 +2158,8 @@ class MainWindow(QMainWindow):
             self._run_toolbox_command(item)
         elif item.type == toolbox_model.MACRO:
             self._run_macro(item.value, item.name)
+        elif item.type == toolbox_model.TEMPLATE:
+            self._use_template(item)
 
     def _insert_snippet(self, item):
         editor = self._editor()
@@ -2164,6 +2170,40 @@ class MainWindow(QMainWindow):
         new_pos = pos + len(item.value.encode("utf-8"))
         editor.setSel(new_pos, new_pos)
         QWidget.setFocus(editor)
+
+    def _use_template(self, item):
+        """peTemplate.js useTemplate: into the current buffer if it is an
+        empty editor, else into a new one in the template's language."""
+        editor = self._editor()
+        if editor is None or editor.toolbox_item is not None or editor.length():
+            editor = self.new_file(item.language or None)
+        editor.beginUndoAction()
+        editor.insertText(0, item.value)
+        editor.endUndoAction()
+        editor.gotoPos(0)
+        QWidget.setFocus(editor)
+        return editor
+
+    def _new_from_template(self):
+        """ko.projects.chooseTemplate."""
+        found = toolbox_model.templates(toolbox_model.scan_toolbox(self._toolbox_root))
+        dialog = TemplateChoiceDialog(found, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected() is not None:
+            self._use_template(dialog.selected())
+
+    def _save_as_template(self):
+        """views.p.js do_cmd_saveAsTemplate: the buffer as a template in
+        the toolbox's root, then the toolbox shown."""
+        editor = self._editor()
+        if editor is None:
+            return
+        name = prompt("Enter name for new template", "", "Saving New Template ..", parent=self)
+        if not name:
+            return
+        toolbox_model.create_item(self._toolbox_root, name, toolbox_model.TEMPLATE,
+                                  editor.current_text(), language=editor.language_name() or "")
+        self._refresh_toolbox()
+        self.right_pane.show_widget("toolbox2viewbox")
 
     def _run_toolbox_command(self, item):
         """A toolbox command runs as ko.run.command does it (interpolated,
@@ -2228,7 +2268,7 @@ class MainWindow(QMainWindow):
         # editor is available; commands stay on a small properties-style
         # dialog (legacy has no in-editor command-edit path at all, only
         # "Edit Properties").
-        if item.type in (toolbox_model.SNIPPET, toolbox_model.MACRO):
+        if item.type in (toolbox_model.SNIPPET, toolbox_model.MACRO, toolbox_model.TEMPLATE):
             self._open_snippet_editor(item)
             return
         dialog = ToolboxItemDialog(
@@ -2259,7 +2299,9 @@ class MainWindow(QMainWindow):
         editor.toolbox_item = item
         if item.type == toolbox_model.MACRO:
             editor.set_lexer_by_name("JavaScript")
-        kind = "Macro" if item.type == toolbox_model.MACRO else "Snippet"
+        elif item.type == toolbox_model.TEMPLATE and item.language:
+            editor.set_lexer_by_name(item.language)
+        kind = {toolbox_model.MACRO: "Macro", toolbox_model.TEMPLATE: "Template"}.get(item.type, "Snippet")
         index = self._add_editor_tab(editor, f"{kind}: {item.name}")
         self.tabs.setTabToolTip(index, item.path)
         self.tabs.setCurrentIndex(index)
@@ -2908,7 +2950,7 @@ class MainWindow(QMainWindow):
         item = editor.toolbox_item
         if item is not None:
             new_value = editor.current_text()
-            toolbox_model.update_item(item.path, item.name, item.type, new_value, item.cwd)
+            toolbox_model.update_item(item.path, item.name, item.type, new_value, item.cwd, item.language)
             item.value = new_value
             editor.setSavePoint()
             return True
