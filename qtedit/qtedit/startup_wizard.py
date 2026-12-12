@@ -5,9 +5,9 @@ Analytics; where to go next), Back/Next/Finish/Cancel at the bottom, the
 prefs written on Finish. Shown by itself when qtedit starts with a new
 profile (no prefs.json yet), as Komodo does.
 
-The fields for what qtedit doesn't do yet stay visible but disabled:
-color schemes (qtedit draws Default only), Classic Mode, native window
-borders, auto fill-ups, wrapping a selection in typed delimiters, and
+The color scheme sets the editor's scheme (qtedit's chrome keeps the
+Komodo skin). The fields for what qtedit doesn't do yet stay visible
+but disabled: Classic Mode, native window borders, auto fill-ups, wrapping a selection in typed delimiters, and
 the analytics opt-in (qtedit sends nothing). Komodo's Linux build skips
 the scheme preview, and so does this one. The browser goes to the
 "browser" pref that opening URLs reads (Komodo's wizard wrote
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import help_menu, keybindings, minimap, preview
+from qtedit import help_menu, keybindings, minimap, preview, schemes
 from qtedit.prefs import get_global_prefs
 from qtedit.skin import qss
 from qtedit.skin.menulist import Menulist
@@ -159,8 +159,10 @@ class StartupWizard(QDialog):
         prefs = self.prefs
         f = self.fields
         scheme = Menulist()
-        scheme.addItem("Default", "Default")
-        f["colorScheme"] = _unsupported(scheme)
+        schemes.fill_combo(scheme)
+        index = scheme.findData(prefs.get(schemes.PREF) or schemes.DEFAULT_NAME)
+        scheme.setCurrentIndex(max(index, 0))
+        f["colorScheme"] = scheme
         self._check("classicMode", "Classic Mode (I'm happy with the way things were)",
                     prefs.get("ui.classic.mode"), supported=False)
         self._check("nativeBorders", "Use native window borders", not prefs.get("ui.hide.chrome"),
@@ -278,6 +280,8 @@ class StartupWizard(QDialog):
     def accept(self):
         """onFinish: the supported fields' prefs."""
         f, prefs = self.fields, self.prefs
+        if f["colorScheme"].currentData():
+            prefs.set(schemes.PREF, f["colorScheme"].currentData())
         prefs.set(keybindings.PREF, f["keybinding"].currentData())
         prefs.set("browser", f["browser"].currentData())
         prefs.set(minimap.PREF, f["minimap"].isChecked())

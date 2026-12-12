@@ -176,7 +176,21 @@ def mixed_eol_results(text, expected):
 # Display (lintDisplay.js) ----------------------------------------------------
 
 def setup_indicators(ed):
-    for indicator, style in INDICATOR_STYLES.items():
+    """The scheme's linter_error/linter_warning indicators (Default.ksf's
+    when the scheme has none)."""
+    from qtedit import schemes
+    scheme = schemes.current(getattr(ed, "prefs", None))
+    for name, indicator in (("linter_error", DECORATOR_ERROR), ("linter_warning", DECORATOR_WARNING)):
+        indic = scheme.indicator(name)
+        if indic is not None:
+            style, color, alpha, outline, under = indic
+            ed.indicSetStyle(indicator, style)
+            ed.indicSetFore(indicator, color)
+            ed.indicSetAlpha(indicator, alpha)
+            ed.indicSetOutlineAlpha(indicator, outline)
+            ed.indicSetUnder(indicator, under)
+            continue
+        style = INDICATOR_STYLES[indicator]
         ed.indicSetStyle(indicator, style["style"])
         ed.indicSetFore(indicator, style["color"])
         ed.indicSetAlpha(indicator, style["alpha"])

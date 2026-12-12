@@ -35,8 +35,9 @@ import re
 LANGUAGES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12",
                               "languages.json")
 SOFT_CHAR_INDICATOR = 17  # soft_chars.INDICATOR (koILintResult.DECORATOR_SOFT_CHAR)
-COMMENT_STYLE = 1  # editor.TOKEN_STYLES / udl.styles: comments
-STRING_STYLE = 2  # strings and regexes
+COMMENT_STYLE = 1  # schemes.STYLE_COMMON_NAMES: comments
+STRING_STYLE = 2  # strings
+REGEX_STYLE = 16  # regex, a string as far as indenting goes
 # KoLanguageBase.matchingSoftChars
 MATCHING_CHARS = {"(": ")", "{": "}", "[": "]", '"': '"', "'": "'"}
 # KoLanguageBase.firstWordRE
@@ -74,7 +75,7 @@ def _text(ed, start, end):
 
 
 def _is_code(ed, pos):
-    return ed.styleAt(pos) not in (COMMENT_STYLE, STRING_STYLE)
+    return ed.styleAt(pos) not in (COMMENT_STYLE, STRING_STYLE, REGEX_STYLE)
 
 
 def _indent_width(ed):
@@ -496,7 +497,7 @@ def guess_indentation(ed, tab_width):
             continue
         indent_end = ed.lineIndentPosition(line)
         real_end = start + len(text.rstrip().encode("utf-8"))
-        styles = (COMMENT_STYLE, STRING_STYLE)
+        styles = (COMMENT_STYLE, STRING_STYLE, REGEX_STYLE)
         if ed.styleAt(indent_end) in styles or ed.styleAt(real_end) in styles:
             continue
         width = ed.lineIndentation(line)

@@ -1,5 +1,5 @@
-"""Maps Komodo's UDL style-number space to the small set of Scintilla style
-ids editor.py already has colors for (see TOKEN_STYLES in editor.py).
+"""Maps Komodo's UDL style-number space to qtedit's Scintilla style ids
+(schemes.STYLE_COMMON_NAMES).
 
 The SCE_UDL_* constants (src/scintilla/include/SciLexer.h:1832-1886) are a
 single, fixed enum shared by *every* UDL language regardless of which .udl
@@ -15,22 +15,21 @@ the M/CSS/CSL/TPL entries are transcribed directly from the same enum but
 untested against a real markup/template UDL language yet.
 """
 
-# Semantic category -> editor.py Scintilla style id (see editor.py's
-# TOKEN_STYLES and STYLE_DEFAULT). Categories without a close existing match
-# fall back to a reasonable neighbor rather than inventing new colors.
+# Semantic category -> qtedit style id (schemes.STYLE_COMMON_NAMES names
+# the scheme style each is drawn with).
 CATEGORY_STYLE_ID = {
     "default": 32,  # STYLE_DEFAULT
-    "comment": 1,
-    "string": 2,
-    "number": 3,
-    "keyword": 4,
-    "identifier": 32,  # no dedicated color yet; render as plain text
-    "operator": 7,
-    "variable": 8,
-    "regex": 2,
-    "tag": 6,
-    "attribute": 5,
-    "entity": 8,
+    "comment": 1,  # comments
+    "string": 2,  # strings
+    "number": 3,  # numbers
+    "keyword": 4,  # keywords
+    "identifier": 19,  # identifiers
+    "operator": 7,  # operators
+    "variable": 8,  # variables
+    "regex": 16,  # regex
+    "tag": 13,  # tags
+    "attribute": 14,  # attribute name
+    "entity": 8,  # variables
 }
 
 # SCE_UDL_M_* (markup family, style numbers 0-14)

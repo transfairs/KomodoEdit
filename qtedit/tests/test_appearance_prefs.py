@@ -76,6 +76,18 @@ class AppearancePanelTestCase(unittest.TestCase):
         self.assertEqual(self.prefs.get("editor-font"), family)
         self.assertEqual(self.prefs.get("editor-font-size"), 14)
 
+    def test_editor_scheme_list(self):
+        combo = self.e["editor-scheme"]
+        self.assertTrue(combo.isEnabled())
+        self.assertEqual(combo.currentData(), "Default")
+        self.assertFalse(self.e["interface-scheme"].isEnabled())  # not supported
+        names = [combo.itemData(i) for i in range(combo.count()) if combo.itemData(i)]
+        self.assertIn("Monokai", names)
+        self.assertLess(names.index("Monokai"), names.index("Classic"))  # dark first
+        combo.setCurrentIndex(combo.findData("Monokai"))
+        self.dialog.accept()
+        self.assertEqual(self.prefs.get("editor-scheme"), "Monokai")
+
 
 if __name__ == "__main__":
     unittest.main()

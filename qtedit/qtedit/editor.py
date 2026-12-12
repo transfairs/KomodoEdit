@@ -23,7 +23,7 @@ from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
 from qtedit import editor_commands, folding, indentation, lint, soft_chars, xml_indent
-from qtedit import file_associations
+from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
 from qtedit.udl.interpreter import FOLD_LEVEL_BASE, UDLInterpreter
@@ -106,16 +106,8 @@ STYLE_DEFAULT = 32
 _CARET_POLICY = Scintilla.CaretPolicy.Slop | Scintilla.CaretPolicy.Strict | Scintilla.CaretPolicy.Even
 INDENT_GUIDES = Scintilla.IndentView.Real
 
-# Scintilla has no theme concept of its own -- every colour is set
-# explicitly per style, so unlike the rest of the (Qt-themed) UI, the editor
-# surface stays whatever we hardcode here regardless of dark/light mode.
-# Komodo's legacy Mozilla/XUL build did the same (its skins set editor
-# colours directly). These values are Komodo's actual shipped default
-# scheme (src/schemes/color_schemes/Default.ksf), not an invented palette --
-# converted from that file's decimal BGR integers (Scintilla's native
-# colour order) to the 0xBBGGRR hex this module already uses.
-BACKGROUND = 0x332C2C  # default_fixed.back
-FOREGROUND = 0xFFFFFF  # identifiers / default_fixed.fore
+# The editor's colors and fonts come from the color scheme (schemes.py,
+# apply_scheme); the constants below are Default.ksf's, for what has none.
 # Margin numbers follow Komodo's own layout (SciMoz/ISciMoz.template.idl):
 # 0 symbols (breakpoints, bookmarks), 1 line numbers, 3 folding.
 BREAKPOINT_MARGIN = 0
@@ -130,8 +122,6 @@ FOLD_MARGIN = 3
 # koDocumentSettingsManager._apply_editFoldStyle: 15px, and only for
 # languages that can fold at all (here: UDL-lexed buffers).
 FOLD_MARGIN_WIDTH = 15
-FOLD_MARGIN_COLOR = 0x332C2C  # Colors.foldMarginColor
-FOLD_MARKERS_FORE, FOLD_MARKERS_BACK = 0x242020, 0x332C2C  # Default.ksf 'fold markers'
 _M, _O = Scintilla.MarkerSymbol, Scintilla.MarkerOutline
 FOLD_MARKERS = (_O.FolderEnd, _O.FolderOpenMid, _O.FolderMidTail, _O.FolderTail, _O.FolderSub,
                 _O.Folder, _O.FolderOpen)
@@ -157,14 +147,6 @@ EDITOR_FONT_FACES = [
 ]
 EDITOR_FONT_SIZE = 11
 
-MARGIN_BACKGROUND = 0x242020  # linenumbers.back == Colors.caretLineBack
-MARGIN_FOREGROUND = 0x969896  # linenumbers.fore
-SELECTION_BACKGROUND = 0x4C4444  # Colors.selBack
-CARET_COLOR = 0xFFFFFF
-# Default.ksf: bracehighlight {'back': 4998212, 'fore': 16777215},
-# bracebad {'fore': 11051168}.
-BRACE_LIGHT_FORE, BRACE_LIGHT_BACK = 0xFFFFFF, 0x4C4444
-BRACE_BAD_FORE = 0xA8A0A0
 # views-buffer.xml _onUpdateUI: brace matching 200ms after the last update.
 BRACE_MATCH_DELAY_MS = 200
 
@@ -175,17 +157,24 @@ BRACE_MATCH_DELAY_MS = 200
 # SilverCity ScintillaConstants.SCE_UDL_SSL_COMMENTBLOCK
 UDL_SSL_COMMENTBLOCK = 41
 
+# Pygments token -> qtedit style id (schemes.STYLE_COMMON_NAMES gives the
+# scheme style each id is drawn with). More specific tokens first.
 TOKEN_STYLES = [
-    (Token.Comment, 1, 0x776E65),  # comments
-    (Token.String, 2, 0x63E8C6),  # strings
-    (Token.Number, 3, 0x5EC4DB),  # numbers
-    (Token.Keyword, 4, 0x2EACDD),  # keywords
-    (Token.Name.Function, 5, 0xBEA281),  # functions
-    # Komodo's scheme has no dedicated class colour; keywords2 (its
-    # secondary-keyword colour) is the closest semantic match.
-    (Token.Name.Class, 6, 0x446AFF),  # keywords2
-    (Token.Operator, 7, 0xFF8A3F),  # operators
-    (Token.Name.Builtin, 8, 0xBEA281),  # functions
+    (Token.Comment.Preproc, 18),  # preprocessor
+    (Token.Comment, 1),  # comments
+    (Token.String.Regex, 16),  # regex
+    (Token.String, 2),  # strings
+    (Token.Number, 3),  # numbers
+    (Token.Keyword, 4),  # keywords
+    (Token.Name.Function, 5),  # functions
+    (Token.Name.Class, 6),  # classes
+    (Token.Name.Tag, 13),  # tags
+    (Token.Name.Attribute, 14),  # attribute name
+    (Token.Operator, 7),  # operators
+    (Token.Punctuation, 7),  # operators, as Scintilla's lexers have it
+    (Token.Name.Builtin.Pseudo, STYLE_DEFAULT),  # self: plain, as in LexPython
+    (Token.Name.Builtin, 17),  # keywords2 (LexPython's second keyword list)
+    (Token.Name.Variable, 8),  # variables
 ]
 
 
@@ -250,12 +239,6 @@ DIFF_HEADER_STYLE = 9
 DIFF_POSITION_STYLE = 10
 DIFF_DELETED_STYLE = 11
 DIFF_ADDED_STYLE = 12
-DIFF_STYLES = [
-    (DIFF_HEADER_STYLE, 0xA8A0A0),  # chunkheader 11051168
-    (DIFF_POSITION_STYLE, 0x74C6F0),  # diffline 7653104
-    (DIFF_DELETED_STYLE, 0x6666CC),  # deletionline 6710988
-    (DIFF_ADDED_STYLE, 0x68BDB5),  # additionline 6864309
-]
 DIFF_COMMENT_STYLE = 1  # comments
 
 
@@ -288,7 +271,7 @@ def diff_pieces(text):
 
 
 def _style_id_for(token_type):
-    for token, style_id, _color in TOKEN_STYLES:
+    for token, style_id in TOKEN_STYLES:
         if token_type in token:
             return style_id
     return STYLE_DEFAULT
@@ -357,11 +340,23 @@ def effective_font(font_list):
     return stack[-1] if stack else _editor_font()
 
 
-def editor_font_settings(prefs):
+def editor_font_settings(prefs, scheme=None):
     """koScintillaSchemeService: the scheme's default_fixed face, size and
     lineSpacing, unless editor-font-defer is off: then the prefs'."""
     if prefs is None or prefs.get("editor-font-defer", True):
-        return _editor_font(), EDITOR_FONT_SIZE, LINE_SPACING
+        if scheme is None:
+            return _editor_font(), EDITOR_FONT_SIZE, LINE_SPACING
+        default = scheme.default_style()
+        try:
+            size = int(default.get("size") or EDITOR_FONT_SIZE)
+        except (TypeError, ValueError):
+            size = EDITOR_FONT_SIZE
+        try:
+            spacing = int(float(default.get("lineSpacing", LINE_SPACING)))
+        except (TypeError, ValueError):
+            spacing = LINE_SPACING
+        face = effective_font(default.get("face")) if default.get("face") else _editor_font()
+        return face, size, spacing
     try:
         size = int(prefs.get("editor-font-size", EDITOR_FONT_SIZE))
     except (TypeError, ValueError):
@@ -431,39 +426,9 @@ class CodeEditor(ScintillaEdit):
         self.edit_generation = 0
 
         self.setCodePage(SC_CP_UTF8)
-        # styleClearAll() copies STYLE_DEFAULT's current attributes to every
-        # style, so it must run *after* the default fore/back are set, not
-        # before -- otherwise every style (including the token overrides
-        # below) inherits Scintilla's built-in white background instead.
-        self.styleSetFore(STYLE_DEFAULT, FOREGROUND)
-        self.styleSetBack(STYLE_DEFAULT, BACKGROUND)
-        self.styleSetFont(STYLE_DEFAULT, _editor_font())
-        self.styleSetSize(STYLE_DEFAULT, EDITOR_FONT_SIZE)
-        # Same split as koScintillaSchemeService: floor above, ceil below.
-        # Komodo's GTK Scintilla also rounds the font's ascent and descent
-        # up separately, while the Qt platform layer rounds their sum
-        # (DejaVu Sans Mono 11pt: 14 + 4 = 18 vs round(17.45) = 17). The
-        # lost pixel is the ascent's (pixel-compared: the text sat 1px
-        # high), so the difference goes above, for Komodo's 20px line
-        # pitch and baseline.
-        self.setExtraAscent(LINE_SPACING // 2 + _gtk_line_height_correction())
-        self.setExtraDescent(LINE_SPACING - LINE_SPACING // 2)
-        self.styleClearAll()
-        for _token, style_id, color in TOKEN_STYLES:
-            self.styleSetFore(style_id, color)
-        for style_id, color in DIFF_STYLES:
-            self.styleSetFore(style_id, color)
-
-        self.styleSetFore(Scintilla.StylesCommon.LineNumber, MARGIN_FOREGROUND)
-        self.styleSetBack(Scintilla.StylesCommon.LineNumber, MARGIN_BACKGROUND)
-        self.styleSetSize(Scintilla.StylesCommon.LineNumber, LINE_NUMBER_FONT_SIZE)
-        self.setCaretFore(CARET_COLOR)
-        self.setCaretLineVisible(True)
-        self.setCaretLineBack(MARGIN_BACKGROUND)
-        self.setSelBack(True, SELECTION_BACKGROUND)
-        self.styleSetFore(Scintilla.StylesCommon.BraceLight, BRACE_LIGHT_FORE)
-        self.styleSetBack(Scintilla.StylesCommon.BraceLight, BRACE_LIGHT_BACK)
-        self.styleSetFore(Scintilla.StylesCommon.BraceBad, BRACE_BAD_FORE)
+        # The colors and fonts come from the color scheme (apply_scheme,
+        # once the prefs are in place below).
+        self._scheme_applied = None
         self._brace_timer = QTimer(self)
         self._brace_timer.setSingleShot(True)
         self._brace_timer.setInterval(BRACE_MATCH_DELAY_MS)
@@ -486,10 +451,8 @@ class CodeEditor(ScintillaEdit):
         )
         self.markerDefine(Scintilla.MarkerSymbol.Circle, MARKER_BREAKPOINT)
         self.markerSetBack(MARKER_BREAKPOINT, BREAKPOINT_COLOR)
-        self.markerSetFore(MARKER_BREAKPOINT, FOREGROUND)
         self.markerDefine(Scintilla.MarkerSymbol.Circle, MARKER_BREAKPOINT_COND)
         self.markerSetBack(MARKER_BREAKPOINT_COND, BREAKPOINT_COND_COLOR)
-        self.markerSetFore(MARKER_BREAKPOINT_COND, FOREGROUND)
         # Komodo's bookmark pixmap shares the symbol margin.
         editor_commands.setup_bookmark_marker(self, BREAKPOINT_MARGIN)
 
@@ -507,14 +470,6 @@ class CodeEditor(ScintillaEdit):
         self.setMarginTypeN(FOLD_MARGIN, Scintilla.MarginType.Symbol)
         self.setMarginWidthN(FOLD_MARGIN, 0)
         self.setMarginMaskN(FOLD_MARGIN, Scintilla.MaskFolders)
-        self.setFoldMarginColour(True, FOLD_MARGIN_COLOR)
-        self.setFoldMarginHiColour(True, FOLD_MARGIN_COLOR)
-        # koScintillaSchemeService: Default.ksf's 'fold markers' colors on
-        # every folding marker, passed swapped as Komodo does ("Scintilla
-        # swaps the fore and back colors for margins").
-        for marker in FOLD_MARKERS:
-            self.markerSetFore(marker, FOLD_MARKERS_BACK)
-            self.markerSetBack(marker, FOLD_MARKERS_FORE)
         self._fold_style = "none"
         # Let Scintilla handle margin clicks/line show-hide itself instead
         # of routing SCN_MARGINCLICK through marginClicked (which this
@@ -602,15 +557,94 @@ class CodeEditor(ScintillaEdit):
         """The editor font prefs (Appearance): every style's face and size
         (line numbers keep their own size), and the line spacing split
         floor above, ceil below."""
-        face, size, spacing = editor_font_settings(prefs)
+        face, size, spacing = editor_font_settings(prefs, schemes.current(prefs))
         for style in range(Scintilla.StylesCommon.Max + 1):
             self.styleSetFont(style, face)
             if style != Scintilla.StylesCommon.LineNumber:
                 self.styleSetSize(style, size)
+        # Same split as koScintillaSchemeService: floor above, ceil below.
+        # Komodo's GTK Scintilla also rounds the font's ascent and descent
+        # up separately, while the Qt platform layer rounds their sum
+        # (DejaVu Sans Mono 11pt: 14 + 4 = 18 vs round(17.45) = 17). The
+        # lost pixel is the ascent's (pixel-compared: the text sat 1px
+        # high), so the difference goes above, for Komodo's 20px line
+        # pitch and baseline.
         self.setExtraAscent(spacing // 2 + _gtk_line_height_correction(face, size))
         self.setExtraDescent(spacing - spacing // 2)
+        self._update_line_number_margin()
+
+    def _set_style(self, style_id, style, default, always=False):
+        """applyScheme's setters for one style: what differs from the
+        default (everything for linenumbers and fold markers)."""
+        for aspect, setter in (("fore", self.styleSetFore), ("back", self.styleSetBack),
+                               ("bold", self.styleSetBold), ("italic", self.styleSetItalic),
+                               ("eolfilled", self.styleSetEOLFilled)):
+            value = style.get(aspect)
+            if value is not None and (always or value != default.get(aspect)):
+                setter(style_id, int(value) if aspect in ("fore", "back") else bool(value))
+
+    def apply_scheme(self):
+        """koScintillaSchemeService.applyScheme: the editor-scheme pref's
+        colors for this view's language."""
+        scheme = schemes.current(self._prefs)
+        language = self.language_name()
+        self._scheme_applied = (scheme, language)
+        default = scheme.default_style(language)
+        # styleClearAll() copies STYLE_DEFAULT's attributes to every style,
+        # so the default goes first.
+        self.styleSetFore(STYLE_DEFAULT, int(default.get("fore", 0)))
+        self.styleSetBack(STYLE_DEFAULT, int(default.get("back", 0xFFFFFF)))
+        self.styleSetBold(STYLE_DEFAULT, bool(default.get("bold")))
+        self.styleSetItalic(STYLE_DEFAULT, bool(default.get("italic")))
+        self.styleSetEOLFilled(STYLE_DEFAULT, bool(default.get("eolfilled")))
+        self.styleClearAll()
+        for style_id, name in schemes.STYLE_COMMON_NAMES.items():
+            self._set_style(style_id, scheme.style(name, language), default)
+        for style_id, name in schemes.DIFF_COMMON_NAMES.items():
+            self._set_style(style_id, scheme.style(name, "Diff"), default)
+        numbers = scheme.style("linenumbers", language)
+        self._set_style(Scintilla.StylesCommon.LineNumber, numbers, default, always=True)
+        self.styleSetSize(Scintilla.StylesCommon.LineNumber, int(numbers.get("size") or LINE_NUMBER_FONT_SIZE))
+        for style_id, name in ((Scintilla.StylesCommon.BraceLight, "bracehighlight"),
+                               (Scintilla.StylesCommon.BraceBad, "bracebad"),
+                               (Scintilla.StylesCommon.ControlChar, "control characters"),
+                               (Scintilla.StylesCommon.IndentGuide, "indent guides")):
+            self._set_style(style_id, scheme.style(name, language), default)
+
+        colors, booleans = scheme.colors, scheme.booleans
+        self.setCaretFore(colors.get("caretFore", default.get("fore", 0)))
+        self.setSelBack(True, colors.get("selBack", 0x4C4444))
+        self.setSelFore(bool(booleans.get("useSelFore")), colors.get("selFore", 0xFFFFFF))
+        self.setCaretLineBack(colors.get("caretLineBack", 0x242020))
+        self.setCaretLineVisible(bool(booleans.get("caretLineVisible", True)))
+        if "edgeColor" in colors:
+            self.setEdgeColour(colors["edgeColor"])
+        if colors.get("whitespaceColor") is not None:
+            self.setWhitespaceFore(True, colors["whitespaceColor"])
+        else:
+            self.setWhitespaceFore(False, 0)
+        # Fold markers, their colors swapped ("Scintilla swaps the fore and
+        # back colors for margins"), and the margin where there are none.
+        fold = dict(default)
+        fold.update(scheme.common.get("fold markers", {}))
+        fold.update(scheme.languages.get(language, {}).get("fold markers", {}) if language else {})
+        for marker in FOLD_MARKERS:
+            if fold.get("back") is not None:
+                self.markerSetFore(marker, int(fold["back"]))
+            if fold.get("fore") is not None:
+                self.markerSetBack(marker, int(fold["fore"]))
+        margin = colors.get("foldMarginColor")
+        self.setFoldMarginColour(margin is not None, margin or 0)
+        self.setFoldMarginHiColour(margin is not None, margin or 0)
+        for marker in (MARKER_BREAKPOINT, MARKER_BREAKPOINT_COND):
+            self.markerSetFore(marker, int(default.get("fore", 0)))
+        schemes.apply_indicators(self, scheme)
+        self._apply_font(self._prefs)
+        if getattr(self, "minimap", None) is not None:
+            self.minimap.copy_styles()
 
     _PREF_APPLIERS = {
+        "editor-scheme": lambda e, p: e.apply_scheme(),
         "editor-font-defer": _apply_font,
         "editor-font": _apply_font,
         "editor-font-size": _apply_font,
@@ -967,6 +1001,8 @@ class CodeEditor(ScintillaEdit):
         self.setMarginWidthN(LINE_NUMBER_MARGIN, width)
 
     def _rehighlight(self):
+        if self._scheme_applied is not None and self._scheme_applied[1] != self.language_name():
+            self.apply_scheme()  # LanguageStyles are per language
         self.setMarginWidthN(
             FOLD_MARGIN,
             FOLD_MARGIN_WIDTH if self._has_fold_margin() else 0

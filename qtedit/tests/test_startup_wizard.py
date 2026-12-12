@@ -42,7 +42,8 @@ class StartupWizardTestCase(unittest.TestCase):
         self.assertTrue(f["taborspace"].isChecked())
         self.assertFalse(f["showLineNumbers"].isChecked())
         self.assertEqual(f["browser"].currentData(), "/opt/b")
-        for name in ("colorScheme", "classicMode", "nativeBorders", "autofill", "autoDelimiters", "analytics"):
+        self.assertEqual(f["colorScheme"].currentData(), "Default")
+        for name in ("classicMode", "nativeBorders", "autofill", "autoDelimiters", "analytics"):
             self.assertFalse(f[name].isEnabled(), name)
         self.assertFalse(f["analytics"].isChecked())
 
@@ -56,7 +57,9 @@ class StartupWizardTestCase(unittest.TestCase):
         f["browser"].setCurrentIndex(f["browser"].findData("/usr/bin/firefox"))
         names = keybindings.scheme_names()
         f["keybinding"].setCurrentIndex(f["keybinding"].findData(names[-1]))
+        f["colorScheme"].setCurrentIndex(f["colorScheme"].findData("Tomorrow_Light"))
         wizard.accept()
+        self.assertEqual(prefs.get("editor-scheme"), "Tomorrow_Light")
         self.assertEqual((prefs.get("tabWidth"), prefs.get("indentWidth")), (2, 2))
         self.assertTrue(prefs.get("useTabs"))
         self.assertTrue(prefs.get("editShowMinimap"))

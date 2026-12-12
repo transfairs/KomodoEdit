@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import catalogs, file_associations, icons, keybindings
+from qtedit import catalogs, file_associations, icons, keybindings, schemes
 from qtedit.key_prefs import KeyBindingEditor
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
@@ -80,6 +80,8 @@ SUPPORTED_PREFS = {
     "userEnvironmentStartupOverride",
     # mapped_uris.py: dropped URLs
     "mappedPaths",
+    # editor.py CodeEditor.apply_scheme, schemes.py
+    "editor-scheme",
     # editor.py CodeEditor._apply_font
     "editor-font-defer", "editor-font-size", "editor-line-spacing",
     # printing.py
@@ -1285,26 +1287,24 @@ class AssociationPanelScript(QObject):
 
 
 class AppearancePanelScript(QObject):
-    """pref-ui.js, the editor font part: the font list shows the effective
-    family of editor-font and OK saves the chosen one; font, size and
-    spacing are off while the color scheme decides. (Color schemes and
-    the interface font aren't supported.)"""
+    """pref-ui.js, the editor parts: the editor color scheme list (in
+    each scheme's colors, dark ones first, Komodo's before the user's)
+    and the font list, which shows the effective family of editor-font
+    and OK saves the chosen one; font, size and spacing are off while
+    the color scheme decides. (Interface and widget schemes, linking
+    them, and the interface font aren't supported: qtedit's chrome is
+    the Komodo skin.)"""
 
-    SCHEME_DIR = os.path.join(icons.KOMODO_ROOT, "src", "schemes", "color_schemes")
+    SCHEME_IDS = ("interface-scheme", "widget-scheme", "editor-scheme")
 
     def __init__(self, panel):
         super().__init__(panel)
         self.panel = panel
         e = panel.elements
-        # populateSchemeList: Komodo's schemes (qtedit draws Default only,
-        # so the lists stay disabled).
-        names = sorted(os.path.splitext(f)[0] for f in os.listdir(self.SCHEME_DIR)
-                       if f.endswith(".ksf")) if os.path.isdir(self.SCHEME_DIR) else ["Default"]
-        for scheme_id in ("interface-scheme", "widget-scheme", "editor-scheme"):
+        for scheme_id in self.SCHEME_IDS:
             combo = e.get(scheme_id)
             if combo is not None and not combo.count():
-                for name in names:
-                    combo.addItem(name, name)
+                schemes.fill_combo(combo)
         self.defer = e.get("editor-font-defer")
         self.font = e.get("editor-font")
         self.size = e.get("editor-font-size")

@@ -277,7 +277,15 @@ class KomodoMenuStyle(QProxyStyle):
         painter.save()
         if not enabled:
             painter.setOpacity(spec.disabled_opacity)
-        painter.fillRect(rect, QColor(spec.background))
+        # A menulist whose items carry their own colors (koItemColors:
+        # Komodo's scheme lists style each menuitem with its scheme).
+        own_fore = own_back = None
+        if isinstance(widget, QComboBox) and widget.property("koItemColors"):
+            index = widget.findText(option.text)
+            if index >= 0:
+                own_fore = widget.itemData(index, Qt.ItemDataRole.ForegroundRole)
+                own_back = widget.itemData(index, Qt.ItemDataRole.BackgroundRole)
+        painter.fillRect(rect, own_back if own_back is not None else QColor(spec.background))
         if active:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             path = QPainterPath()
@@ -285,6 +293,8 @@ class KomodoMenuStyle(QProxyStyle):
             painter.fillPath(path, QColor(spec.active_background))
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         color = QColor(spec.active_color if active else spec.color)
+        if own_fore is not None and not active:
+            color = own_fore.color()
 
         font = option.font
         fm = QFontMetrics(font)

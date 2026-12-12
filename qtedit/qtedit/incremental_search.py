@@ -278,11 +278,16 @@ class IncrementalSearchBar(QWidget):
 
     def _highlight_all(self, pattern):
         editor = self._editor
-        editor.indicSetStyle(FIND_HIGHLIGHT_INDICATOR, Scintilla.IndicatorStyle.StraightBox)
-        editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, FIND_HIGHLIGHT_COLOR)
-        editor.indicSetAlpha(FIND_HIGHLIGHT_INDICATOR, FIND_HIGHLIGHT_ALPHA)
-        editor.indicSetOutlineAlpha(FIND_HIGHLIGHT_INDICATOR, FIND_HIGHLIGHT_ALPHA)
-        editor.indicSetUnder(FIND_HIGHLIGHT_INDICATOR, True)
+        from qtedit import schemes
+        indic = schemes.current(getattr(editor, "prefs", None)).indicator("find_highlighting")
+        style, color, alpha, outline, under = indic or (
+            Scintilla.IndicatorStyle.StraightBox, FIND_HIGHLIGHT_COLOR, FIND_HIGHLIGHT_ALPHA,
+            FIND_HIGHLIGHT_ALPHA, True)
+        editor.indicSetStyle(FIND_HIGHLIGHT_INDICATOR, style)
+        editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, color)
+        editor.indicSetAlpha(FIND_HIGHLIGHT_INDICATOR, alpha)
+        editor.indicSetOutlineAlpha(FIND_HIGHLIGHT_INDICATOR, outline)
+        editor.indicSetUnder(FIND_HIGHLIGHT_INDICATOR, under)
         editor.setIndicatorCurrent(FIND_HIGHLIGHT_INDICATOR)
         editor.indicatorClearRange(0, editor.length())
         pos, end = 0, editor.length()

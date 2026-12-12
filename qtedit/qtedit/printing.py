@@ -25,17 +25,10 @@ from PySide6.QtPrintSupport import (
 
 STYLE_DEFAULT = 32
 
-# qtedit's style ids (editor.TOKEN_STYLES) -> the scheme's common names.
-COMMON_NAMES = {
-    1: "comments",
-    2: "strings",
-    3: "numbers",
-    4: "keywords",
-    5: "functions",
-    6: "keywords2",
-    7: "operators",
-    8: "functions",
-}
+# qtedit's style ids -> the scheme's common names (CSS class names).
+from qtedit.schemes import DIFF_COMMON_NAMES, STYLE_COMMON_NAMES  # noqa: E402
+
+COMMON_NAMES = {**STYLE_COMMON_NAMES, **DIFF_COMMON_NAMES}
 
 PREF_DEFAULTS = {
     "printHeaderFilepath": True,

@@ -62,10 +62,11 @@ class Minimap(ScintillaEdit):
             self.styleSetItalic(style, ed.styleItalic(style))
             self.styleSetSize(style, ed.styleSize(style))
             self.styleSetFont(style, bytes(ed.styleFont(style)).decode("utf-8", "replace").rstrip("\0"))
-        from qtedit.editor import SELECTION_BACKGROUND
-        self.setSelBack(True, SELECTION_BACKGROUND)
+        from qtedit import schemes
+        sel_back = schemes.current(ed.prefs).color("selBack", 0x4C4444)
+        self.setSelBack(True, sel_back)
         # Never focused: the editor's region shows as the inactive selection.
-        self.setElementColour(Scintilla.Element.SelectionInactiveBack, 0xFF000000 | SELECTION_BACKGROUND)
+        self.setElementColour(Scintilla.Element.SelectionInactiveBack, 0xFF000000 | sel_back)
         # Komodo's minimap keeps the editor's line spacing.
         self.setExtraAscent(ed.extraAscent())
         self.setExtraDescent(ed.extraDescent())
