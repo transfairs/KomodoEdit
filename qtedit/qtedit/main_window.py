@@ -39,7 +39,7 @@ from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
-from qtedit import macros
+from qtedit import macros, named_blocks
 from qtedit import minimap
 from qtedit import preview
 from qtedit import run
@@ -352,6 +352,7 @@ class MainWindow(QMainWindow):
         editor = self._editor
         has_project = lambda: self._project is not None  # noqa: E731
         has_editor = lambda: editor() is not None  # noqa: E731
+        has_functions = lambda: editor() is not None and editor().language_name() in named_blocks.NAMED_BLOCKS  # noqa: E731
         has_file = lambda: editor() is not None and disk_check.checkable(editor())  # noqa: E731
         can_fold = lambda: editor() is not None and editor().marginWidthN(FOLD_MARGIN) > 0  # noqa: E731
 
@@ -452,6 +453,12 @@ class MainWindow(QMainWindow):
             # Navigation
             "cmd_gotoLine": Command(self._goto_line),
             "cmd_jumpToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, False)),
+            "cmd_jumpToCorrespondingLine": Command(
+                self._jump_to_corresponding_line,
+                enabled=lambda: editor() is not None and editor().language_name() == "Diff"),
+            "cmd_findNextFunction": Command(lambda: self._find_function(False), enabled=has_functions),
+            "cmd_findPreviousFunction": Command(lambda: self._find_function(True), enabled=has_functions),
+            "cmd_findAllFunctions": Command(self._find_all_functions, enabled=has_functions),
             "cmd_selectToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, True)),
             "cmd_blockSelect": Command(self._block_select),
             "cmd_delimitedBlockSelect": Command(self._delimited_block_select),
@@ -848,6 +855,65 @@ class MainWindow(QMainWindow):
         if ok:
             editor.gotoLine(line - 1)
             editor.verticalCentreCaret()
+
+    def _jump_to_corresponding_line(self):
+        """koLanguageCommandHandler._do_cmd_jumpToCorrespondingLine: in a
+        diff/patch buffer, open the file and line the caret stands for
+        (relative paths against the diff file's directory)."""
+        editor = self._editor()
+        if editor is None:
+            return
+        lines = editor.current_text().split("\n")
+
+        def diff_pos(pos):
+            line = editor.lineFromPosition(pos)
+            return line, pos - editor.positionFromLine(line)
+        try:
+            path, line, col = diff_view.file_pos_from_diff_pos(lines, *diff_pos(editor.currentPos()))
+            anchor_line, anchor_col = line, col
+            if editor.anchor() != editor.currentPos():
+                anchor_path, anchor_line, anchor_col = diff_view.file_pos_from_diff_pos(
+                    lines, *diff_pos(editor.anchor()))
+                if anchor_path != path:
+                    anchor_line, anchor_col = line, col
+        except diff_view.DiffError as exc:
+            self.status_bar.showMessage(f"could not jump to corresponding line: {exc}", 5000)
+            return
+        cwd = os.path.dirname(editor.filepath) if editor.filepath else None
+        resolved = diff_view.resolve_path(path, cwd)
+        if resolved is None:
+            self.status_bar.showMessage(
+                f"could not jump to corresponding line: `{path}' does not exist", 5000)
+            return
+        self._reveal_from_diff(resolved, anchor_line, anchor_col, line, col)
+
+    def _find_function(self, backward):
+        """findController.js _findFunction("next"/"previous")."""
+        editor = self._editor()
+        regex = named_blocks.regex_for(editor.language_name()) if editor is not None else None
+        if regex is None:
+            return
+        text = editor.current_text()
+        found = named_blocks.find_function(
+            text, regex, editor.countCharacters(0, editor.selectionStart()),
+            editor.countCharacters(0, editor.selectionEnd()), backward)
+        if found is None:
+            self.status_bar.showMessage(f"No occurrences of '{regex.pattern}' were found.", 4000)
+            return
+        start, end = (len(text[:i].encode("utf-8")) for i in found)
+        editor.ensureVisibleEnforcePolicy(editor.lineFromPosition(start))
+        editor.setSel(start, end)
+        editor.scrollRange(end, start)
+
+    def _find_all_functions(self):
+        """findController.js _findFunction("all"): every named block in
+        the Find Results pane."""
+        editor = self._editor()
+        regex = named_blocks.regex_for(editor.language_name()) if editor is not None else None
+        if regex is None:
+            return
+        path = editor.filepath or getattr(editor, "tab_title", "untitled")
+        self._on_find_in_files_hits(named_blocks.find_all(path, editor.current_text(), regex))
 
     def _paste_html(self):
         """editor.js do_cmd_pasteHtml: the clipboard's HTML flavor as text."""
