@@ -85,6 +85,14 @@ SUPPORTED_PREFS = {
     # printing.py
     "print_showLineNos", "printHeaderFilepath", "printFooterPageNumber", "printFooterTimeStamp",
     "print_useColor", "print_lineLength", "print_scalingRatio",
+    # lint.py, linters.py
+    "editUseLinting", "lintDelay", "lintEOLs", "lintClearOnTextChange",
+    "lint_python_with_standard_python", "lint_python_with_pylint", "lint_python_with_pep8",
+    "lint_python_with_pyflakes", "pylint_checking_rcfile", "pep8_checking_rcfile",
+    "lint_python3_with_standard_python", "lint_python3_with_pylint3", "lint_python3_with_pep83",
+    "lint_python3_with_pyflakes3", "pylint3_checking_rcfile", "pep83_checking_rcfile",
+    "perl_lintOption", "perl_lintOption_disableBeginBlocks",
+    "perl_lintOption_includeCurrentDirForLinter", "ruby_lintOption", "lintWithJSHint",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -876,8 +884,10 @@ class SyntaxCheckingPanelScript(QObject):
     language it maps to, else "Check syntax for X" when Komodo has a
     linter for it, else "Komodo does no syntax-checking on X documents".
     The background checking options follow editUseLinting
-    (pref_lint_doEnabling). qtedit has no linters, so the pages' own
-    widgets stay disabled."""
+    (pref_lint_doEnabling). The generic page's checkbox is the
+    genericLinter:<language> pref; it stays disabled for the languages
+    Komodo checks and qtedit doesn't (linters.py), as do the options of
+    the linters qtedit doesn't run (SUPPORTED_PREFS)."""
 
     MAPPED_NAMES = {"HTML5": "HTML", "Node.js": "JavaScript", "AngularJS": "HTML", "JSX": "JavaScript"}
 
@@ -890,10 +900,7 @@ class SyntaxCheckingPanelScript(QObject):
             self.langlist.setEnabled(True)
             self.langlist.setToolTip("")
             self.langlist.valueChanged.connect(self.show_language)
-        generic = panel.elements.get("generic_linter_for_current_language")
-        if generic is not None:
-            generic.setEnabled(False)
-            generic.setToolTip(NOT_SUPPORTED_TIP)
+        self._generic_language = None
         use = panel.elements.get("editUseLinting")
         if use is not None:
             use.toggled.connect(self.update_enabling)
@@ -914,22 +921,89 @@ class SyntaxCheckingPanelScript(QObject):
             if widget is not None and (binding is None or binding.supported):
                 widget.setEnabled(on)
 
+    # pythonInfo's pylintStatusByExecutable and friends: (exe, module) -> bool.
+    _module_status = {}
+
+    def _have_module(self, exe, modules):
+        from qtedit import linters
+        for module in modules:
+            key = (exe, module)
+            if key not in self._module_status:
+                try:
+                    code = linters._run([exe, "-c", f"import {module}"])[0]
+                except linters.LintError:
+                    code = 1
+                self._module_status[key] = code == 0
+            if self._module_status[key]:
+                return True
+        return False
+
+    def python_setup(self, language):
+        """python_setup / python3_setup with pythonInfo.updateUI: a linter
+        the interpreter lacks is unchecked and disabled, with the failure
+        note; the rcfile boxes show while their linter is on."""
+        from qtedit import linters
+        e = self.panel.elements
+        s3 = "3" if language == "Python3" else ""
+        lc = "python3" if s3 else "python"
+        exe = linters.PythonLinter(language).interpreter(self.panel.prefs) if self.panel.prefs else None
+        for linter, modules in (("pylint", ["pylint"]), ("pep8", ["pep8", "pycodestyle"]),
+                                ("pyflakes", ["pyflakes"])):
+            check = e.get(f"lint_{lc}_with_{linter}{s3}")
+            failure = e.get(f"{linter}{s3}_failure")
+            if check is None:
+                continue
+            have = bool(exe) and self._have_module(exe, modules)
+            if not hasattr(check, "_ko_toggle_hooked"):
+                check._ko_toggle_hooked = True
+                box = e.get(f"{linter}{s3}_checking_vbox_rcfile")
+                if box is not None:
+                    check.toggled.connect(box.setVisible)
+            if have:
+                check.setEnabled(True)
+                check.setToolTip("")
+            else:
+                check.setChecked(False)
+                check.setEnabled(False)
+            if failure is not None:
+                failure.setVisible(bool(exe) and not have)
+                if exe and not have:
+                    failure.setText(f"The current {language} instance,\n{exe},\n"
+                                    f"doesn't have {linter} installed.")
+            box = e.get(f"{linter}{s3}_checking_vbox_rcfile")
+            if box is not None:
+                box.setVisible(check.isChecked())
+        pychecker = e.get(f"lint_{lc}_with_pychecker{s3}")
+        for name in (f"pychecker{s3}_info_vbox", f"pychecker{s3}_dangerous"):
+            widget = e.get(name)
+            if widget is not None and pychecker is not None:
+                widget.setVisible(pychecker.isChecked())
+
     def show_language(self, language):
         """showLanguageNamePanel."""
         if self.deck is None:
             return
         pages = self.deck.pages
+        if language in ("Python", "Python3"):
+            self.python_setup(language)
         for name in (language, self.MAPPED_NAMES.get(language)):
             if name and f"langSyntaxCheck-{name}" in pages:
                 self.deck.setCurrentWidget(pages[f"langSyntaxCheck-{name}"])
                 return
+        self._generic_language = None
         if language and language in linter_languages():
             page = pages.get("langSyntaxCheckFallback_GenericLinter")
             check = self.panel.elements.get("generic_linter_for_current_language")
             if check is not None:
+                from qtedit import linters
+                supported = linters.linter_for(language) is not None
+                self._generic_language = language if supported else None
                 check.setText(f"Check syntax for {language}")
+                check.setEnabled(supported)
+                check.setToolTip("" if supported else NOT_SUPPORTED_TIP)
                 prefs = self.panel.prefs
-                check.setChecked(bool(prefs.get(f"genericLinter:{language}", True)) if prefs else True)
+                value = prefs.get(f"genericLinter:{language}") if prefs else None
+                check.setChecked(True if value is None else bool(value))
         else:
             page = pages.get("langSyntaxCheckFallback_NoLinter")
             if page is not None:
@@ -938,6 +1012,21 @@ class SyntaxCheckingPanelScript(QObject):
                     label.setText(f"Komodo does no syntax-checking on {language or '<unknown>'} documents")
         if page is not None:
             self.deck.setCurrentWidget(page)
+
+
+    def changes(self, prefs):
+        """OnPreferencePageOK: the generic page's checkbox."""
+        check = self.panel.elements.get("generic_linter_for_current_language")
+        language = self._generic_language
+        if (check is None or language is None or self.deck is None
+                or self.deck.currentWidget() is not self.deck.pages.get(
+                    "langSyntaxCheckFallback_GenericLinter")):
+            return {}
+        name = f"genericLinter:{language}"
+        value = prefs.get(name)
+        if (True if value is None else bool(value)) == check.isChecked():
+            return {}
+        return {name: check.isChecked()}
 
 
 class CodeIntelPanelScript(QObject):

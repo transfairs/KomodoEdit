@@ -104,6 +104,46 @@ class SyntaxCheckingPanelTestCase(unittest.TestCase):
         label = panel.elements["docSyntaxCheckByLang"].currentWidget().findChild(QLabel)
         self.assertEqual(label.text(), "Komodo does no syntax-checking on Fortran documents")
 
+    def test_generic_linter_checkbox_is_the_language_pref(self):
+        prefs = PrefSet()
+        dialog = PreferencesDialog(prefs=prefs, current_language="Bash")
+        self.addCleanup(dialog.deleteLater)
+        panel = dialog.panel(self.URL)
+        check = panel.elements["generic_linter_for_current_language"]
+        self.assertTrue(check.isEnabled())
+        self.assertTrue(check.isChecked())
+        self.assertNotIn("genericLinter:Bash", dialog.changes())
+        check.setChecked(False)
+        self.assertEqual(dialog.changes().get("genericLinter:Bash"), False)
+        dialog.apply()
+        self.assertIs(prefs.get("genericLinter:Bash"), False)
+        # Komodo checks Go, qtedit doesn't.
+        panel.elements["languageList"]._choose("Go")
+        self.assertFalse(check.isEnabled())
+        self.assertNotIn("genericLinter:Go", dialog.changes())
+
+    def test_supported_linter_options_are_enabled(self):
+        panel, _ = self.page("Python")
+        for name in ("editUseLinting", "lintDelay", "lint_python_with_standard_python", "perl_lintOption"):
+            self.assertTrue(panel.elements[name].isEnabled(), name)
+        self.assertFalse(panel.elements["lint_python_with_pychecker"].isEnabled())
+
+    def test_python_linters_follow_the_interpreters_modules(self):
+        import sys
+        prefs = PrefSet()
+        prefs.set("pythonDefaultInterpreter", sys.executable)  # has pyflakes, not pylint
+        prefs.set("lint_python_with_pylint", True)
+        dialog = PreferencesDialog(prefs=prefs, current_language="Python")
+        self.addCleanup(dialog.deleteLater)
+        e = dialog.panel(self.URL).elements
+        self.assertTrue(e["lint_python_with_pyflakes"].isEnabled())
+        self.assertTrue(e["pyflakes_failure"].isHidden())
+        pylint = e["lint_python_with_pylint"]
+        self.assertFalse(pylint.isEnabled())
+        self.assertFalse(pylint.isChecked())
+        self.assertIn("doesn't have pylint installed", e["pylint_failure"].text())
+        self.assertTrue(e["pylint_checking_vbox_rcfile"].isHidden())
+
 
 if __name__ == "__main__":
     unittest.main()
