@@ -597,11 +597,16 @@ class OpenFilesView(QWidget):
         position = views.index(view)
         if position + 1 >= len(views):
             return
-        bar = self._tabs.tabBar()
         source = self._tabs.indexOf(view.widget)
         target = self._tabs.indexOf(views[position + 1].widget)
         if source < 0 or target < 0:
             return
+        bar = self._tabs.tabBar()
+        if hasattr(self._tabs, "local_index"):  # split_tabs: only within a group
+            bar = self._tabs.tabBar(source)
+            if self._tabs.tabBar(target) is not bar:
+                return
+            source, target = self._tabs.local_index(source), self._tabs.local_index(target)
         bar.moveTab(source, target - 1 if source < target else target)
 
     def note_current(self):

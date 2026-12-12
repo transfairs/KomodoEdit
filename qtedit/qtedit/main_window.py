@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QTabBar,
-    QTabWidget,
     QToolButton,
     QToolBar,
     QTreeView,
@@ -40,6 +39,7 @@ from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import minimap
 from qtedit import run
+from qtedit.split_tabs import SplitTabs
 from qtedit import tail
 from qtedit import keybindings
 from qtedit import mapped_uris
@@ -126,17 +126,18 @@ class MainWindow(QMainWindow):
         self._history = EditorHistory(
             self._open_history_location, default_db_path(),
             restore=get_global_prefs().get(RESTORE_PREF), parent=self)
-        self.tabs = QTabWidget()
-        self.tabs.setTabBar(KomodoTabBar())
+        # view-1 and view-2 (views-multi.xml), as one QTabWidget-like object.
+        self.tabs = SplitTabs(KomodoTabBar)
         self._history.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
-        # Named after Komodo's XUL id; koTabs opts into skin/qss.py's
-        # Komodo tab rules (shared with the pane tab strips).
-        self.tabs.tabBar().setObjectName("tabbed-view")
-        self.tabs.tabBar().setProperty("koTabs", True)
+        for bar in self.tabs.tab_bars():
+            # Named after Komodo's XUL id; koTabs opts into skin/qss.py's
+            # Komodo tab rules (shared with the pane tab strips).
+            bar.setObjectName("tabbed-view")
+            bar.setProperty("koTabs", True)
+            # Fusion's document-mode base line is white; the strip's 2px
+            # box-shadow comes from the koTabs QSS border instead.
+            bar.setDrawBase(False)
         self.tabs.setDocumentMode(True)
-        # Fusion's document-mode base line is white; the strip's 2px
-        # box-shadow comes from the koTabs QSS border instead.
-        self.tabs.tabBar().setDrawBase(False)
         # Close buttons are Komodo's glyph buttons, see _add_editor_tab.
         self.tabs.setTabsClosable(False)
         self.tabs.currentChanged.connect(self._on_current_tab_changed)
@@ -478,6 +479,9 @@ class MainWindow(QMainWindow):
             "cmd_viewLineNumbers": view_toggle(
                 lambda e: e.marginWidthN(LINE_NUMBER_MARGIN),
                 lambda e, on: e.set_line_numbers_visible(on)),
+            "cmd_splittab": Command(self._split_view, enabled=lambda: self._editor() is not None),
+            "cmd_movetab": Command(self._move_view, enabled=lambda: self.tabs.count() > 0),
+            "cmd_rotateSplitter": Command(lambda: self.tabs.rotate(), enabled=lambda: self.tabs.is_split()),
             "cmd_showHideMinimap": view_toggle(minimap.is_visible, minimap.set_visible),
             "cmd_viewEOL": view_toggle(lambda e: e.viewEOL(), lambda e, on: e.setViewEOL(on)),
             "cmd_wordWrap": view_toggle(
@@ -1370,16 +1374,19 @@ class MainWindow(QMainWindow):
         self._open_files.close_requested.connect(self._close_tab_widgets)
         self._open_files.close_all_requested.connect(lambda: self._commands["cmd_closeAll"].run())
         self._open_files.context_menu_requested.connect(self._show_tab_context_menu)
-        self.tabs.tabBar().tabs_changed.connect(self._open_files.refresh)
+        for bar in self.tabs.tab_bars():
+            bar.tabs_changed.connect(self._open_files.refresh)
         self.tabs.currentChanged.connect(lambda _index: (self._open_files.note_current(),
                                                          self._open_files.refresh()))
         self.left_pane.add_widget("openfilesViewbox", OPEN_FILES_LABEL, self._open_files)
         # openfiles.js init: the editor tab bar's visibility is its pref.
-        self.tabs.tabBar().setVisible(prefs.get(OPEN_FILES_SHOW_TAB_BAR) is not False)
-        self.tabs.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.tabs.tabBar().customContextMenuRequested.connect(
-            lambda pos: self._show_tab_context_menu(
-                self.tabs.tabBar().tabAt(pos), self.tabs.tabBar().mapToGlobal(pos)))
+        for bar in self.tabs.tab_bars():
+            bar.setVisible(prefs.get(OPEN_FILES_SHOW_TAB_BAR) is not False)
+            bar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            bar.customContextMenuRequested.connect(
+                lambda pos, b=bar: self._show_tab_context_menu(
+                    self.tabs.global_index(b, b.tabAt(pos)) if b.tabAt(pos) >= 0 else -1,
+                    b.mapToGlobal(pos)))
 
         for candidate in (place, prefs.get(PLACE_PREF), os.path.expanduser("~")):
             if candidate and self._places.set_place(candidate, record=False):
@@ -1389,7 +1396,8 @@ class MainWindow(QMainWindow):
     def _toggle_tab_bar(self):
         """openfiles setTabBarVisibility: remembered in its pref."""
         show = not self.tabs.tabBar().isVisible()
-        self.tabs.tabBar().setVisible(show)
+        for bar in self.tabs.tab_bars():
+            bar.setVisible(show)
         get_global_prefs().set(OPEN_FILES_SHOW_TAB_BAR, show)
 
     def _describe_tab(self, widget):
@@ -2174,26 +2182,30 @@ class MainWindow(QMainWindow):
                               " QToolButton::menu-indicator { image: none; width: 0; }")
             return btn
 
-        tabs_list = button("tabs-list", "List all tabs",
-                           ".tabs-select-button > .toolbarbutton-icon-box:before",
-                           ".tabs-select-button > .toolbarbutton-icon-box")
-        menu = QMenu(tabs_list)
-        menu.aboutToShow.connect(lambda m=menu: self._fill_tab_list_menu(m))
-        tabs_list.setMenu(menu)
-        tabs_list.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        tabs_new = button("tabs-new", "New Tab", ".newtab-icon:before", ".newtab-icon")
-        tabs_new.clicked.connect(lambda: self._komodo_commands()["cmd_newTab"].run())
+        def corner_for(bar):
+            tabs_list = button("tabs-list", "List all tabs",
+                               ".tabs-select-button > .toolbarbutton-icon-box:before",
+                               ".tabs-select-button > .toolbarbutton-icon-box")
+            menu = QMenu(tabs_list)
+            menu.aboutToShow.connect(lambda m=menu: self._fill_tab_list_menu(m))
+            tabs_list.setMenu(menu)
+            tabs_list.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            tabs_new = button("tabs-new", "New Tab", ".newtab-icon:before", ".newtab-icon")
+            tabs_new.clicked.connect(lambda: self._komodo_commands()["cmd_newTab"].run())
 
-        corner = _TabStripCorner(self.tabs.tabBar())
-        layout = QHBoxLayout(corner)
-        # Measured against Komodo 12.10: the glyphs sit 4px from the window
-        # edge with 10px between them.
-        layout.setContentsMargins(0, 0, 2, 0)
-        layout.setSpacing(6)
-        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(tabs_list)
-        layout.addWidget(tabs_new)
-        self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
+            corner = _TabStripCorner(bar)
+            layout = QHBoxLayout(corner)
+            # Measured against Komodo 12.10: the glyphs sit 4px from the window
+            # edge with 10px between them.
+            layout.setContentsMargins(0, 0, 2, 0)
+            layout.setSpacing(6)
+            layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            layout.addWidget(tabs_list)
+            layout.addWidget(tabs_new)
+            return corner
+
+        # Each tab group (view-1, view-2) has its own buttons.
+        self.tabs.set_corner_widgets(corner_for)
 
     def _fill_tab_list_menu(self, menu):
         menu.clear()
@@ -2224,7 +2236,8 @@ class MainWindow(QMainWindow):
 
     def _add_tab_close_button(self, widget, index):
         """The `.tab-close-button` glyph; KomodoTabBar places it."""
-        bar = self.tabs.tabBar()
+        bar = self.tabs.tabBar(index)
+        index = self.tabs.local_index(index)
         close = QToolButton()
         close.setObjectName("tab-close-button")
         close.setIcon(bar.close_icon)
@@ -2567,7 +2580,12 @@ class MainWindow(QMainWindow):
         """viewManager.offerToSave: one list of all dirty buffers, every
         one selected, with Save / Do Not Save / Cancel. Returns False if
         cancelled (or a save failed)."""
-        dirty = [e for e in editors if e.modify()]
+        dirty, documents = [], set()
+        for e in editors:  # a split document is listed once
+            key = e.docPointer() if isinstance(e, CodeEditor) else id(e)
+            if e.modify() and key not in documents:
+                documents.add(key)
+                dirty.append(e)
         if not dirty:
             return True
         dialog = SaveModifiedDialog([self._editor_display_path(e) for e in dirty], self)
@@ -2579,11 +2597,64 @@ class MainWindow(QMainWindow):
     def _editor_display_path(self, editor):
         return editor.filepath or editor.tab_title
 
+    def _doc_peers(self, editor):
+        """The other views showing editor's document (a split view)."""
+        if not isinstance(editor, CodeEditor):
+            return []
+        pointer = editor.docPointer()
+        return [w for w in (self.tabs.widget(i) for i in range(self.tabs.count()))
+                if w is not editor and isinstance(w, CodeEditor) and w.docPointer() == pointer]
+
+    def _split_view(self):
+        """views-multi.xml splitView: the current document in a second view
+        in the other tab group (or that view, if there already is one)."""
+        editor = self._editor()
+        if editor is None:
+            return
+        peers = self._doc_peers(editor)
+        if peers:
+            self.tabs.setCurrentWidget(peers[0])
+            QWidget.setFocus(peers[0])
+            return
+        clone = CodeEditor(self)
+        clone.setDocPointer(editor.docPointer())
+        clone.filepath = editor.filepath
+        clone.toolbox_item = editor.toolbox_item
+        clone.disk_md5 = editor.disk_md5
+        clone.setEOLMode(editor.eOLMode())
+        language = editor.language_name()
+        if language and not clone.set_komodo_language(language):
+            clone.set_lexer_by_name(language)
+        clone._rehighlight()  # margins and fold levels as the first view has them
+        self.tabs.active = self.tabs.other_group(self.tabs.group_of(editor))
+        index = self._add_editor_tab(clone, editor.tab_title)
+        self.tabs.setTabToolTip(index, self.tabs.tabToolTip(self.tabs.indexOf(editor)))
+        self.tabs.setCurrentIndex(index)
+        clone.gotoPos(editor.currentPos())
+        clone.setFirstVisibleLine(editor.firstVisibleLine())
+        QWidget.setFocus(clone)
+
+    def _move_view(self):
+        """views-multi.xml moveView: the current view to the other group; a
+        split document's view just closes, its other view stays."""
+        widget = self.tabs.currentWidget()
+        if widget is None:
+            return
+        peers = self._doc_peers(widget)
+        if peers:
+            self._close_tab(self.tabs.indexOf(widget), offer_to_save=False)
+            self.tabs.setCurrentWidget(peers[0])
+            return
+        index = self.tabs.move_to_other_group(widget)
+        self._add_tab_close_button(widget, index)  # removeTab dropped it
+        QWidget.setFocus(widget)
+
     def _close_tab(self, index, offer_to_save=True):
         if index < 0:
             return False
         widget = self.tabs.widget(index)
-        if offer_to_save and not self._offer_to_save_editor(widget):
+        # Another view of the same document (split view) keeps it open.
+        if offer_to_save and not self._doc_peers(widget) and not self._offer_to_save_editor(widget):
             return False
         self._history.view_closing(widget)
         if widget.filepath:
