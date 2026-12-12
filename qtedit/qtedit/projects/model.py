@@ -12,13 +12,19 @@ while SAX-parsing and has no separable pure-logic core -- this is a
 from-scratch reimplementation against a plain XML tree
 (xml.etree.ElementTree), not a port.
 
+The embedded `<preference-set>` is kept element by element (round-trips
+losslessly, nested sets included); its scalar prefs are what
+project_prefs() reads and set_project_pref() writes, the values a
+project's PrefSet hands down to the files in it.
+
 Deliberately not implemented here (see plan doc's Projects-MVP section):
-applying the embedded `<preference-set>` to the active editor prefs
-(parsed/round-tripped losslessly but otherwise inert), continuous
+continuous
 live-folder import/sync (only a one-shot snapshot import), project-scoped
 toolbox tools (`.komodotools/`, a Toolbox-module extension).
 """
 import os
+import re
+import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -57,13 +63,121 @@ class Project:
     id: str
     folders: list = field(default_factory=list)  # list[ProjectFolder]
     files: list = field(default_factory=list)  # list[ProjectFile]
-    # Raw <preference-set> child elements, kept only for lossless round-trip
-    # -- see module docstring, not applied to the active editor prefs yet.
+    # The <preference-set>'s children by id, as ET.Elements.
     raw_prefs: dict = field(default_factory=dict)
 
     @property
     def base_dir(self):
         return os.path.dirname(self.path)
+
+
+_SCALAR_TAGS = ("string", "long", "double", "boolean")
+# koXMLPrefs._xmlencode %-escapes control characters and "%".
+_PCT_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f%]")
+
+
+def _decode(elem, base_dir):
+    text = elem.text or ""
+    if elem.tag == "string":
+        text = urllib.parse.unquote(text)
+        relative = elem.get("relative")
+        if relative == "path" and base_dir:
+            text = os.path.normpath(os.path.join(base_dir, text))
+        elif relative == "url" and base_dir:
+            text = urllib.parse.urljoin(
+                "file://" + urllib.parse.quote(base_dir.rstrip("/") + "/"), text)
+        return text
+    text = text.strip()
+    if elem.tag == "long":
+        return int(text)
+    if elem.tag == "double":
+        return float(text)
+    try:  # _convert_boolean
+        return bool(int(text))
+    except ValueError:
+        return text.lower() == "true"
+
+
+def project_prefs(project):
+    """The project's own scalar prefs, typed (koXMLPrefs' _ds_*)."""
+    values = {}
+    for pref_id, elem in project.raw_prefs.items():
+        if elem.tag not in _SCALAR_TAGS:
+            continue
+        if elem.tag != "string" and not (elem.text or "").strip():
+            continue  # "pretending it doesnt exist"
+        try:
+            values[pref_id] = _decode(elem, project.base_dir)
+        except ValueError:
+            continue
+    return values
+
+
+def _encode(name, value):
+    if isinstance(value, bool):
+        elem = ET.Element("boolean", {"id": name})
+        elem.text = str(int(value))
+    elif isinstance(value, int):
+        elem = ET.Element("long", {"id": name})
+        elem.text = str(value)
+    elif isinstance(value, float):
+        elem = ET.Element("double", {"id": name})
+        elem.text = repr(value)
+    else:
+        elem = ET.Element("string", {"id": name})
+        elem.text = _PCT_CHARS.sub(lambda m: "%%%02x" % ord(m.group(0)), str(value))
+    return elem
+
+
+def set_project_pref(project, name, value):
+    """Store a scalar pref (None deletes it). Returns whether it changed."""
+    old = project.raw_prefs.get(name)
+    if value is None:
+        if old is None:
+            return False
+        del project.raw_prefs[name]
+        return True
+    if old is not None and old.tag in _SCALAR_TAGS:
+        try:
+            if _decode(old, project.base_dir) == value and type(_decode(old, project.base_dir)) is type(value):
+                return False
+        except ValueError:
+            pass
+    project.raw_prefs[name] = _encode(name, value)
+    return True
+
+
+def import_dir(project):
+    """koProject.get_importDirectoryURI: the import_dirname pref (the
+    "Project base directory"), else the project file's directory."""
+    return project_prefs(project).get("import_dirname") or project.base_dir
+
+
+def contains_path(project, path):
+    """koProject.belongsToProject: a listed file, or anything under the
+    project's directory or one of its folders."""
+    path = os.path.abspath(path)
+    base = project.base_dir
+    roots = [base, import_dir(project)]
+
+    def visit(folders):
+        for folder in folders:
+            if folder.url:
+                roots.append(os.path.normpath(os.path.join(base, folder.url)))
+            visit(folder.folders)
+    visit(project.folders)
+    for root in roots:
+        root = os.path.abspath(root)
+        if path == root or path.startswith(root.rstrip(os.sep) + os.sep):
+            return True
+
+    def files(folders, listed):
+        for folder in folders:
+            listed.extend(folder.files)
+            files(folder.folders, listed)
+        return listed
+    return any(os.path.abspath(os.path.join(base, f.url)) == path
+               for f in files(project.folders, list(project.files)))
 
 
 def create_project(path, name):
@@ -94,9 +208,7 @@ def load_project(path):
     )
     for child in root:
         if child.tag == "preference-set":
-            project.raw_prefs = {
-                pref.get("id"): (pref.tag, pref.text or "") for pref in child
-            }
+            project.raw_prefs = {pref.get("id"): pref for pref in child if pref.get("id")}
         elif child.tag == "file":
             project.files.append(
                 ProjectFile(name=child.get("name", ""), url=child.get("url", ""))
@@ -122,9 +234,9 @@ def save_project(project):
     )
     if project.raw_prefs:
         prefset_elem = ET.SubElement(root, "preference-set", {"idref": project.id})
-        for pref_id, (tag, text) in project.raw_prefs.items():
-            pref_elem = ET.SubElement(prefset_elem, tag, {"id": pref_id})
-            pref_elem.text = text
+        # koPreferenceSetBase.serialize writes them sorted.
+        for pref_id in sorted(project.raw_prefs):
+            prefset_elem.append(project.raw_prefs[pref_id])
     for folder in project.folders:
         _write_folder(root, folder)
     for file in project.files:

@@ -25,6 +25,11 @@ DEFAULT_PREFS = {
     # against Legacy (what Komodo 12 kept for upgraded profiles), so that
     # stays qtedit's until the user picks another.
     "keybinding-scheme": "Legacy",
+    # Mozilla's print settings (print.print_headerleft etc.), not Komodo
+    # prefs; printing.py prints the path, page number and time by default.
+    "printHeaderFilepath": True,
+    "printFooterPageNumber": True,
+    "printFooterTimeStamp": True,
 }
 
 
@@ -38,17 +43,18 @@ def _prefs_file_path():
 class PrefSet(QObject):
     """A typed key/value store. `parent_prefs`, if given, forms an
     inheritance chain: get() falls through to it when a name isn't set
-    locally -- the same role Komodo's global-to-project prefset chain
-    played, minus the XPCOM. Not wired to a project level yet (nothing to
-    inherit from besides the global instance), but get()/set() already
-    support it so Projects won't need a redesign here later."""
+    locally, as koPreferenceSet's parent did (global <- project <- file).
+    `changed` fires for a local change and for a parent's change that
+    isn't hidden by a local value, so a view watching its file's prefs
+    sees a global or project change too."""
 
     changed = Signal(str)
 
     def __init__(self, parent_prefs=None, parent=None):
         super().__init__(parent)
-        self.parent_prefs = parent_prefs
+        self.parent_prefs = None
         self._values = {}
+        self.set_parent(parent_prefs, notify=False)
 
     def get(self, name, default=None):
         if name in self._values:
@@ -61,16 +67,59 @@ class PrefSet(QObject):
         return _komodo_defaults().get(name, default)
 
     def set(self, name, value):
-        if self._values.get(name) == value:
+        if name in self._values and self._values[name] == value:
             return
         self._values[name] = value
         self.changed.emit(name)
+
+    def delete(self, name):
+        """deletePref: drop the local value, the parent's shows again."""
+        if name in self._values:
+            del self._values[name]
+            self.changed.emit(name)
 
     def has_local(self, name):
         return name in self._values
 
     def as_dict(self):
         return dict(self._values)
+
+    def chain_names(self):
+        """The names set anywhere in this chain below its root."""
+        names = set()
+        prefs = self
+        while prefs is not None and prefs.parent_prefs is not None:
+            names.update(prefs._values)
+            prefs = prefs.parent_prefs
+        return names
+
+    def set_parent(self, parent_prefs, notify=True):
+        """_setupPreferenceChain: hang this set under another parent
+        (the current project's prefs or the global ones). With `notify`,
+        `changed` fires for every name whose value moved."""
+        if parent_prefs is self.parent_prefs:
+            return
+        old = self.parent_prefs
+        names = set()
+        before = {}
+        if notify:
+            for prefs in (old, parent_prefs):
+                if prefs is not None:
+                    names.update(prefs.chain_names())
+            names.difference_update(self._values)
+            before = {name: self.get(name) for name in names}
+        if old is not None:
+            old.changed.disconnect(self._parent_changed)
+        self.parent_prefs = parent_prefs
+        if parent_prefs is not None:
+            parent_prefs.changed.connect(self._parent_changed)
+        for name in sorted(names):
+            if self.get(name) != before[name]:
+                self.changed.emit(name)
+
+    def _parent_changed(self, name):
+        if name not in self._values:
+            self.changed.emit(name)
 
 
 class GlobalPrefSet(PrefSet):
@@ -124,3 +173,72 @@ def get_global_prefs():
     if _global_prefs is None:
         _global_prefs = GlobalPrefSet()
     return _global_prefs
+
+
+DOC_STATE_FILE = "docstate.json"
+
+
+class DocumentPrefStore:
+    """docStateMRU: each file's own prefs (koFilePreferenceSet), kept
+    for the docStateMRUSize most recently used files, in a JSON file next
+    to prefs.json."""
+
+    def __init__(self, path=None, size=None):
+        self._path = path or os.path.join(os.path.dirname(_prefs_file_path()), DOC_STATE_FILE)
+        self._size = size
+        self._entries = None
+
+    def _load(self):
+        if self._entries is None:
+            try:
+                with open(self._path, encoding="utf-8") as f:
+                    saved = json.load(f)
+            except (OSError, ValueError):
+                saved = {}
+            self._entries = saved if isinstance(saved, dict) else {}
+        return self._entries
+
+    def get(self, key):
+        return dict(self._load().get(key) or {})
+
+    def put(self, key, values):
+        entries = self._load()
+        entries.pop(key, None)
+        if values:
+            entries[key] = values  # most recent last
+        size = self._size if self._size is not None else int(
+            get_global_prefs().get("docStateMRUSize", 300) or 300)
+        while len(entries) > size:
+            del entries[next(iter(entries))]
+        os.makedirs(os.path.dirname(self._path), exist_ok=True)
+        with open(self._path, "w", encoding="utf-8") as f:
+            json.dump(entries, f, indent=1, sort_keys=False)
+
+    def prefs_for(self, key, parent_prefs=None):
+        """A file's PrefSet: its saved values, saved again on change."""
+        prefs = PrefSet(parent_prefs if parent_prefs is not None else get_global_prefs())
+        prefs._values.update(self.get(key) if key else {})
+        prefs.store_key = key
+        prefs.changed.connect(lambda name, p=prefs: self._changed(p, name))
+        return prefs
+
+    def _changed(self, prefs, name):
+        key = getattr(prefs, "store_key", None)
+        if key and (prefs.has_local(name) or name in self.get(key)):
+            self.put(key, prefs.as_dict())
+
+    def rekey(self, prefs, key):
+        """Save As: the prefs move to the new path."""
+        prefs.store_key = key
+        if key:
+            self.put(key, prefs.as_dict())
+
+
+_doc_store = None
+
+
+def get_document_store():
+    global _doc_store
+    if _doc_store is None:
+        _doc_store = DocumentPrefStore()
+    return _doc_store

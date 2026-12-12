@@ -23,7 +23,7 @@ from pyside6_scintilla import ScintillaEdit, Scintilla
 
 from qtedit import editor_commands, folding, indentation, soft_chars, xml_indent
 from qtedit import file_associations
-from qtedit.prefs import get_global_prefs
+from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
 from qtedit.udl.interpreter import FOLD_LEVEL_BASE, UDLInterpreter
 from qtedit.udl.lexres import LexResParseError, find_lexres_for_language, parse_lexres
@@ -537,11 +537,26 @@ class CodeEditor(ScintillaEdit):
         self.last_cut_position = None
         self.cut_buffer = ""
 
-        self._prefs = get_global_prefs()
+        # The document's prefs (koDocumentBase.prefs), under the global
+        # or project ones; MainWindow swaps in the file's own via use_prefs.
+        self._prefs = PrefSet(get_global_prefs())
         self.charAdded.connect(self._on_char_added)
         soft_chars.setup(self)
         self._apply_editor_prefs()
         self._prefs.changed.connect(self._on_pref_changed)
+
+    @property
+    def prefs(self):
+        return self._prefs
+
+    def use_prefs(self, prefs):
+        """Show `prefs` (a file's own, or a peer view's) from now on."""
+        if prefs is self._prefs:
+            return
+        self._prefs.changed.disconnect(self._on_pref_changed)
+        self._prefs = prefs
+        prefs.changed.connect(self._on_pref_changed)
+        self._apply_editor_prefs()
 
     def _uri_dropped(self, uri):
         window = self.window()
@@ -611,6 +626,9 @@ class CodeEditor(ScintillaEdit):
         "enableMultipleSelectionMouse": lambda e, p: (
             e.setMultipleSelection(bool(p.get("enableMultipleSelectionMouse"))),
             e.setAdditionalSelectionTyping(True)),
+        # File Preferences > Advanced (koDocument's colorizing_enabled).
+        "colorizing_enabled": lambda e, p: (
+            e._rehighlight() if e._lexer is not None or e._udl_interpreter is not None else None),
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
 
@@ -900,8 +918,10 @@ class CodeEditor(ScintillaEdit):
             FOLD_MARGIN,
             FOLD_MARGIN_WIDTH if self._has_fold_margin() else 0
         )
-        if self._udl_interpreter is None and self._lexer is None:
-            # No lexer for this language: drop a previous one's colours.
+        if (self._udl_interpreter is None and self._lexer is None) or not self._prefs.get(
+                "colorizing_enabled", True):
+            # No lexer for this language (or colouring is off for the
+            # file): drop a previous one's colours.
             self.startStyling(0, 0)
             self.setStyling(self.length(), STYLE_DEFAULT)
             return

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Snapshot Komodo's Preferences dialog into qtedit/qtedit/skin/komodo12/:
 
-- prefs_ui.json: the category tree of pref.xul (labels, panel URLs, help
-  tags, "advanced" flags) and every panel's XUL, overlays applied and
+- prefs_ui.json: the category trees of pref.xul and project.xul (labels,
+  panel URLs, help tags, "advanced" flags) and every panel's XUL, overlays applied and
   entities resolved, as nested {"tag", "attrs", "text", "children"}.
 - prefs_defaults.json: the scalar default prefs (lib/support/prefs.xml).
 
@@ -25,6 +25,8 @@ OUT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qtedit", "skin", "komodo12",
 )
 PREF_WINDOW = "chrome://komodo/content/pref/pref.xul"
+# File > Properties and Project > Project Preferences (peFile.fileProperties).
+PROJECT_WINDOW = "chrome://komodo/content/pref/project.xul"
 _SKIPPED_TAGS = {"script", "stringbundleset", "stringbundle", "keyset", "commandset", "broadcasterset"}
 
 
@@ -101,8 +103,9 @@ def main():
     registry = ChromeRegistry(os.path.join(args.komodo, "lib", "mozilla"))
     window = Document(registry, PREF_WINDOW)
     tree = category_tree(window.ids["panelChildren"])
+    project_tree = category_tree(Document(registry, PROJECT_WINDOW).ids["panelChildren"])
     panels = {}
-    for url in panel_urls(tree):
+    for url in list(panel_urls(tree)) + list(panel_urls(project_tree)):
         if url in panels:
             continue
         try:
@@ -112,6 +115,7 @@ def main():
     snapshot = {
         "source": f"{args.komodo} ({PREF_WINDOW} + overlays)",
         "tree": tree,
+        "project_tree": project_tree,
         "panels": panels,
     }
     with open(os.path.join(args.out_dir, "prefs_ui.json"), "w", encoding="utf-8") as f:

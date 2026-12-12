@@ -82,6 +82,9 @@ SUPPORTED_PREFS = {
     "mappedPaths",
     # editor.py CodeEditor._apply_font
     "editor-font-defer", "editor-font-size", "editor-line-spacing",
+    # printing.py
+    "print_showLineNos", "printHeaderFilepath", "printFooterPageNumber", "printFooterTimeStamp",
+    "print_useColor", "print_lineLength", "print_scalingRatio",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -271,9 +274,13 @@ class Panel(QWidget):
 
     changed = Signal()
 
-    def __init__(self, url, parent=None):
+    def __init__(self, url, parent=None, context=None):
         super().__init__(parent)
         self.url = url
+        # Where the dialog was opened from (koPrefWindow's prefInvokeType):
+        # {"kind": "global" | "project" | "view", "view": the editor,
+        #  "project": the Project, "window": the MainWindow}.
+        self.context = context or {"kind": "global"}
         self.bindings = []
         self.elements = {}
         self._radio_groups = []
@@ -305,6 +312,8 @@ class Panel(QWidget):
             attrs = child.get("attrs", {})
             if attrs.get("hidden") == "true" or attrs.get("collapsed") == "true":
                 continue
+            if not self._shown_in_context(attrs):
+                continue
             item = self._build(child)
             if item is None:
                 continue
@@ -312,10 +321,27 @@ class Panel(QWidget):
             if isinstance(item, int):  # spacing
                 layout.addSpacing(item) if item >= 0 else layout.addStretch(flex or 1)
                 continue
+            if flex and not vertical and isinstance(item, (Menulist, LanguageList)):
+                # A flexed menulist in an hbox takes the free width.
+                item.setSizePolicy(QSizePolicy.Policy.Expanding, item.sizePolicy().verticalPolicy())
             layout.addWidget(item, flex)
             align = node.get("attrs", {}).get("align")
             if not vertical and align == "center":
                 layout.setAlignment(item, Qt.AlignmentFlag.AlignVCenter)
+
+    _LOAD_CONTEXT_RULES = (("hideIfLoadContext", True), ("showUnlessLoadContext", True),
+                           ("hideUnlessLoadContext", False), ("showIfLoadContext", False))
+
+    def _shown_in_context(self, attrs):
+        """koPrefWindow._handleLoadContextElements."""
+        if "load-context-check" not in attrs.get("class", "").split():
+            return True
+        kind = self.context.get("kind", "global")
+        for attr, hiding in self._LOAD_CONTEXT_RULES:
+            if attr in attrs:
+                doesnt_match = kind not in attrs[attr].split()
+                return not (doesnt_match ^ hiding)
+        return True
 
     def _box(self, node, vertical):
         widget = transparent(QWidget())
@@ -383,7 +409,9 @@ class Panel(QWidget):
             widget = QPushButton(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
             widget.setEnabled(False)  # its script isn't ported
             widget.setToolTip(NOT_SUPPORTED_TIP)
-            widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            # A XUL button keeps its natural width (a grid's flexed
+            # columns don't squeeze it).
+            widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         elif tag == "pathlist":
             widget = self._pathlist(node)
         elif tag == "EnvPrefs":
@@ -482,6 +510,13 @@ class Panel(QWidget):
         grid = QGridLayout(widget)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(0)
+        columns = next((c for c in node.get("children", []) if c["tag"] == "columns"), {"children": []})
+        for col, column in enumerate(c for c in columns.get("children", []) if c["tag"] == "column"):
+            if _flex(column):
+                grid.setColumnStretch(col, _flex(column))
+            width = re.search(r"min-width:\s*(\d+)px", column.get("attrs", {}).get("style", ""))
+            if width:
+                grid.setColumnMinimumWidth(col, int(width.group(1)))
         rows = next((c for c in node.get("children", []) if c["tag"] == "rows"), {"children": []})
         r = 0
         for row in rows.get("children", []):
@@ -496,6 +531,18 @@ class Panel(QWidget):
             for col, cell in enumerate(row.get("children", [])):
                 item = self._build(cell)
                 if isinstance(item, QWidget):
+                    if grid.columnStretch(col) and isinstance(item, (Menulist, LanguageList)):
+                        # Grid cells stretch to their flexed column's width.
+                        item.setSizePolicy(QSizePolicy.Policy.Expanding, item.sizePolicy().verticalPolicy())
+                    if isinstance(item, QPushButton):
+                        # XUL flex shares out only the space left over
+                        # (QGridLayout's stretch shares all of it): the
+                        # button's column keeps its natural width. (Not
+                        # the button's minimum width: the skin's
+                        # min-width replaces that when it's polished.)
+                        item.ensurePolished()
+                        grid.setColumnMinimumWidth(col, max(grid.columnMinimumWidth(col),
+                                                            item.sizeHint().width()))
                     grid.addWidget(item, r, col)
             r += 1
         return widget
@@ -731,6 +778,12 @@ class Panel(QWidget):
         if self._script is not None and hasattr(self._script, "ok"):
             return self._script.ok() is not False
         return True
+
+    def applied(self):
+        """After OK/Apply wrote the prefs: what the page does to the view
+        (OnPreferencePageClosing)."""
+        if self._script is not None and hasattr(self._script, "applied"):
+            self._script.applied()
 
     def changes(self, prefs):
         result = {}

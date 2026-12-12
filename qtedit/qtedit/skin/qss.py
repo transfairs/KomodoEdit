@@ -134,6 +134,7 @@ def build_qss(rem_px, line_px):
 
     hud = rule(".hud")
     disabled_opacity = rule('[disabled="true"]')["opacity"]
+    readonly_opacity = rule('textbox[readonly="true"] input').get("opacity", disabled_opacity)
     not_found = rule("ko-findbar.ko-findbar-status-not-found .ko-findbar-textbox > *")
     not_found_bg = re.search(r"rgba?\([^)]*\)", not_found["box-shadow"]).group(0)
 
@@ -358,6 +359,10 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{
     background: {_faded(textbox["background"], disabled_opacity)};
     color: {_faded(textbox["color"], disabled_opacity)};
 }}
+/* textbox[readonly="true"] input {{ opacity }}: only the text fades */
+QLineEdit[readOnly="true"] {{
+    color: {_faded(textbox["color"], readonly_opacity)};
+}}
 /* menulist: no focus ring; its dropmarker is a bare glyph at the right of
    the padding box, which skin/menulist.py paints over an empty drop-down. */
 QComboBox {{
@@ -407,6 +412,9 @@ QCheckBox {{
     background: transparent;
     color: {checkbox["color"]};
     padding: {_box(checkbox["padding"], rem_px)};
+}}
+QCheckBox:disabled {{
+    color: {_faded(checkbox["color"], disabled_opacity)};
 }}
 
 /* pref-window.less (not part of the global skin snapshot):

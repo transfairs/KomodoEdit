@@ -16,7 +16,6 @@ from qtedit import which
 from qtedit.skin.menulist import Menulist
 
 METHOD_PREF = "browser_preview_method"
-REMEMBERED_PREF = "ui.previewPaths"  # Komodo keeps preview_path/preview_browser in the doc prefs
 OTHER_GROUP = "in-tab-other-group"
 SAME_GROUP = "in-tab-same-group"
 EXTERNAL = "external"
@@ -67,14 +66,18 @@ def method_and_path(browser_type, prefs, browsers=None):
     return EXTERNAL, None
 
 
-def remembered(prefs, path):
-    return (prefs.get(REMEMBERED_PREF) or {}).get(path)
+def remembered(prefs):
+    """viewPreview: the file's preview_path/preview_browser (its own
+    prefs, or its project's), or None."""
+    if not prefs.get("preview_path") and not prefs.get("preview_browser"):
+        return None
+    return {"preview_path": prefs.get("preview_path") or "",
+            "preview_browser": prefs.get("preview_browser") or ""}
 
 
-def remember(prefs, path, preview, browser_type):
-    saved = dict(prefs.get(REMEMBERED_PREF) or {})
-    saved[path] = {"preview_path": preview, "preview_browser": browser_type or ""}
-    prefs.set(REMEMBERED_PREF, saved)
+def remember(prefs, preview, browser_type):
+    prefs.set("preview_path", preview)
+    prefs.set("preview_browser", browser_type or "")
 
 
 def open_external(url, browser_path):

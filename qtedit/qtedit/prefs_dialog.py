@@ -127,12 +127,14 @@ class PrefsTree(QTreeWidget):
 
 
 class PreferencesDialog(QDialog):
-    def __init__(self, parent=None, prefs=None, current_language=None):
+    def __init__(self, parent=None, prefs=None, current_language=None, tree=None,
+                 title="Preferences", context=None):
         super().__init__(parent)
         self.setObjectName("prefWindow")
-        self.setWindowTitle("Preferences")
+        self.setWindowTitle(title)
         self.resize(700, 700)  # pref.xul width/height
         self._prefs = prefs if prefs is not None else get_global_prefs()
+        self.context = context or {"kind": "global"}
         # The current view's language (panels like Syntax Checking open on it).
         self.current_language = current_language
         self._panels = {}  # url -> Panel
@@ -150,7 +152,7 @@ class PreferencesDialog(QDialog):
         self.tree = PrefsTree()
         self.tree.setObjectName("prefsTree")
         icon_names = category_icons()
-        self._add_items(self.tree.invisibleRootItem(), ui["tree"], icon_names)
+        self._add_items(self.tree.invisibleRootItem(), ui["tree"] if tree is None else tree, icon_names)
         self.tree.currentItemChanged.connect(self._switch_page)
 
         left = transparent(QWidget())
@@ -236,7 +238,7 @@ class PreferencesDialog(QDialog):
         """The panel for a URL, built and loaded on first use."""
         panel = self._panels.get(url)
         if panel is None:
-            panel = Panel(url)
+            panel = Panel(url, context=self.context)
             panel.current_language = self.current_language
             panel.load(self._prefs)
             scroll = QScrollArea()
@@ -299,6 +301,8 @@ class PreferencesDialog(QDialog):
             return False
         for name, value in self.changes().items():
             self._prefs.set(name, value)
+        for panel in self._panels.values():
+            panel.applied()  # OnPreferencePageClosing(prefset, ok)
         for panel in self._panels.values():
             panel.load(self._prefs)
         return True

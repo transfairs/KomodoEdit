@@ -43,7 +43,7 @@ from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
-from qtedit import preview
+from qtedit import file_prefs, preview
 from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
@@ -61,7 +61,7 @@ from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
-from qtedit.prefs import get_global_prefs
+from qtedit.prefs import PrefSet, get_document_store, get_global_prefs
 from qtedit.prefs_dialog import PreferencesDialog
 from qtedit.projects import model as project_model
 from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
@@ -342,7 +342,14 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage(str(exc), 5000)
 
     def _tab_width(self):
-        return get_global_prefs().get("tabWidth") or 8
+        return self._view_pref("tabWidth") or 8
+
+    def _view_pref(self, name, default=None):
+        """A pref as the current view sees it (its file's, its project's,
+        else the global one)."""
+        editor = self._editor()
+        prefs = editor.prefs if isinstance(editor, CodeEditor) else get_global_prefs()
+        return prefs.get(name, default)
 
     def _bookmark_goto(self, func, message):
         editor = self._editor()
@@ -407,9 +414,9 @@ class MainWindow(QMainWindow):
             "cmd_undo": Command(self._on_editor(editor_commands.undo)),
             "cmd_redo": Command(self._editor_call("redo")),
             "cmd_cut": Command(lambda: self._on_editor(
-                editor_commands.cut, get_global_prefs().get("editSmartCutCopyWithoutSelection"))()),
+                editor_commands.cut, self._view_pref("editSmartCutCopyWithoutSelection"))()),
             "cmd_copy": Command(lambda: self._on_editor(
-                editor_commands.copy, get_global_prefs().get("editSmartCutCopyWithoutSelection"))()),
+                editor_commands.copy, self._view_pref("editSmartCutCopyWithoutSelection"))()),
             "cmd_paste": Command(self._editor_call("paste")),
             "cmd_pasteHtml": Command(self._paste_html, enabled=lambda: editor() is not None and bool(
                 QApplication.clipboard().mimeData()) and QApplication.clipboard().mimeData().hasHtml()),
@@ -442,7 +449,7 @@ class MainWindow(QMainWindow):
             "cmd_tabify": Command(lambda: self._on_editor(editor_commands.tabify, self._tab_width())()),
             "cmd_untabify": Command(lambda: self._on_editor(editor_commands.untabify, self._tab_width())()),
             "cmd_editReflow": Command(lambda: self._on_editor(
-                editor_commands.reflow_paragraph, get_global_prefs().get("editAutoWrapColumn"))()),
+                editor_commands.reflow_paragraph, self._view_pref("editAutoWrapColumn"))()),
             "cmd_join": Command(self._on_editor(editor_commands.join_lines)),
             "cmd_cleanLineEndings": Command(self._on_editor(editor_commands.clean_line_endings)),
             "cmd_removeTrailingWhitespace": Command(
@@ -556,6 +563,9 @@ class MainWindow(QMainWindow):
             "cmd_saveProject": Command(self._save_project, enabled=self._project_dirty),
             "cmd_revertProject": Command(self._revert_project, enabled=self._project_dirty),
             "cmd_saveProjectAs": Command(self._save_project_as, enabled=has_project),
+            "cmd_projectProperties": Command(self._edit_project_prefs, enabled=has_project),
+            "cmd_editPrefsCurrent": Command(self._edit_file_prefs,
+                                            enabled=lambda: isinstance(editor(), CodeEditor)),
             "cmd_renameProject": Command(self._rename_project,
                                          enabled=lambda: has_project() and not self._project_dirty()),
             "cmd_showProjectInPlaces": Command(self._show_project_in_places,
@@ -822,22 +832,49 @@ class MainWindow(QMainWindow):
     def _set_language(self, name):
         """viewManager.do_ViewAs."""
         editor = self._editor()
-        if editor is None:
-            return
+        if editor is not None:
+            self.set_view_language(editor, name)
+
+    def set_view_language(self, editor, name):
         if not editor.set_komodo_language(name):
             editor.set_lexer_by_name(name)
+        # koDocumentBase.set_language: the file keeps it.
+        editor.prefs.set("language", name)
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
     def _set_guessed_language(self):
         """do_ViewAs(''): the language Komodo would pick for the file."""
         editor = self._editor()
-        if editor is None:
-            return
+        if editor is not None:
+            self.reset_view_language(editor)
+
+    def reset_view_language(self, editor):
         name = editor.filepath or self.tabs.tabText(self.tabs.indexOf(editor))
+        editor.prefs.delete("language")
         editor.set_lexer_for_filename(name, editor.current_text())
         self._update_tab_icon(editor)
         self.status_bar.refresh()
+
+    def _edit_file_prefs(self):
+        """viewManager.do_cmd_editPrefsCurrent: File Preferences for the
+        current view's own prefs."""
+        editor = self._editor()
+        if not isinstance(editor, CodeEditor):
+            return
+        file_prefs.open_dialog(self, "view", editor.prefs, view=editor).exec()
+        QWidget.setFocus(editor)
+
+    def _edit_project_prefs(self):
+        """cmd_projectProperties: Project Preferences."""
+        if self._project is None or self._project_prefs is None:
+            return
+        before = project_model.import_dir(self._project)
+        file_prefs.open_dialog(self, "project", self._project_prefs, project=self._project).exec()
+        if project_model.import_dir(self._project) != before:
+            # project.xul onApplied: places.manager.moveToProjectDir
+            self._setup_project_prefs()
+            self._places.set_place(project_model.import_dir(self._project))
 
     def _close_other_tabs(self):
         current = self._editor()
@@ -996,7 +1033,7 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         if editor is None:
             return
-        delimiters = get_global_prefs().get("editDelimitedBlockSelectDelimiters",
+        delimiters = self._view_pref("editDelimitedBlockSelectDelimiters",
                                             editor_commands.DELIMITED_BLOCK_DELIMITERS)
         editor_commands.delimited_block_select(
             editor, delimiters, xml=editor.language_name() in self.XML_LANGUAGES)
@@ -1783,6 +1820,7 @@ class MainWindow(QMainWindow):
         except OSError:
             text = editor.current_text()
         editor.filepath = new_path
+        self._file_prefs_moved(editor, new_path)
         editor.setText(text)
         editor.emptyUndoBuffer()  # a new document
         length = editor.textLength()
@@ -1961,10 +1999,58 @@ class MainWindow(QMainWindow):
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
         self._project_opened()
 
+    # The preference chain (koDocumentBase._setupPreferenceChain) -------
+
+    def _project_prefs_changed(self, name):
+        project = self._project
+        if project is not None and project_model.set_project_pref(
+                project, name, self._project_prefs.get(name) if self._project_prefs.has_local(name) else None):
+            project.dirty = True
+
+    def _setup_project_prefs(self):
+        """The current project's prefs, under the global ones; every view
+        of a file in the project inherits from them."""
+        old = getattr(self, "_project_prefs", None)
+        if old is not None:
+            old.changed.disconnect(self._project_prefs_changed)
+        self._project_prefs = None
+        if self._project is not None:
+            prefs = PrefSet(get_global_prefs())
+            prefs._values.update(project_model.project_prefs(self._project))
+            prefs.changed.connect(self._project_prefs_changed)
+            self._project_prefs = prefs
+        for editor in self._all_code_editors():
+            editor.prefs.set_parent(self._prefs_parent_for(editor.filepath))
+
+    def _prefs_parent_for(self, path):
+        """koPartService.getEffectivePrefsForURL, else the global prefs."""
+        prefs = getattr(self, "_project_prefs", None)
+        if prefs is not None and path and project_model.contains_path(self._project, path):
+            return prefs
+        return get_global_prefs()
+
+    def _attach_file_prefs(self, editor, path):
+        """A view's prefs: a peer view's (one document, one prefset), else
+        the file's saved ones (docStateMRU), else fresh ones."""
+        for peer in self._doc_peers(editor):
+            editor.use_prefs(peer.prefs)
+            return
+        parent = self._prefs_parent_for(path)
+        if path:
+            prefs = get_document_store().prefs_for(os.path.abspath(path), parent)
+        else:
+            prefs = PrefSet(parent)
+        editor.use_prefs(prefs)
+
+    def _all_code_editors(self):
+        return [w for w in (self.tabs.widget(i) for i in range(self.tabs.count()))
+                if isinstance(w, CodeEditor)]
+
     def _project_opened(self):
+        self._setup_project_prefs()
         # places.js handle_project_opened: Places moves to the project's
         # directory.
-        self._places.set_place(self._project.base_dir)
+        self._places.set_place(project_model.import_dir(self._project))
         self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
@@ -1985,6 +2071,7 @@ class MainWindow(QMainWindow):
         if self._project is None:
             return
         self._project = project_model.load_project(self._project.path)
+        self._setup_project_prefs()
         self._show_project_tree()
 
     def _save_project_as(self):
@@ -2048,11 +2135,11 @@ class MainWindow(QMainWindow):
 
     def _show_project_in_places(self):
         if self._project is not None:
-            self._places.set_place(self._project.base_dir)
+            self._places.set_place(project_model.import_dir(self._project))
 
     def _project_not_in_places(self):
         return (self._project is not None
-                and os.path.normpath(self._places.place() or "") != os.path.normpath(self._project.base_dir))
+                and os.path.normpath(self._places.place() or "") != os.path.normpath(project_model.import_dir(self._project)))
 
     def _open_sample_project(self):
         """cmd_sampleProject: <user data dir>/samples/sample_project.komodoproject,
@@ -2075,6 +2162,7 @@ class MainWindow(QMainWindow):
             return
         self._save_session()
         self._project = None
+        self._setup_project_prefs()
         self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
@@ -2119,7 +2207,7 @@ class MainWindow(QMainWindow):
             ).triggered.connect(lambda: self._remove_project_node(node))
         menu.addSeparator()
         menu.addAction("Show in Places").triggered.connect(
-            lambda: self._places.set_place(self._project.base_dir))
+            lambda: self._places.set_place(project_model.import_dir(self._project)))
         menu.addAction(icons.icon("close"), "Close Project").triggered.connect(
             self.close_project
         )
@@ -2877,6 +2965,22 @@ class MainWindow(QMainWindow):
             self._show_project_tree()
         self.check_disk_files()
 
+    def _apply_saved_language(self, editor):
+        """koDocumentBase.__init__: a language the file was set to."""
+        language = editor.prefs.get("language") if editor.prefs.has_local("language") else None
+        if not language:
+            return False
+        if not editor.set_komodo_language(language):
+            editor.set_lexer_by_name(language)
+        return True
+
+    def _file_prefs_moved(self, editor, path):
+        """Save As / rename: the file's prefs follow it, under the
+        project's prefs if the new path is in the project."""
+        prefs = editor.prefs
+        get_document_store().rekey(prefs, os.path.abspath(path))
+        prefs.set_parent(self._prefs_parent_for(path))
+
     def _update_tab_icon(self, editor):
         self.tabs.setTabIcon(self.tabs.indexOf(editor), file_icon(editor.language_name()))
 
@@ -2890,6 +2994,7 @@ class MainWindow(QMainWindow):
                 f"{editor_commands.default_extension(language)}")
         editor = CodeEditor(self)
         editor.filepath = None
+        self._attach_file_prefs(editor, None)
         editor.setEOLMode(eol.SCINTILLA_EOL[eol.PREF_TO_EOL.get(
             get_global_prefs().get("endOfLine"), eol.EOL_LF)])
         editor.set_lexer_by_name(language)
@@ -2952,14 +3057,16 @@ class MainWindow(QMainWindow):
 
         editor = CodeEditor(self)
         editor.setText(text)
-        editor.setEOLMode(eol.SCINTILLA_EOL[eol.new_line_endings(
-            text, get_global_prefs().get("endOfLine"))])
         # koDocument._loadfile: loading isn't an undoable edit, and the
         # buffer starts clean.
         editor.emptyUndoBuffer()
         editor.setSavePoint()
-        editor.set_lexer_for_filename(path, text)
         editor.filepath = path
+        self._attach_file_prefs(editor, path)
+        editor.setEOLMode(eol.SCINTILLA_EOL[eol.new_line_endings(
+            text, editor.prefs.get("endOfLine"))])
+        if not self._apply_saved_language(editor):
+            editor.set_lexer_for_filename(path, text)
         disk_check.note_disk_state(editor)
         abspath = os.path.abspath(path)
         editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
@@ -3000,7 +3107,9 @@ class MainWindow(QMainWindow):
         if not path or not self._write(editor, path):
             return False
         editor.filepath = path
-        editor.set_lexer_for_filename(path, editor.current_text())
+        self._file_prefs_moved(editor, path)
+        if not self._apply_saved_language(editor):
+            editor.set_lexer_for_filename(path, editor.current_text())
         editor.tab_title = os.path.basename(path)
         self._update_tab_title(editor)
         self.tabs.setTabToolTip(self.tabs.indexOf(editor), path)
@@ -3082,9 +3191,9 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(existing)
             existing.reload()
             return
-        prefs = get_global_prefs()
+        prefs = editor.prefs
         path = os.path.abspath(editor.filepath)
-        saved = preview.remembered(prefs, path)
+        saved = preview.remembered(prefs)
         if saved and saved.get("preview_path"):
             preview_path, browser_type = saved["preview_path"], saved.get("preview_browser")
         else:
@@ -3095,7 +3204,7 @@ class MainWindow(QMainWindow):
             values = dialog.result_values()
             preview_path, browser_type = values["preview"], values["browserType"]
             if values["remember"]:
-                preview.remember(prefs, path, preview_path, browser_type)
+                preview.remember(prefs, preview_path, browser_type)
         method, browser_path = preview.method_and_path(browser_type, prefs)
         url = preview.to_url(preview_path)
         if method == preview.EXTERNAL:
@@ -3145,6 +3254,7 @@ class MainWindow(QMainWindow):
         clone = CodeEditor(self)
         clone.setDocPointer(editor.docPointer())
         clone.filepath = editor.filepath
+        clone.use_prefs(editor.prefs)
         clone.toolbox_item = editor.toolbox_item
         clone.disk_md5 = editor.disk_md5
         clone.setEOLMode(editor.eOLMode())

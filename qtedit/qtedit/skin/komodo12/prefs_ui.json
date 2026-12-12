@@ -221,6 +221,122 @@
    "helptag": "projects-and-workspace-preferences"
   }
  ],
+ "project_tree": [
+  {
+   "id": "fileProperties",
+   "label": "Project Preferences",
+   "url": "chrome://komodo/content/pref/file-properties.xul",
+   "helptag": null,
+   "children": [
+    {
+     "id": "advancedFileProperties",
+     "label": "Advanced",
+     "url": "chrome://komodo/content/pref/file-advanced-properties.xul",
+     "helptag": null
+    },
+    {
+     "id": "previewProperties",
+     "label": "Browser Preview",
+     "url": "chrome://komodo/content/pref/preview-properties.xul",
+     "helptag": null
+    },
+    {
+     "id": "editorProperties",
+     "label": "Editor",
+     "url": "chrome://komodo/content/pref/pref-editor.xul",
+     "helptag": "editor-preferences",
+     "children": [
+      {
+       "id": "indentationProperties",
+       "label": "Indentation",
+       "url": "chrome://komodo/content/pref/pref-indentation.xul",
+       "helptag": "configuring-indentation"
+      },
+      {
+       "id": "editsmartItem",
+       "label": "Smart Editing",
+       "url": "chrome://komodo/content/pref/pref-editsmart.xul",
+       "helptag": "smart_editing"
+      }
+     ]
+    },
+    {
+     "id": "environItem",
+     "label": "Environment",
+     "url": "chrome://komodo/content/pref/pref-environ.xul",
+     "helptag": null
+    },
+    {
+     "id": "internationalItem",
+     "label": "Internationalization",
+     "url": "chrome://komodo/content/pref/pref-intl.xul",
+     "helptag": "internationalization_preferences"
+    },
+    {
+     "id": "languagesItem",
+     "label": "Languages",
+     "url": "chrome://komodo/content/pref/pref-languages.xul",
+     "helptag": "language-configuration",
+     "children": [
+      {
+       "id": "javascriptItem",
+       "label": "JavaScript",
+       "url": "chrome://komodo/content/pref/pref-javascript.xul",
+       "helptag": "configuring-javascript"
+      },
+      {
+       "id": "nodejsItem",
+       "label": "Node.js",
+       "url": "chrome://komodo/content/pref/pref-nodejs.xul",
+       "helptag": "configuring-javascript"
+      },
+      {
+       "id": "perlItem",
+       "label": "Perl",
+       "url": "chrome://komodo/content/pref/pref-perl.xul",
+       "helptag": "configuring-perl"
+      },
+      {
+       "id": "phpItem",
+       "label": "PHP",
+       "url": "chrome://komodo/content/pref/pref-php.xul",
+       "helptag": "configuring-php"
+      },
+      {
+       "id": "pythonItem",
+       "label": "Python",
+       "url": "chrome://komodo/content/pref/pref-python.xul",
+       "helptag": "configuring-python"
+      },
+      {
+       "id": "python3Item",
+       "label": "Python 3",
+       "url": "chrome://komodo/content/pref/pref-python3.xul",
+       "helptag": "configuring-python"
+      },
+      {
+       "id": "rubyItem",
+       "label": "Ruby",
+       "url": "chrome://komodo/content/pref/pref-ruby.xul",
+       "helptag": "configuring-ruby"
+      }
+     ]
+    },
+    {
+     "id": "mappedURIsItem",
+     "label": "Mapped URIs",
+     "url": "chrome://komodo/content/pref/pref-mappeduri.xul",
+     "helptag": "mapped_uris"
+    },
+    {
+     "id": "syntaxCheckingItem",
+     "label": "Syntax Checking",
+     "url": "chrome://komodo/content/pref/pref-syntax-checking.xul",
+     "helptag": "syntax_checking"
+    }
+   ]
+  }
+ ],
  "panels": {
   "chrome://komodo/content/pref/pref-ui.xul": {
    "tag": "window",
@@ -11705,6 +11821,855 @@
              }
             }
            ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "chrome://komodo/content/pref/file-properties.xul": {
+   "tag": "window",
+   "attrs": {
+    "class": "kodialog pref-window",
+    "orient": "vertical"
+   },
+   "children": [
+    {
+     "tag": "vbox",
+     "attrs": {
+      "id": "file-properties-prefs-vbox",
+      "flex": "1",
+      "class": "autoscroll"
+     },
+     "children": [
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "id": "importFrame",
+        "name": "importFrame",
+        "orient": "vertical",
+        "class": "load-context-check",
+        "showIfLoadContext": "project"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "Project base directory",
+          "class": "kopadded"
+         }
+        },
+        {
+         "tag": "vbox",
+         "attrs": {
+          "flex": "1"
+         },
+         "children": [
+          {
+           "tag": "grid",
+           "attrs": {
+            "align": "center",
+            "id": "baseDirPickerGrid"
+           },
+           "children": [
+            {
+             "tag": "columns",
+             "children": [
+              {
+               "tag": "column",
+               "attrs": {
+                "flex": "4"
+               }
+              },
+              {
+               "tag": "column",
+               "attrs": {
+                "flex": "1"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "rows",
+             "children": [
+              {
+               "tag": "row",
+               "children": [
+                {
+                 "tag": "textbox",
+                 "attrs": {
+                  "id": "import_dirname",
+                  "pref": "true",
+                  "prefstring": "import_dirname",
+                  "flex": "1"
+                 }
+                },
+                {
+                 "tag": "button",
+                 "attrs": {
+                  "label": "Browse...",
+                  "id": "browse_import_dirname"
+                 }
+                }
+               ]
+              },
+              {
+               "tag": "row",
+               "children": [
+                {
+                 "tag": "label",
+                 "attrs": {
+                  "value": ""
+                 }
+                },
+                {
+                 "tag": "button",
+                 "attrs": {
+                  "label": "Browse Remote",
+                  "id": "browse_import_remote_dirname"
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "tag": "separator",
+           "attrs": {
+            "class": "thin"
+           }
+          },
+          {
+           "tag": "label",
+           "attrs": {
+            "value": "Files to include: (empty means 'all')"
+           }
+          },
+          {
+           "tag": "textbox",
+           "attrs": {
+            "id": "import_include_matches",
+            "pref": "true",
+            "value": ""
+           }
+          },
+          {
+           "tag": "separator",
+           "attrs": {
+            "class": "thin"
+           }
+          },
+          {
+           "tag": "label",
+           "attrs": {
+            "value": "Files and directories to exclude: (empty means 'none')"
+           }
+          },
+          {
+           "tag": "textbox",
+           "attrs": {
+            "id": "import_exclude_matches",
+            "pref": "true",
+            "value": ""
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "orient": "vertical"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "File Properties"
+         }
+        },
+        {
+         "tag": "grid",
+         "attrs": {
+          "flex": "1"
+         },
+         "children": [
+          {
+           "tag": "columns",
+           "children": [
+            {
+             "tag": "column",
+             "attrs": {
+              "style": "min-width: 90px;"
+             }
+            },
+            {
+             "tag": "column",
+             "attrs": {
+              "flex": "1"
+             }
+            }
+           ]
+          },
+          {
+           "tag": "rows",
+           "children": [
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Name:"
+               }
+              },
+              {
+               "tag": "textbox",
+               "attrs": {
+                "id": "properties-name",
+                "readonly": "true",
+                "flex": "1"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "style": "height: 8px;"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "groovy-thin"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Location:"
+               }
+              },
+              {
+               "tag": "textbox",
+               "attrs": {
+                "id": "location",
+                "readonly": "true"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Size:"
+               }
+              },
+              {
+               "tag": "label",
+               "attrs": {
+                "id": "size"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "groovy-thin"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Modified:"
+               }
+              },
+              {
+               "tag": "label",
+               "attrs": {
+                "id": "modified"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Accessed:"
+               }
+              },
+              {
+               "tag": "label",
+               "attrs": {
+                "id": "accessed"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "groovy-thin"
+             }
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Attributes:"
+               }
+              },
+              {
+               "tag": "hbox",
+               "attrs": {
+                "id": "file_permissions_hbox",
+                "align": "center"
+               },
+               "children": [
+                {
+                 "tag": "checkbox",
+                 "attrs": {
+                  "id": "readonly",
+                  "style": "padding-left: 0px;",
+                  "label": "Read-only",
+                  "accesskey": "R"
+                 }
+                },
+                {
+                 "tag": "label",
+                 "attrs": {
+                  "id": "file_permissions_label"
+                 }
+                },
+                {
+                 "tag": "button",
+                 "attrs": {
+                  "id": "file_permissions_button",
+                  "label": "Change..."
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "id": "file-settings",
+        "orient": "vertical"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "File Settings"
+         }
+        },
+        {
+         "tag": "grid",
+         "attrs": {
+          "flex": "1"
+         },
+         "children": [
+          {
+           "tag": "columns",
+           "children": [
+            {
+             "tag": "column",
+             "attrs": {
+              "style": "min-width: 90px;"
+             }
+            },
+            {
+             "tag": "column",
+             "attrs": {
+              "flex": "1"
+             }
+            }
+           ]
+          },
+          {
+           "tag": "rows",
+           "children": [
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Language:",
+                "control": "language",
+                "accesskey": "L"
+               }
+              },
+              {
+               "tag": "hbox",
+               "attrs": {
+                "align": "center",
+                "flex": "1"
+               },
+               "children": [
+                {
+                 "tag": "langlist",
+                 "attrs": {
+                  "id": "language",
+                  "flex": "1"
+                 }
+                },
+                {
+                 "tag": "button",
+                 "attrs": {
+                  "id": "btn-reset",
+                  "label": "Reset",
+                  "accesskey": "s",
+                  "tooltiptext": "Reset language to the default for this file type."
+                 }
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Encoding:",
+                "control": "encoding",
+                "accesskey": "E"
+               }
+              },
+              {
+               "tag": "menulist",
+               "attrs": {
+                "id": "encoding"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "row",
+             "children": [
+              {
+               "tag": "spacer"
+              },
+              {
+               "tag": "checkbox",
+               "attrs": {
+                "id": "bom",
+                "accesskey": "B",
+                "style": "padding-left: 0px;",
+                "label": "Use Byte Order Mark (BOM) signature"
+               }
+              }
+             ]
+            },
+            {
+             "tag": "separator",
+             "attrs": {
+              "class": "thin"
+             }
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "label",
+               "attrs": {
+                "value": "Line Endings:",
+                "control": "lineEndings",
+                "accesskey": "n"
+               }
+              },
+              {
+               "tag": "menulist",
+               "attrs": {
+                "id": "lineEndings"
+               },
+               "children": [
+                {
+                 "tag": "menupopup",
+                 "children": [
+                  {
+                   "tag": "menuitem",
+                   "attrs": {
+                    "label": "DOS/Windows (\\r\\n)",
+                    "value": "EOL_CRLF"
+                   }
+                  },
+                  {
+                   "tag": "menuitem",
+                   "attrs": {
+                    "label": "UNIX (\\n)",
+                    "value": "EOL_LF"
+                   }
+                  },
+                  {
+                   "tag": "menuitem",
+                   "attrs": {
+                    "label": "Mac Classic (\\r)",
+                    "value": "EOL_CR"
+                   }
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "tag": "row",
+             "attrs": {
+              "align": "center"
+             },
+             "children": [
+              {
+               "tag": "spacer"
+              },
+              {
+               "tag": "vbox",
+               "children": [
+                {
+                 "tag": "checkbox",
+                 "attrs": {
+                  "id": "preserveLineEndings",
+                  "accesskey": "P",
+                  "style": "padding-left: 0px;",
+                  "label": "Preserve existing line endings"
+                 }
+                },
+                {
+                 "tag": "description",
+                 "attrs": {
+                  "id": "mixedLineEndings",
+                  "value": "(This file has mixed line endings.)",
+                  "style": "color: #CC3333; margin-top: 0px; padding-left: 20px;",
+                  "collapsed": "true"
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "orient": "vertical",
+        "id": "markupSettings"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "Document Markup Settings"
+         }
+        },
+        {
+         "tag": "label",
+         "attrs": {
+          "value": "Default Namespace:"
+         }
+        },
+        {
+         "tag": "menulist",
+         "attrs": {
+          "id": "namespaceList",
+          "flex": "1"
+         },
+         "children": [
+          {
+           "tag": "menupopup",
+           "attrs": {
+            "id": "namespacePopup"
+           },
+           "children": [
+            {
+             "tag": "menuitem",
+             "attrs": {
+              "label": "Determine from content"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "chrome://komodo/content/pref/file-advanced-properties.xul": {
+   "tag": "window",
+   "attrs": {
+    "class": "kodialog pref-window",
+    "orient": "vertical"
+   },
+   "children": [
+    {
+     "tag": "vbox",
+     "attrs": {
+      "id": "file-advanced-prefs-vbox",
+      "flex": "1",
+      "class": "autoscroll"
+     },
+     "children": [
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "orient": "vertical",
+        "id": "file-performance-properties-groupbox"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "Document-Specific Performance Settings"
+         }
+        },
+        {
+         "tag": "description",
+         "attrs": {
+          "id": "file-performance-about",
+          "style": "margin-top:5px; margin-bottom:10px;"
+         },
+         "text": "Settings specific to the current document for turning off features that could be too expensive to run on large files, and are interfering with performance of basic editing features."
+        },
+        {
+         "tag": "description",
+         "attrs": {
+          "id": "file-performance-about-linting",
+          "style": "margin-bottom:10px;"
+         },
+         "text": "Syntax-checking on the current document is controlled in the [Editor|Syntax Checking] preference pane."
+        },
+        {
+         "tag": "checkbox",
+         "attrs": {
+          "id": "colorizing_enabled",
+          "label": "Enable Syntax Coloring",
+          "pref": "true",
+          "prefstring": "colorizing_enabled",
+          "prefattribute": "checked"
+         }
+        },
+        {
+         "tag": "checkbox",
+         "attrs": {
+          "id": "codeintel_enabled",
+          "style": "margin-left: 27px;",
+          "label": "Enable Codeintel",
+          "pref": "true",
+          "prefstring": "codeintel_enabled",
+          "prefattribute": "checked"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "chrome://komodo/content/pref/preview-properties.xul": {
+   "tag": "window",
+   "attrs": {
+    "class": "kodialog pref-window",
+    "orient": "vertical"
+   },
+   "children": [
+    {
+     "tag": "vbox",
+     "attrs": {
+      "id": "preview-prefs-vbox",
+      "flex": "1",
+      "class": "autoscroll"
+     },
+     "children": [
+      {
+       "tag": "groupbox",
+       "attrs": {
+        "orient": "vertical"
+       },
+       "children": [
+        {
+         "tag": "caption",
+         "attrs": {
+          "label": "Preview"
+         }
+        },
+        {
+         "tag": "hbox",
+         "attrs": {
+          "id": "browser-select-hbox",
+          "flex": "1",
+          "align": "center"
+         },
+         "children": [
+          {
+           "tag": "label",
+           "attrs": {
+            "value": "Preview using:"
+           }
+          },
+          {
+           "tag": "menulist",
+           "attrs": {
+            "id": "browser-select-menulist",
+            "label": "Default Browser"
+           },
+           "children": [
+            {
+             "tag": "menupopup",
+             "attrs": {
+              "id": "browser-select-menupopup"
+             }
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "tag": "label",
+         "attrs": {
+          "value": "Use this file/URL when previewing in browser:",
+          "control": "preview"
+         }
+        },
+        {
+         "tag": "textbox",
+         "attrs": {
+          "id": "preview",
+          "pref": "true",
+          "prefstring": "preview_path"
+         }
+        },
+        {
+         "tag": "hbox",
+         "children": [
+          {
+           "tag": "spring",
+           "attrs": {
+            "flex": "1"
+           }
+          },
+          {
+           "tag": "button",
+           "attrs": {
+            "id": "clear-preview",
+            "label": "Clear",
+            "accesskey": "l",
+            "tooltiptext": "If cleared, you will be prompted for this value the next time you preview."
+           }
           }
          ]
         }

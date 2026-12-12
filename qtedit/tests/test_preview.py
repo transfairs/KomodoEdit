@@ -38,9 +38,9 @@ class PreviewTestCase(unittest.TestCase):
 
     def test_remember_and_dialog(self):
         prefs = PrefSet()
-        self.assertIsNone(preview.remembered(prefs, "/a.html"))
-        preview.remember(prefs, "/a.html", "http://localhost/a", "firefox")
-        self.assertEqual(preview.remembered(prefs, "/a.html"),
+        self.assertIsNone(preview.remembered(prefs))
+        preview.remember(prefs, "http://localhost/a", "firefox")
+        self.assertEqual(preview.remembered(prefs),
                          {"preview_path": "http://localhost/a", "preview_browser": "firefox"})
         dialog = preview.PickPreviewDialog("/a.html", "firefox", BROWSERS)
         self.assertEqual(dialog.windowTitle(), "Preview 'a.html'in Browser")

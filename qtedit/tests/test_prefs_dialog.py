@@ -17,7 +17,7 @@ class SnapshotTestCase(unittest.TestCase):
         labels = [e["label"] for e in prefs_panels.load_ui()["tree"]]
         self.assertEqual(labels[:5], ["Appearance", "Code Intelligence", "Color Scheme", "Commando", "Editor"])
         self.assertIn("Workspace", labels)
-        self.assertEqual(len(prefs_panels.load_ui()["panels"]), 34)
+        self.assertEqual(len(prefs_panels.load_ui()["panels"]), 37)  # pref.xul + project.xul
 
     def test_defaults(self):
         prefs = PrefSet()
