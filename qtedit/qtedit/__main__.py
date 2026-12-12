@@ -76,9 +76,13 @@ def main():
     if os.path.isfile(APP_ICON_PATH):
         app.setWindowIcon(QIcon(APP_ICON_PATH))
     skin.apply(app)
+    from qtedit import startup_wizard
+    new_profile = startup_wizard.is_new_profile()
     project_dir = sys.argv[1] if len(sys.argv) > 1 else None
     window = MainWindow(project_dir)
     window.show()
+    if new_profile:
+        startup_wizard.show(window)
     return app.exec()
 
 
