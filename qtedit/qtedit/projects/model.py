@@ -202,3 +202,21 @@ def _remove_from(files, folders, node):
         if _remove_from(sub.files, sub.folders, node):
             return True
     return False
+
+
+SAMPLES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))), "src", "samples")
+
+
+def install_samples(dest_dir, src_dir=SAMPLES_DIR):
+    """koInitService.installSamples(force): Komodo's samples, with the
+    build's ".p" (preprocessed) infix dropped from their names."""
+    import shutil
+    if os.path.exists(dest_dir):
+        shutil.rmtree(dest_dir)
+    os.makedirs(dest_dir)
+    for name in sorted(os.listdir(src_dir)):
+        src = os.path.join(src_dir, name)
+        if name == "Conscript" or os.path.isdir(src):
+            continue  # the sample tools go to the toolbox, not here
+        shutil.copyfile(src, os.path.join(dest_dir, name.replace(".p.", ".")))

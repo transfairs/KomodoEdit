@@ -1,5 +1,6 @@
 import os
 import shutil
+import uuid
 
 from PySide6.QtCore import QFile, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
@@ -508,6 +509,14 @@ class MainWindow(QMainWindow):
             "cmd_newProject": Command(self.new_project),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
             "cmd_closeAllProjects": Command(self.close_project, enabled=has_project),
+            "cmd_saveProject": Command(self._save_project, enabled=self._project_dirty),
+            "cmd_revertProject": Command(self._revert_project, enabled=self._project_dirty),
+            "cmd_saveProjectAs": Command(self._save_project_as, enabled=has_project),
+            "cmd_renameProject": Command(self._rename_project,
+                                         enabled=lambda: has_project() and not self._project_dirty()),
+            "cmd_showProjectInPlaces": Command(self._show_project_in_places,
+                                               enabled=self._project_not_in_places),
+            "cmd_sampleProject": Command(self._open_sample_project),
             # Help
             "cmd_helpAbout": Command(self._about),
             "cmd_helpHelp": Command(lambda: help_menu.open_url(help_menu.help_url())),
@@ -1747,6 +1756,106 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         self._refresh_vcs()
         self._restore_session()
+
+    def _project_dirty(self):
+        """koProject.isDirty. qtedit writes project changes at once, so a
+        project is only dirty until that write."""
+        return self._project is not None and getattr(self._project, "dirty", False)
+
+    def _save_project(self):
+        if self._project is not None:
+            project_model.save_project(self._project)
+            self._project.dirty = False
+
+    def _revert_project(self):
+        """projectManager.revertProject: reload it from disk."""
+        if self._project is None:
+            return
+        self._project = project_model.load_project(self._project.path)
+        self._show_project_tree()
+
+    def _save_project_as(self):
+        """ko.projects.saveProjectAs: a copy under a new name and id, which
+        becomes the current project."""
+        project = self._project
+        if project is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Project As", project.path,
+            f"Komodo Project (*{project_model.PROJECT_EXTENSION});;All (*)")
+        if not path:
+            return
+        if os.path.abspath(path) == os.path.abspath(project.path):
+            self._save_project()
+            return
+        project.path = path
+        project.name = os.path.basename(path)
+        project.id = str(uuid.uuid4())  # reassignUUIDs
+        try:
+            project_model.save_project(project)
+        except OSError as exc:
+            alert(get_global_prefs(), f'There was an error saving project "{project.name}": {exc}', parent=self)
+            return
+        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
+        self._project_opened()
+
+    def _rename_project(self):
+        """ko.projects.renameProject: the project file renamed in place
+        (ko.dialogs.renameFileWrapper), the project reopened."""
+        project = self._project
+        if project is None:
+            return
+        prefs = get_global_prefs()
+        old_path = os.path.abspath(project.path)
+        old_name = os.path.basename(old_path)
+        ext = old_name.rfind(".")
+        while True:
+            new_name = prompt("Enter a new filename.", old_name, "Rename File or Folder",
+                              (0, ext) if ext > 0 else None, parent=self)
+            if not new_name:
+                return
+            if "/" not in new_name and "\\" not in new_name and ".." not in new_name:
+                break
+            alert(prefs, "The file can be renamed in place, but not moved to a new directory.", parent=self)
+        if new_name == old_name:
+            return
+        new_path = os.path.join(os.path.dirname(old_path), new_name)
+        self.close_project()
+        mru.remove(prefs, mru.PROJECT_LIST, old_path)
+        try:
+            os.rename(old_path, new_path)
+            project.path = new_path
+            project.name = new_name
+            project_model.save_project(project)  # partSvc.renameProject updates the name field
+        except OSError as exc:
+            alert(prefs, f"Failed to rename {old_path} to {new_path}: {exc}", parent=self)
+            self.open_project_path(old_path)
+            return
+        self.open_project_path(new_path)
+
+    def _show_project_in_places(self):
+        if self._project is not None:
+            self._places.set_place(self._project.base_dir)
+
+    def _project_not_in_places(self):
+        return (self._project is not None
+                and os.path.normpath(self._places.place() or "") != os.path.normpath(self._project.base_dir))
+
+    def _open_sample_project(self):
+        """cmd_sampleProject: <user data dir>/samples/sample_project.komodoproject,
+        installed from Komodo's samples (installSamples) when missing."""
+        config_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+        path = os.path.join(config_dir, "samples", "sample_project.komodoproject")
+        if not os.path.exists(path):
+            answer = QMessageBox.question(
+                self, "Komodo", f"The sample project could not be found at '{path}'. Your Komodo samples "
+                "directory may be corrupt. Would you like Komodo to re-generate the samples tree?",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Ok:
+                return
+            project_model.install_samples(os.path.join(config_dir, "samples"))
+        self.open_project_path(path)
 
     def close_project(self):
         if self._project is None:
