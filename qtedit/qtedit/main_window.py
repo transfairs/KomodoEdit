@@ -442,7 +442,10 @@ class MainWindow(QMainWindow):
             "cmd_triggerPrecedingCompletion": Command(self.trigger_autocomplete),
             # Navigation
             "cmd_gotoLine": Command(self._goto_line),
-            "cmd_jumpToMatchingBrace": Command(self._jump_to_matching_brace),
+            "cmd_jumpToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, False)),
+            "cmd_selectToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, True)),
+            "cmd_blockSelect": Command(self._block_select),
+            "cmd_delimitedBlockSelect": Command(self._delimited_block_select),
             "cmd_historyBack": Command(lambda: self._history.go_back(editor()),
                                        enabled=self._history.can_go_back),
             "cmd_historyForward": Command(lambda: self._history.go_forward(editor()),
@@ -837,16 +840,29 @@ class MainWindow(QMainWindow):
             editor.gotoLine(line - 1)
             editor.verticalCentreCaret()
 
-    def _jump_to_matching_brace(self):
+    def _block_select(self):
         editor = self._editor()
         if editor is None:
             return
-        pos = editor.currentPos()
-        match = editor.braceMatch(pos, 0)
-        if match < 0 and pos > 0:
-            match = editor.braceMatch(pos - 1, 0)
-        if match >= 0:
-            editor.gotoPos(match)
+        if editor.marginWidthN(FOLD_MARGIN) <= 0:
+            QMessageBox.information(self, "Komodo", "Block-selection doesn't work when folding is off.")
+            return
+        editor_commands.block_select(editor)
+
+    XML_LANGUAGES = ("HTML", "HTML5", "XML", "XSLT", "XUL", "XBL", "SVG", "RHTML", "Django",
+                     "Mason", "Twig", "Smarty", "Templatetoolkit", "Mustache", "Angular",
+                     "EJS", "epMojo", "PHP", "Handlebars")
+
+    def _delimited_block_select(self):
+        """xml roughly as languageObj.supportsXMLIndentHere: a markup
+        language (PHP only outside <?php ?>, which isn't checked)."""
+        editor = self._editor()
+        if editor is None:
+            return
+        delimiters = get_global_prefs().get("editDelimitedBlockSelectDelimiters",
+                                            editor_commands.DELIMITED_BLOCK_DELIMITERS)
+        editor_commands.delimited_block_select(
+            editor, delimiters, xml=editor.language_name() in self.XML_LANGUAGES)
 
     def _watch_file(self):
         """ko.launch.watchLocalFile: a file picked (from the current

@@ -1000,3 +1000,111 @@ def brace_match(ed):
         ed.setHighlightGuide(0)
     else:
         ed.setHighlightGuide(min(ed.column(brace), ed.column(opposite)))
+
+
+def _matching_brace_position(ed):
+    """koLanguageCommandHandler._findMatchingBracePosition (sloppy, no
+    XML tag or Python ":" matching): (brace, opposite, is_inside)."""
+    pos = ed.currentPos()
+    length = ed.length()
+    brace, after = -1, True
+    if pos > 0 and ed.positionBefore(pos) == pos - 1 and chr(ed.charAt(pos - 1) & 0xFF) in BRACES:
+        brace = pos - 1
+    elif 0 <= pos < length and chr(ed.charAt(pos) & 0xFF) in BRACES:
+        brace, after = pos, False
+    if brace < 0:
+        return -1, -1, False
+    opposite = ed.braceMatch(brace, 0)
+    return brace, opposite, after if opposite > brace else not after
+
+
+def go_matching_brace(ed, select):
+    """koLanguageCommandHandler._goMatchingBrace: move the caret to the
+    matching brace (cmd_jumpToMatchingBrace) or select up to it
+    (cmd_selectToMatchingBrace). Caret positions keep the side of the
+    braces the caret was on."""
+    brace, opposite, inside = _matching_brace_position(ed)
+    if inside:
+        if opposite > brace:
+            brace += 1
+        else:
+            opposite += 1
+    elif opposite > brace:
+        opposite += 1
+    else:
+        brace += 1
+    if opposite >= 0:
+        ed.ensureVisibleEnforcePolicy(ed.lineFromPosition(opposite))
+        ed.setSel(brace if select else opposite, opposite)
+        ed.scrollCaret()
+    ed.chooseCaretX()
+
+
+def block_select(ed):
+    """koLanguageCommandHandler._do_cmd_blockSelect: grow the selection
+    to the enclosing fold block, or the whole document. Returns False if
+    the buffer has no fold levels (Komodo alerts then)."""
+    start_line = ed.lineFromPosition(ed.selectionStart())
+    end_line = ed.lineFromPosition(ed.selectionEnd())
+    ed.colourise(0, -1)
+    if not (ed.foldLevel(start_line) & FOLDLEVELHEADERFLAG) or \
+            ed.lastChild(start_line, -1) == end_line - 1:
+        start_line = ed.foldParent(start_line)
+    if start_line >= 0 and ed.foldLevel(start_line) & FOLDLEVELHEADERFLAG:
+        end_line = ed.lastChild(start_line, -1)
+        ed.setSel(ed.positionFromLine(end_line + 1), ed.positionFromLine(start_line))
+    else:
+        ed.selectAll()
+    ed.ensureVisibleEnforcePolicy(max(start_line, 0))
+    return True
+
+
+DELIMITED_BLOCK_DELIMITERS = "'\"`([{"
+
+
+def delimited_block_select(ed, delimiters=DELIMITED_BLOCK_DELIMITERS, xml=False):
+    """koLanguageCommandHandler._do_cmd_delimitedBlockSelect: select the
+    text inside the nearest delimiters, then the delimiters themselves,
+    then the text inside the enclosing ones, and so on."""
+    s, e = ed.selectionStart(), ed.selectionEnd()
+    if s == 0:
+        return
+
+    def char(pos):
+        return chr(ed.charAt(pos) & 0xFF)
+
+    ch_prev = char(ed.positionBefore(s))
+    if ed.lineFromPosition(s) != ed.lineFromPosition(e):
+        delimiters = re.sub(r"[^(\[{<]", "", delimiters)
+    if xml:
+        delimiters = "<" if ch_prev == ">" else delimiters + "<>"
+    end_delimiters = {"(": ")", "[": "]", "{": "}", "<": ">", ">": "<"}
+    if s != e and ch_prev in delimiters:
+        ed.setSel(e + 1, s - 1)
+        return
+    ignore = {"(": 0, "[": 0, "{": 0}
+    delimiter = None
+    while s > 0:
+        ch = char(ed.positionBefore(s))
+        if ch in delimiters and not ignore.get(ch, 0):
+            delimiter = end_delimiters.get(ch, ch)
+            if xml and ch == "<":
+                s = ed.positionBefore(s)
+            break
+        elif ch in delimiters:
+            ignore[ch] -= 1
+        elif ch in end_delimiters.values():
+            for key in ignore:
+                if end_delimiters[key] == ch:
+                    ignore[key] += 1
+                    break
+        s = ed.positionBefore(s)
+    length = ed.length()
+    while e < length - 1:
+        ch = char(e)
+        if ch == delimiter:
+            if xml and ch == ">":
+                e = ed.positionAfter(e)
+            break
+        e = ed.positionAfter(e)
+    ed.setSel(e, s)

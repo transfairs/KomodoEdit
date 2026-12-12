@@ -252,6 +252,50 @@ class NavigationTestCase(EditorTestCase):
         ec.fold_expand_recursive(self.editor)
         self.assertEqual(self.expanded(), [True, True, True])
 
+    def test_block_select(self):
+        self._folds()
+        self.editor.gotoLine(2)
+        ec.block_select(self.editor)
+        self.assertEqual((self.editor.selectionStart(), self.editor.selectionEnd()),
+                         (self.editor.positionFromLine(1), self.editor.positionFromLine(3)))
+        ec.block_select(self.editor)
+        self.assertEqual((self.editor.selectionStart(), self.editor.selectionEnd()),
+                         (0, self.editor.positionFromLine(5)))
+        ec.block_select(self.editor)
+        self.assertEqual((self.editor.selectionStart(), self.editor.selectionEnd()),
+                         (0, self.editor.length()))
+
+    def selected(self):
+        return self.text()[self.editor.selectionStart():self.editor.selectionEnd()]
+
+    def test_delimited_block_select(self):
+        self.set_text('if (a) { f(g("foobar")) }\n')
+        self.editor.gotoPos(17)
+        expected = ['foobar', '"foobar"', '("foobar")', 'g("foobar")', '(g("foobar"))', ' f(g("foobar")) ',
+                    '{ f(g("foobar")) }']
+        for text in expected:
+            ec.delimited_block_select(self.editor)
+            self.assertEqual(self.selected(), text)
+
+    def test_delimited_block_select_xml(self):
+        self.set_text('<div class="x"><h1>foobar</h1></div>\n')
+        self.editor.gotoPos(21)
+        for text in ['foobar', '<h1>foobar</h1>']:
+            ec.delimited_block_select(self.editor, xml=True)
+            self.assertEqual(self.selected(), text)
+
+    def test_select_to_matching_brace(self):
+        self.set_text("x = (a, (b))\n")
+        self.editor.gotoPos(4)
+        ec.go_matching_brace(self.editor, True)
+        self.assertEqual(self.selected(), "(a, (b))")
+        self.editor.gotoPos(5)
+        ec.go_matching_brace(self.editor, True)
+        self.assertEqual(self.selected(), "a, (b)")
+        self.editor.gotoPos(12)
+        ec.go_matching_brace(self.editor, False)
+        self.assertEqual(self.editor.currentPos(), 4)
+
 
 class CutCopyTestCase(EditorTestCase):
     """koScintillaController's cut/copy without a selection."""
