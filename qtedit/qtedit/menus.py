@@ -10,6 +10,7 @@ unimplemented chord can't swallow keys meant for the editor.
 """
 import json
 import os
+import re
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -64,6 +65,27 @@ def load_context_menu(popup_id, path=MENUS_PATH):
 def load_bindings(path=MENUS_PATH):
     with open(path, encoding="utf-8") as f:
         return json.load(f)["bindings"]
+
+
+
+# Items with neither a command nor an id, named after their oncommand.
+_ONCOMMAND_IDS = [
+    (re.compile(r"ko\.main\.restartWithFlag\('(\w+)'\)"), "restartWithFlag:{0}"),
+]
+
+
+def command_id_of(node):
+    """The command a menu item runs: its command, else its id (items with
+    only an oncommand handler, places_trackCurrentTab), else a name made
+    from the oncommand (Help > Troubleshooting's restarts)."""
+    command_id = node.get("command") or node.get("id")
+    if command_id:
+        return command_id
+    for pattern, name in _ONCOMMAND_IDS:
+        m = pattern.search(node.get("oncommand") or "")
+        if m:
+            return name.format(*m.groups())
+    return None
 
 
 def _with_accesskey(label, accesskey):
@@ -156,9 +178,7 @@ class MenuBuilder:
 
     def _build_action(self, node, menu):
         label = _with_accesskey(node["label"], node.get("accesskey"))
-        # Items with only an oncommand handler (places_trackCurrentTab)
-        # are looked up by their id.
-        command_id = node.get("command") or node.get("id")
+        command_id = command_id_of(node)
         command = self._commands.get(command_id)
         action = QAction(menu)
         action.setData(command_id)

@@ -37,6 +37,7 @@ from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
 from qtedit import lint
+from qtedit import troubleshooting
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
@@ -583,6 +584,9 @@ class MainWindow(QMainWindow):
             "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
             "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
             "menu_helpCheckConfig": Command(self._check_configuration),
+            **{f"restartWithFlag:{flag}": Command(
+                lambda f=flag: troubleshooting.restart_with_flag(self, f))
+               for flag in troubleshooting.MENU_FLAGS.values()},
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
             "menu_compareFiles": Command(self._compare_files),

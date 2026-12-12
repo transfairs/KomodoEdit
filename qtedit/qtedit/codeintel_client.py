@@ -23,7 +23,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 OOP_DRIVER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "codeintel3", "oop_driver_main.py")
@@ -58,6 +58,14 @@ class CodeIntelClient(QObject):
             args += extra_args
 
         self._proc = QProcess(self)
+        # qtedit's own database (Komodo's <userDataDir>/codeintel, which
+        # Help > Troubleshooting > Reset CodeIntel Database deletes), not
+        # the ~/.codeintel a Komodo install may be using.
+        env = QProcessEnvironment.systemEnvironment()
+        if not env.contains("QTEDIT_CODEINTEL_DB_BASE_DIR"):
+            from qtedit.troubleshooting import codeintel_dir
+            env.insert("QTEDIT_CODEINTEL_DB_BASE_DIR", codeintel_dir())
+            self._proc.setProcessEnvironment(env)
         self._proc.setProgram(self._python_exe)
         self._proc.setArguments(args)
         self._proc.readyReadStandardOutput.connect(self._on_ready_read)

@@ -59,6 +59,10 @@ def main():
     # e.g. "-c" or "__main__" depending on how the app was launched.
     app.setApplicationName("qtedit")
     app.setOrganizationName("qtedit")
+    # Help > Troubleshooting's restarts, before anything reads the profile.
+    from qtedit import troubleshooting
+    troubleshooting.wait_for_previous()
+    troubleshooting.check_startup_flags()
     # Komodo's pystderr.log, for Help > Troubleshooting > View Log File.
     from qtedit import tail
     tail.start_log()
