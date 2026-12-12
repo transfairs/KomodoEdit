@@ -123,7 +123,13 @@ class SplitTabs(QWidget):
 
     def _update_visibility(self):
         second = self.groups[1]
-        second.setVisible(second.count() > 0)
+        show = second.count() > 0
+        if show and second.isHidden():
+            second.show()
+            total = sum(self.splitter.sizes()) or 2
+            self.splitter.setSizes([total // 2, total - total // 2])  # Komodo splits evenly
+        elif not show:
+            second.hide()
         if self.active.count() == 0:
             other = self.other_group(self.active)
             if other.count():

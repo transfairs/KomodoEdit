@@ -38,6 +38,7 @@ from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import minimap
+from qtedit import preview
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
@@ -479,6 +480,10 @@ class MainWindow(QMainWindow):
             "cmd_viewLineNumbers": view_toggle(
                 lambda e: e.marginWidthN(LINE_NUMBER_MARGIN),
                 lambda e, on: e.set_line_numbers_visible(on)),
+            "cmd_browserPreview": Command(self._browser_preview,
+                                          enabled=lambda: self._editor() is not None
+                                          and bool(self._editor().filepath)),
+            "cmd_reloadBrowserPreview": Command(self._reload_browser_preview, enabled=self._can_reload_preview),
             "cmd_splittab": Command(self._split_view, enabled=lambda: self._editor() is not None),
             "cmd_movetab": Command(self._move_view, enabled=lambda: self.tabs.count() > 0),
             "cmd_rotateSplitter": Command(lambda: self.tabs.rotate(), enabled=lambda: self.tabs.is_split()),
@@ -2596,6 +2601,70 @@ class MainWindow(QMainWindow):
 
     def _editor_display_path(self, editor):
         return editor.filepath or editor.tab_title
+
+    def _browser_preview(self):
+        """views-editor.p.xml viewPreview."""
+        editor = self._editor()
+        if editor is None:
+            return
+        if not editor.filepath:
+            QMessageBox.warning(self, "Komodo", f"You must save '{editor.tab_title}' before you can "
+                                "preview it in the browser.")
+            return
+        if editor.modify():
+            answer = QMessageBox.question(
+                self, "Komodo", "Save file before previewing?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes)
+            if answer == QMessageBox.StandardButton.Cancel:
+                return
+            if answer == QMessageBox.StandardButton.Yes and not self._save_editor(editor):
+                return
+        existing = getattr(editor, "preview", None)
+        if existing is not None and self.tabs.indexOf(existing) >= 0:
+            self.tabs.setCurrentWidget(existing)
+            existing.reload()
+            return
+        prefs = get_global_prefs()
+        path = os.path.abspath(editor.filepath)
+        saved = preview.remembered(prefs, path)
+        if saved and saved.get("preview_path"):
+            preview_path, browser_type = saved["preview_path"], saved.get("preview_browser")
+        else:
+            dialog = preview.PickPreviewDialog(path, saved.get("preview_browser") if saved else None,
+                                               parent=self)
+            if not dialog.exec():
+                return
+            values = dialog.result_values()
+            preview_path, browser_type = values["preview"], values["browserType"]
+            if values["remember"]:
+                preview.remember(prefs, path, preview_path, browser_type)
+        method, browser_path = preview.method_and_path(browser_type, prefs)
+        url = preview.to_url(preview_path)
+        if method == preview.EXTERNAL:
+            preview.open_external(url.toString(), browser_path)
+            return
+        view = preview.BrowserView(url, editor)
+        group = self.tabs.group_of(editor)
+        self.tabs.active = self.tabs.other_group(group) if method == preview.OTHER_GROUP else group
+        index = self.tabs.addTab(view, view.tab_title)
+        self._add_tab_close_button(view, index)
+        self.tabs.setCurrentIndex(index)
+        editor.preview = view
+
+    def _reload_browser_preview(self):
+        """do_cmd_reloadBrowserPreview."""
+        current = self.tabs.currentWidget()
+        target = current if isinstance(current, preview.BrowserView) else getattr(current, "preview", None)
+        if target is not None and self.tabs.indexOf(target) >= 0:
+            target.reload()
+
+    def _can_reload_preview(self):
+        current = self.tabs.currentWidget()
+        if isinstance(current, preview.BrowserView):
+            return True
+        target = getattr(current, "preview", None)
+        return target is not None and self.tabs.indexOf(target) >= 0
 
     def _doc_peers(self, editor):
         """The other views showing editor's document (a split view)."""

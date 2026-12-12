@@ -11,6 +11,7 @@ import sys
 os.environ.setdefault("QT_WAYLAND_DECORATION", "adwaita")
 os.environ.setdefault("QT_QPA_PLATFORMTHEME", "gtk3")
 
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -50,6 +51,8 @@ def _ensure_desktop_file():
 
 def main():
     _ensure_desktop_file()
+    # Qt WebEngine (preview.BrowserView) is created after the application.
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     # QStandardPaths.AppConfigLocation (used by prefs.py) is keyed off
     # applicationName; without this it falls back to argv[0]'s basename,
