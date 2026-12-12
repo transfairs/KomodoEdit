@@ -455,3 +455,70 @@ def close_char_typed(ed, rules, char):
         ed.setTargetRange(start, char_pos)
         ed.replaceTarget(len(indent.encode("utf-8")), indent)
 
+
+
+# The document's indentation settings (koDocumentBase.useTabs /
+# indentWidth / tabWidth and koDocumentSettingsManager) ------------------
+
+INDENT_PREFS = ("useTabs", "indentWidth", "tabWidth")
+
+
+def language_pref(prefs, language, name):
+    """koDocumentBase._getLangPref(('%lang/<name>'), (<name>)): the
+    language's own value anywhere up the chain (the defaults included),
+    else the general one."""
+    if language:
+        key = f"languages/{language}/{name}"
+        level = prefs
+        while level is not None:
+            if level.has_local(key):
+                return level.get(key)
+            level = level.parent_prefs
+        from qtedit.prefs import _komodo_defaults
+        defaults = _komodo_defaults()
+        if key in defaults:
+            return defaults[key]
+    return prefs.get(name)
+
+
+def guess_indentation(ed, tab_width):
+    """KoLanguageBase.guessIndentation: the smallest indentation of a
+    line of code (not a comment or string at its start or end) in the
+    first 250 lines, and whether that line indents with a tab; (0, False)
+    when there is none."""
+    guess, uses_tabs = 0, False
+    for line in range(min(ed.lineCount(), 250)):
+        start = ed.positionFromLine(line)
+        end = ed.lineEndPosition(line)
+        text = ed.textRange(start, end)
+        text = text.data().decode("utf-8", "replace") if hasattr(text, "data") else text
+        if not text.strip():
+            continue
+        indent_end = ed.lineIndentPosition(line)
+        real_end = start + len(text.rstrip().encode("utf-8"))
+        styles = (COMMENT_STYLE, STRING_STYLE)
+        if ed.styleAt(indent_end) in styles or ed.styleAt(real_end) in styles:
+            continue
+        width = ed.lineIndentation(line)
+        if width and (not guess or width < guess):
+            guess = width
+            uses_tabs = "\t" in text[:indent_end - start]
+    return guess, uses_tabs
+
+
+def indentation_settings(prefs, language, smart_guess=None):
+    """(useTabs, indentWidth, tabWidth) for a view: the file's own values,
+    else (useSmartTabs) what its content shows (_guessIndentWidth sets
+    the tab width to the indent width too), else the prefs, the
+    language's first."""
+    values = {name: language_pref(prefs, language, name) for name in INDENT_PREFS}
+    if prefs.get("useSmartTabs") and smart_guess is not None:
+        guess, uses_tabs = smart_guess
+        if guess:
+            values.update(useTabs=uses_tabs, indentWidth=guess, tabWidth=guess)
+        else:
+            values["tabWidth"] = values["indentWidth"]
+    for name in INDENT_PREFS:
+        if prefs.has_local(name):
+            values[name] = prefs.get(name)
+    return bool(values["useTabs"]), int(values["indentWidth"] or 4), int(values["tabWidth"] or 8)

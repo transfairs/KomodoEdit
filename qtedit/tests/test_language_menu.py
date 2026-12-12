@@ -92,9 +92,9 @@ class NewFilesPanelTestCase(unittest.TestCase):
             next(a for a in langlist.build_menu().actions() if a.text() == "Python").trigger()
             self.assertEqual(dialog.changes(), {"fileDefaultNew": "Python"})
             # Script-driven langlists stay disabled.
-            panel = dialog.panel("chrome://komodo/content/pref/pref-indentation.xul")
-            self.assertFalse(panel.elements["langList"].isEnabled())
-            self.assertEqual(panel.elements["langList"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
+            panel = dialog.panel("chrome://komodo/content/pref/pref-intl.xul")
+            self.assertFalse(panel.elements["newlangList"].isEnabled())
+            self.assertEqual(panel.elements["newlangList"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
         finally:
             dialog.deleteLater()
             _app.processEvents()

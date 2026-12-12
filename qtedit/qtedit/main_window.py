@@ -840,6 +840,7 @@ class MainWindow(QMainWindow):
             editor.set_lexer_by_name(name)
         # koDocumentBase.set_language: the file keeps it.
         editor.prefs.set("language", name)
+        editor.guess_indentation()  # _setLangPrefs
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
@@ -853,6 +854,7 @@ class MainWindow(QMainWindow):
         name = editor.filepath or self.tabs.tabText(self.tabs.indexOf(editor))
         editor.prefs.delete("language")
         editor.set_lexer_for_filename(name, editor.current_text())
+        editor.guess_indentation()
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
@@ -1830,6 +1832,7 @@ class MainWindow(QMainWindow):
         editor.setSavePoint()
         disk_check.note_disk_state(editor)
         editor.set_lexer_for_filename(new_path, text)
+        editor.guess_indentation()
         editor.tab_title = os.path.basename(new_path)
         self._update_tab_title(editor)
         index = self.tabs.indexOf(editor)
@@ -3067,6 +3070,7 @@ class MainWindow(QMainWindow):
             text, editor.prefs.get("endOfLine"))])
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, text)
+        editor.guess_indentation()
         disk_check.note_disk_state(editor)
         abspath = os.path.abspath(path)
         editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
@@ -3110,6 +3114,7 @@ class MainWindow(QMainWindow):
         self._file_prefs_moved(editor, path)
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, editor.current_text())
+        editor.guess_indentation()
         editor.tab_title = os.path.basename(path)
         self._update_tab_title(editor)
         self.tabs.setTabToolTip(self.tabs.indexOf(editor), path)
@@ -3262,6 +3267,7 @@ class MainWindow(QMainWindow):
         if language and not clone.set_komodo_language(language):
             clone.set_lexer_by_name(language)
         clone._rehighlight()  # margins and fold levels as the first view has them
+        clone.guess_indentation()
         self.tabs.active = self.tabs.other_group(self.tabs.group_of(editor))
         index = self._add_editor_tab(clone, editor.tab_title)
         self.tabs.setTabToolTip(index, self.tabs.tabToolTip(self.tabs.indexOf(editor)))

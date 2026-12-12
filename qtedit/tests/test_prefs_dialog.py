@@ -106,3 +106,23 @@ class StyleTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IndentationPanelTestCase(unittest.TestCase):
+    def test_per_language_settings(self):
+        from qtedit.prefs import PrefSet
+        from qtedit.prefs_dialog import PreferencesDialog
+        prefs = PrefSet()
+        dialog = PreferencesDialog(prefs=prefs, current_language="Ruby")
+        panel = dialog.panel("chrome://komodo/content/pref/pref-indentation.xul")
+        e = panel.elements
+        self.assertEqual((e["langList"].value(), e["indentWidthLang"].text()), ("Ruby", "2"))
+        e["indentWidthLang"].setText("3")
+        panel._script.change_language("Makefile", select=True)
+        self.assertTrue(e["useTabsLang"].isChecked())
+        e["useTabsLang"].setChecked(False)
+        self.assertEqual(dialog.changes(), {"languages/Ruby/indentWidth": 3,
+                                            "languages/Makefile/useTabs": False})
+        dialog.apply()
+        self.assertEqual(prefs.get("languages/Ruby/indentWidth"), 3)
+        self.assertEqual(dialog.changes(), {})

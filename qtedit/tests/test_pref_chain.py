@@ -132,3 +132,47 @@ class DocumentPrefStoreTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IndentationPrefsTestCase(unittest.TestCase):
+    def setUp(self):
+        from qtedit.editor import CodeEditor
+        self.root = PrefSet()
+        self.editor = CodeEditor()
+        self.prefs = PrefSet(self.root)
+        self.editor.use_prefs(self.prefs)
+
+    def _load(self, text, language):
+        self.editor.setText(text)
+        self.editor.set_komodo_language(language)
+        self.editor.guess_indentation()
+        ed = self.editor
+        return ed.useTabs(), ed.indent(), ed.tabWidth()
+
+    def test_language_values_come_first_at_every_level(self):
+        from qtedit import indentation
+        project = PrefSet(self.root)
+        doc = PrefSet(project)
+        self.root.set("indentWidth", 4)
+        self.assertEqual(indentation.language_pref(doc, "Ruby", "indentWidth"), 2)  # Komodo's default
+        self.assertTrue(indentation.language_pref(doc, "Makefile", "useTabs"))
+        project.set("indentWidth", 8)
+        self.root.set("languages/Ruby/indentWidth", 3)
+        self.assertEqual(indentation.language_pref(doc, "Ruby", "indentWidth"), 3)
+        self.assertEqual(indentation.language_pref(doc, "Python", "indentWidth"), 8)
+
+    def test_smart_tabs_guess_from_code_lines(self):
+        self.root.set("useSmartTabs", True)
+        text = 'def f():\n  # comment\n  """doc\n x"""\n  return 1\n'
+        self.assertEqual(self._load(text, "Python"), (False, 2, 2))
+        self.assertEqual(self._load("if x:\n\tpass\n", "Python"), (True, 4, 4))
+        self.assertEqual(self._load("x = 1\n", "Python"), (False, 4, 4))
+        self.prefs.set("indentWidth", 3)  # the file's own value wins
+        self.assertEqual(self.editor.indent(), 3)
+
+    def test_without_smart_tabs_the_prefs_apply(self):
+        self.root.set("useSmartTabs", False)
+        self.root.set("tabWidth", 8)
+        self.assertEqual(self._load("def f():\n  return 1\n", "Python"), (False, 4, 8))
+        self.root.set("languages/Python/indentWidth", 6)
+        self.assertEqual(self.editor.indent(), 6)

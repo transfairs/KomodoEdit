@@ -73,7 +73,7 @@ SUPPORTED_PREFS = {
     # editor_commands.cut/copy
     "editSmartCutCopyWithoutSelection",
     # indentation.py
-    "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace",
+    "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     # soft_chars.py
     "editSmartSoftCharacters", "enableSmartSoftCharactersInsideLine", "enableSmartTabSkipsSoftCharacters",
     # environ.py: toolbox commands, git
@@ -1451,7 +1451,78 @@ class KeysPanelScript(QObject):
         return {keybindings.PREF: self.name}
 
 
+class IndentationPanelScript(QObject):
+    """pref-indentation.xul's per-language settings (global prefs only):
+    the language list, on the current view's language, edits each
+    language's useTabs/indentWidth/tabWidth; OK stores those that differ
+    from what the language had (languages/<name>/<pref>)."""
+
+    FIELDS = (("useTabs", "useTabsLang"), ("indentWidth", "indentWidthLang"), ("tabWidth", "tabWidthLang"))
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.langlist = panel.elements.get("langList")
+        self.data = {}
+        self.current = None
+        if self.langlist is None or panel.context.get("kind", "global") != "global":
+            return
+        self.langlist.setEnabled(True)
+        self.langlist.setToolTip("")
+        self.langlist.valueChanged.connect(self.change_language)
+
+    def loaded(self):
+        if self.langlist is None or self.panel.context.get("kind", "global") != "global":
+            return
+        self.data = {}
+        self.current = None
+        self.change_language(self.panel.current_language or "Text", select=True)
+
+    def _values(self, name):
+        from qtedit.indentation import language_pref
+        if name not in self.data:
+            values = {pref: language_pref(self.panel.prefs, name, pref) for pref, _ in self.FIELDS}
+            self.data[name] = {"values": dict(values), "defaults": values}
+        return self.data[name]
+
+    def _store(self):
+        if self.current is None:
+            return
+        e = self.panel.elements
+        values = self.data[self.current]["values"]
+        values["useTabs"] = e["useTabsLang"].isChecked()
+        for pref, element in self.FIELDS[1:]:
+            try:
+                values[pref] = int(e[element].text())
+            except ValueError:
+                pass
+
+    def change_language(self, name, select=False):
+        """changeNewLanguage."""
+        self._store()
+        if select:
+            self.langlist.blockSignals(True)
+            self.langlist.setValue(name)
+            self.langlist.blockSignals(False)
+        self.current = name
+        values = self._values(name)["values"]
+        e = self.panel.elements
+        e["useTabsLang"].setChecked(bool(values["useTabs"]))
+        e["indentWidthLang"].setText(str(values["indentWidth"]))
+        e["tabWidthLang"].setText(str(values["tabWidth"]))
+
+    def changes(self, prefs):
+        self._store()
+        result = {}
+        for name, entry in self.data.items():
+            for pref, _ in self.FIELDS:
+                if entry["values"][pref] != entry["defaults"][pref]:
+                    result[f"languages/{name}/{pref}"] = entry["values"][pref]
+        return result
+
+
 PANEL_SCRIPTS = {
+    "pref-indentation.xul": IndentationPanelScript,
     "pref-keys.xul": KeysPanelScript,
     "pref-editor.xul": EditorPanelScript,
     "pref-syntax-checking.xul": SyntaxCheckingPanelScript,

@@ -598,9 +598,10 @@ class CodeEditor(ScintillaEdit):
         "editor-font": _apply_font,
         "editor-font-size": _apply_font,
         "editor-line-spacing": _apply_font,
-        "useTabs": lambda e, p: e.setUseTabs(bool(p.get("useTabs"))),
-        "tabWidth": lambda e, p: e.setTabWidth(p.get("tabWidth")),
-        "indentWidth": lambda e, p: e.setIndent(p.get("indentWidth")),
+        "useTabs": lambda e, p: e.apply_indentation(),
+        "tabWidth": lambda e, p: e.apply_indentation(),
+        "indentWidth": lambda e, p: e.apply_indentation(),
+        "useSmartTabs": lambda e, p: e.apply_indentation(),
         "showWhitespace": lambda e, p: e.setViewWS(1 if p.get("showWhitespace") else 0),
         "showEOL": lambda e, p: e.setViewEOL(bool(p.get("showEOL"))),
         "showLineNumbers": lambda e, p: e.set_line_numbers_visible(p.get("showLineNumbers") is not False),
@@ -771,6 +772,28 @@ class CodeEditor(ScintillaEdit):
         apply = self._PREF_APPLIERS.get(name)
         if apply is not None:
             apply(self, self._prefs)
+        elif name.startswith("languages/") and name.rsplit("/", 1)[-1] in indentation.INDENT_PREFS:
+            self.apply_indentation()
+
+    def apply_indentation(self):
+        """The view's useTabs/indent/tabWidth: the file's own, else the
+        guess from its content (useSmartTabs), else the prefs with the
+        language's own first (koDocumentSettingsManager)."""
+        use_tabs, indent, tab_width = indentation.indentation_settings(
+            self._prefs, self.language_name(), getattr(self, "_indent_guess", None))
+        self.setUseTabs(use_tabs)
+        self.setIndent(indent)
+        self.setTabWidth(tab_width)
+
+    def guess_indentation(self):
+        """koDocumentBase._guessIndentWidth, when the file is loaded or
+        its language changes."""
+        prefs = self._prefs
+        language = self.language_name()
+        self.setTabWidth(int(indentation.language_pref(prefs, language, "tabWidth") or 8))
+        # An empty document keeps the prefs (_guessIndentWidth's early return).
+        self._indent_guess = indentation.guess_indentation(self, self.tabWidth()) if self.length() else None
+        self.apply_indentation()
 
     def set_lexer_for_filename(self, filename, text=""):
         # koLanguageRegistryService.suggestLanguageForFile first ("*.conf"
