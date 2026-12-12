@@ -767,6 +767,69 @@ def jump_to_parent_fold(ed):
     ed.gotoLine(line)
 
 
+def fold_expand(ed):
+    """_do_cmd_foldExpand."""
+    line = ed.lineFromPosition(ed.currentPos())
+    if _is_header(ed, line) and not ed.foldExpanded(line):
+        ed.toggleFold(line)
+
+
+def fold_expand_recursive(ed):
+    """_do_cmd_foldExpandRecursive: everything under the current level."""
+    line = ed.lineFromPosition(ed.currentPos())
+    if _is_header(ed, line):
+        if not ed.foldExpanded(line):
+            ed.toggleFold(line)
+        line += 1
+    elif _level(ed, line) == FOLDLEVELBASE:
+        return
+    level = _level(ed, line)
+    count = ed.lineCount()
+    while line < count and _level(ed, line) >= level:
+        if _is_header(ed, line) and not ed.foldExpanded(line):
+            ed.toggleFold(line)
+        line += 1
+
+
+def fold_collapse(ed):
+    """_do_cmd_foldCollapse: the fold the caret is in (or heads)."""
+    line = ed.lineFromPosition(ed.currentPos())
+    while not _is_header(ed, line):
+        if line == 0 or not ed.foldExpanded(line):
+            return
+        line -= 1
+    ed.toggleFold(line)
+    ed.gotoLine(line)
+
+
+def fold_collapse_recursive(ed):
+    """_do_cmd_foldCollapseRecursive: the enclosing fold and all inside."""
+    line = ed.lineFromPosition(ed.currentPos())
+    if _level(ed, line) == FOLDLEVELBASE:
+        if not _is_header(ed, line):
+            return
+    else:
+        while not _is_header(ed, line):
+            if line == 0:
+                return
+            line -= 1
+    last = ed.lastChild(line, -1)
+    for each in range(last - 1, line - 1, -1):
+        if _is_header(ed, each) and ed.foldExpanded(each):
+            ed.toggleFold(each)
+    ed.gotoLine(line)
+
+
+def fold_toggle(ed):
+    """_do_cmd_foldToggle."""
+    line = ed.lineFromPosition(ed.currentPos())
+    if _is_header(ed, line):
+        if not ed.foldExpanded(line):
+            ed.toggleFold(line)
+        else:
+            fold_collapse(ed)
+
+
 # ---- bookmarks ----------------------------------------------------------
 
 def setup_bookmark_marker(ed, margin):

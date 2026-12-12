@@ -220,6 +220,38 @@ class NavigationTestCase(EditorTestCase):
         ec.jump_to_previous_fold(self.editor)
         self.assertEqual(self.editor.lineFromPosition(self.editor.currentPos()), 1)
 
+    def _folds(self):
+        self.set_text("class A:\n  def f():\n    pass\n  def g():\n    pass\n")
+        base, header = ec.FOLDLEVELBASE, ec.FOLDLEVELHEADERFLAG
+        levels = [base | header, (base + 1) | header, base + 2, (base + 1) | header, base + 2, base]
+        for line, level in enumerate(levels):
+            self.editor.setFoldLevel(line, level)
+
+    def expanded(self):
+        return [bool(self.editor.foldExpanded(line)) for line in (0, 1, 3)]
+
+    def test_fold_collapse_and_expand(self):
+        self._folds()
+        self.editor.gotoLine(2)
+        ec.fold_collapse(self.editor)
+        self.assertEqual(self.expanded(), [True, False, True])
+        self.assertEqual(self.editor.lineFromPosition(self.editor.currentPos()), 1)
+        ec.fold_expand(self.editor)
+        self.assertEqual(self.expanded(), [True, True, True])
+        ec.fold_toggle(self.editor)
+        self.assertEqual(self.expanded(), [True, False, True])
+
+    def test_fold_recursive(self):
+        self._folds()
+        self.editor.gotoLine(4)
+        ec.fold_collapse_recursive(self.editor)
+        self.assertEqual(self.expanded(), [True, True, False])
+        self.editor.gotoLine(0)
+        self.editor.toggleFold(0)
+        self.editor.toggleFold(1)
+        ec.fold_expand_recursive(self.editor)
+        self.assertEqual(self.expanded(), [True, True, True])
+
 
 class CutCopyTestCase(EditorTestCase):
     """koScintillaController's cut/copy without a selection."""

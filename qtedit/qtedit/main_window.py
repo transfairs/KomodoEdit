@@ -439,6 +439,13 @@ class MainWindow(QMainWindow):
             "cmd_editCenterVertically": Command(self._editor_call("verticalCentreCaret")),
             "cmd_editMoveCurrentLineToTop": Command(
                 self._on_editor(editor_commands.move_current_line_to_top)),
+            "cmd_foldExpand": Command(self._on_editor(editor_commands.fold_expand), enabled=can_fold),
+            "cmd_foldExpandRecursive": Command(
+                self._on_editor(editor_commands.fold_expand_recursive), enabled=can_fold),
+            "cmd_foldCollapse": Command(self._on_editor(editor_commands.fold_collapse), enabled=can_fold),
+            "cmd_foldCollapseRecursive": Command(
+                self._on_editor(editor_commands.fold_collapse_recursive), enabled=can_fold),
+            "cmd_foldToggle": Command(self._on_editor(editor_commands.fold_toggle), enabled=can_fold),
             "cmd_jumpToParentFold": Command(
                 self._on_editor(editor_commands.jump_to_parent_fold), enabled=can_fold),
             "cmd_jumpToPreviousFold": Command(
