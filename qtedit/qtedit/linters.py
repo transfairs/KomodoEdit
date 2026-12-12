@@ -10,6 +10,10 @@ the view's lint error). They run on the lint worker thread.
   on and the interpreter has them.
 - JSON (koJSONLinter): json.loads.
 - XML and its dialects (koXMLLinter): well-formedness.
+- Perl (perl -cw), Ruby (ruby -wc), PHP (php -l), Bash (bash -n) and Lua
+  (luac -p): the interpreters' own checks.
+- JavaScript / Node.js: node --check, standing in for Komodo's bundled
+  JSHint.
 """
 import json
 import os
@@ -44,7 +48,11 @@ def _which(name, prefs):
 
 
 def _run(argv, cwd=None, env=None):
-    """(returncode, stdout, stderr) as text."""
+    """(returncode, stdout, stderr) as text. Messages in English, which
+    the parsers expect (bash says "Zeile 3" in a German locale)."""
+    env = dict(env if env is not None else os.environ)
+    env.pop("LANGUAGE", None)
+    env["LC_ALL" if env.get("LC_ALL") else "LC_MESSAGES"] = "C.UTF-8"
     try:
         proc = subprocess.run(argv, cwd=cwd if cwd and os.path.isdir(cwd) else None, env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT)
@@ -309,6 +317,255 @@ def lint_xml(request):
     return []
 
 
+# Command-line linters ----------------------------------------------------------
+
+def _executable(prefs, pref, *names):
+    """koAppInfoEx.getExecutableFromPrefs: the pref'd interpreter, else
+    the first of `names` on the user's PATH."""
+    exe = prefs.get(pref) or "" if pref else ""
+    if exe:
+        return exe
+    for name in names:
+        found = _which(name, prefs)
+        if found:
+            return found
+    return None
+
+
+def _extra_paths(prefs, pref):
+    return [p for p in (prefs.get(pref) or "").split(os.pathsep) if p.strip()]
+
+
+def run_generic_linter(request, suffix, argv, error_patterns, warning_patterns=(),
+                       use_stderr=True):
+    """koLintResult.runGenericLinter: the buffer in a temporary file,
+    each output line matching a pattern ((line, message) groups) a
+    whole-line result."""
+    lines = request.text.splitlines()
+    with _TempFile(request.text, suffix) as path:
+        _code, out, err = _run(argv + [path], cwd=request.cwd, env=_user_env(request.prefs))
+    results = LintResults()
+    patterns = ([(p, SEV_ERROR) for p in error_patterns]
+                + [(p, SEV_WARNING) for p in warning_patterns])
+    for line in (err if use_stderr else out).splitlines():
+        for pattern, severity in patterns:
+            m = pattern.match(line)
+            if m:
+                create_add_result(results, lines, severity, int(m.group(1)), m.group(2))
+                break
+    return results
+
+
+def remove_dash_d_from_shebang(line):
+    """RemoveDashDFromShebangLine: a "-d" switch on a "#!...perl" (or
+    ruby) line would start the debugger."""
+    m = re.match(r"(#!.*?(?:perl|ruby))(.*)$", line, re.I) if line.startswith("#!") else None
+    if m is None:
+        return line
+    tokens = re.split(r"(-\*|- |\s+)", m.group(2))
+    out = []
+    for token in tokens:
+        if token.startswith("-") and len(token) > 1 and not token.startswith("--") and token != "-*":
+            kept, i = "-", 1
+            while i < len(token):
+                c = token[i]
+                if c == "d":
+                    if token[i + 1:i + 2] == ":":
+                        break
+                    i += 1
+                    continue
+                if c in "MmIeEx" or (c == "V" and token[i + 1:i + 2] == ":"):
+                    kept += token[i:]
+                    break
+                kept += c
+                i += 1
+            token = "" if kept == "-" else kept
+        out.append(token)
+    return m.group(1) + "".join(out)
+
+
+def _without_dash_d(text):
+    first, sep, rest = text.partition("\n")
+    return remove_dash_d_from_shebang(first) + sep + rest
+
+
+_BEGIN_TO_INIT = re.compile(r"\bBEGIN(?=(?:\s|#.*\n?)*\{)")
+_BEGIN_TO_INIT_FASTER = re.compile(r"\bBEGIN(?=\s*\{)")
+
+
+def perl_warnings_to_results(output, tmp_name, display_name, text):
+    """PerlWarnsToLintResults: "<message> at <file> line N" results, all
+    warnings when perl still said "syntax OK", else all errors."""
+    lines = text.split("\n")
+    name = re.escape(tmp_name)
+    warn_re = re.compile(rf"(?P<description>.*) at {name} line (?P<line>\d+)(?P<hint>.*)")
+    ok_re = re.compile(rf"{name} syntax OK")
+    failed_res = [re.compile(rf"Compilation failed in require at {name}"),
+                  re.compile(rf"{name} had compilation errors\."),
+                  re.compile(r"BEGIN failed--compilation aborted")]
+    found, pending = [], []
+    saw_ok = saw_bad = False
+    for warn in output.splitlines():
+        if ok_re.match(warn):
+            saw_ok = True
+            continue
+        m = warn_re.search(warn)
+        if not m:
+            if any(r.match(warn) for r in failed_res):
+                saw_bad = True  # (Komodo glued this onto the last message)
+            else:
+                pending.append(warn)
+            continue
+        if any(r.match(warn) for r in failed_res):
+            saw_bad = True
+            if found:
+                continue
+        description = "\n".join(pending + [m.group("description") + m.group("hint")])
+        pending = []
+        line_no = int(m.group("line"))
+        if not 0 < line_no <= len(lines):
+            continue
+        found.append([description.replace(tmp_name, display_name).rstrip("\n"), line_no])
+    if pending and found:
+        found[-1][0] = "\n".join(pending + [found[-1][0]]).replace(tmp_name, display_name)
+    if saw_ok and not saw_bad:
+        severity = SEV_WARNING
+    elif saw_bad and not saw_ok:
+        severity = SEV_ERROR
+    else:
+        severity = SEV_WARNING if ok_re.search(output) else SEV_ERROR
+    results = LintResults()
+    for description, line_no in found:
+        results.add(LintResult(description, severity, line_no, 1, line_no,
+                               len(lines[line_no - 1]) + 1))
+    return results
+
+
+def lint_perl(request):
+    """KoPerlCompileLinter: perl -<perl_lintOption> (-cw)."""
+    prefs = request.prefs
+    perl = _executable(prefs, "perlDefaultInterpreter", "perl")
+    if not perl:
+        raise LintError("No Perl interpreter could be found for syntax checking.")
+    text = _without_dash_d(request.text)
+    if prefs.get("perl_lintOption_disableBeginBlocks"):
+        begin = _BEGIN_TO_INIT_FASTER if len(text) > 10000 else _BEGIN_TO_INIT
+        text = begin.sub("INIT", text)
+    argv = [perl]
+    for path in _extra_paths(prefs, "perlExtraPaths"):
+        argv += ["-I", path]
+    if prefs.get("perl_lintOption_includeCurrentDirForLinter"):
+        argv += ["-I", "."]
+    argv.append("-" + (prefs.get("perl_lintOption") or "cw"))
+    with _TempFile(text, ".pl") as path:
+        _code, _out, err = _run(argv + [path], cwd=request.cwd, env=_user_env(prefs))
+    display = os.path.basename(request.path) if request.path else "-"
+    return perl_warnings_to_results(err, path, display, text)
+
+
+def lint_ruby(request):
+    """KoRubyCompileLinter: ruby -<ruby_lintOption> (-cwT); results on
+    whole lines (Komodo narrowed some to the token under ruby's caret)."""
+    prefs = request.prefs
+    ruby = _executable(prefs, "rubyDefaultInterpreter", "ruby")
+    if not ruby:
+        raise LintError("Could not find a suitable Ruby interpreter for linting.")
+    text = _without_dash_d(request.text)
+    argv = [ruby]
+    for path in _extra_paths(prefs, "rubyExtraPaths") or ["."]:
+        argv += ["-I", path]
+    option = prefs.get("ruby_lintOption") or "cw"
+    # -T (taint mode) is gone since Ruby 3.2, where it stops the check.
+    argv.append("-" + option.replace("T", "") if option.replace("T", "") else "-c")
+    with _TempFile(text, ".rb") as path:
+        _code, _out, err = _run(argv + [path], cwd=request.cwd, env=_user_env(prefs))
+    lines = text.splitlines()
+    results = LintResults()
+    warning_re = re.compile(r"^(?:.*):(\d+):\s*warning: (.*)")
+    error_re = re.compile(r"^(?:.*):(\d+):\s*(.*)")
+    for line in err.splitlines():
+        m = warning_re.match(line)
+        severity = SEV_WARNING
+        if not m:
+            m, severity = error_re.match(line), SEV_ERROR
+        if m:
+            create_add_result(results, lines, severity, int(m.group(1)), m.group(2))
+    return results
+
+
+def lint_php(request):
+    """KoPHPLinter: php -l. Komodo gave php the PHP parts only (through
+    the HTML linter); php -l takes the whole file the same way PHP runs
+    it."""
+    prefs = request.prefs
+    php = _executable(prefs, "phpDefaultInterpreter", "php")
+    if not php:
+        raise LintError("Could not find a suitable PHP interpreter for linting.")
+    argv = [php, "-n", "-d", "display_errors=1", "-d", "display_startup_errors=1",
+            "-d", "output_buffering=0", "-d", "xdebug.remote_enable=off",
+            "-d", "error_reporting=2047", "-q", "-l"]
+    with _TempFile(request.text, ".php") as path:
+        _code, out, _err = _run(argv + [path], cwd=request.cwd, env=_user_env(prefs))
+    lines = request.text.splitlines()
+    results = LintResults()
+    for line in out.splitlines():
+        if "error" not in line:
+            continue
+        line = re.sub(r"<.*?>", "", line.strip())
+        try:
+            line_no = int(line[line.rfind(" ") + 1:])
+        except ValueError:
+            continue
+        if not 0 < line_no <= len(lines):
+            continue
+        m = re.match(r"(.*?)\bin .*?(\b(?:on|at)\s+line\s+\d+)", line)
+        description = " ".join(m.groups()) if m else line
+        results.add(LintResult(description, SEV_ERROR, line_no, 1, line_no, len(lines[line_no - 1]) + 1))
+    return results
+
+
+def lint_bash(request):
+    """KoBashLinter: bash -n."""
+    bash = next((b for b in ("/bin/bash", "/bin/sh") if os.path.exists(b)), None)
+    if bash is None:
+        return []
+    return run_generic_linter(request, ".sh", [bash, "-n"],
+                              [re.compile(r".*?:\s+(?:line\s+)?(\d+):\s+(syntax\s+error\b.*)")])
+
+
+def lint_lua(request):
+    """KoLuaLinter: luac -p (nothing without luac)."""
+    luac = _executable(request.prefs, None, "luac")
+    if not luac:
+        return []
+    return run_generic_linter(request, ".lua", [luac, "-p"], [re.compile(r".*?:.*?:(\d+)\s*:\s*(.*)")])
+
+
+def lint_javascript(request):
+    """JavaScript syntax errors from node --check. Komodo checked with
+    its bundled JSHint (lintWithJSHint) in its own JavaScript shell,
+    which qtedit doesn't ship; nothing without Node.js."""
+    prefs = request.prefs
+    if not prefs.get("lintWithJSHint") and not prefs.get("lintJavaScript_SpiderMonkey"):
+        return []
+    node = _executable(prefs, "nodejsDefaultInterpreter", "node", "nodejs")
+    if not node:
+        return []
+    lines = request.text.splitlines()
+    with _TempFile(request.text, ".js") as path:
+        code, _out, err = _run([node, "--check", path], cwd=request.cwd, env=_user_env(prefs))
+    if not code:
+        return []
+    # "<file>:<line>\n<code>\n<caret>\n\nSyntaxError: <message>"
+    m_line = re.search(rf"^{re.escape(path)}:(\d+)", err, re.M)
+    m_msg = re.search(r"^(\w*Error: .*)$", err, re.M)
+    if not (m_line and m_msg):
+        return []
+    results = LintResults()
+    create_add_result(results, lines, SEV_ERROR, int(m_line.group(1)), m_msg.group(1))
+    return results
+
+
 _LINTERS = {
     "Python": PythonLinter("Python"),
     "Python3": PythonLinter("Python3"),
@@ -317,6 +574,13 @@ _LINTERS = {
     "XSLT": lint_xml,
     "XUL": lint_xml,
     "XBL": lint_xml,
+    "Perl": lint_perl,
+    "Ruby": lint_ruby,
+    "PHP": lint_php,
+    "Bash": lint_bash,
+    "Lua": lint_lua,
+    "JavaScript": lint_javascript,
+    "Node.js": lint_javascript,
 }
 
 

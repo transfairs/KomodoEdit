@@ -1,3 +1,4 @@
+import shutil
 import sys
 import time
 import unittest
@@ -104,6 +105,57 @@ class LintersTestCase(unittest.TestCase):
         results, _ = run("Text", "a\r\nb\n", prefs(lintEOLs=True))
         self.assertEqual([r.line_start for r in results], [1])
         self.assertIsNone(linters.linter_for("Text"))
+
+
+def needs(tool):
+    return unittest.skipUnless(shutil.which(tool), f"{tool} not installed")
+
+
+class CommandLineLintersTestCase(unittest.TestCase):
+    @needs("perl")
+    def test_perl_error_and_warning(self):
+        results, error = run("Perl", "use strict;\n$x = 1;\n")
+        self.assertIsNone(error)
+        self.assertEqual([(r.severity, r.line_start) for r in results], [(lint.SEV_ERROR, 2)])
+        self.assertIn('Global symbol "$x"', results.results[0].description)
+        self.assertNotIn("compilation errors", results.results[0].description)
+        results, _ = run("Perl", "use warnings;\nmy @a = (1);\nmy $y = @a[0];\nprint $y;\n")
+        self.assertEqual([(r.severity, r.line_start) for r in results], [(lint.SEV_WARNING, 3)])
+        self.assertEqual(len(run("Perl", "print 'ok';\n")[0]), 0)
+
+    @needs("php")
+    def test_php(self):
+        results, _ = run("PHP", "<p>\n<?php\necho 'x'\n$y = 1;\n?>\n")
+        self.assertEqual([(r.severity, r.line_start) for r in results], [(lint.SEV_ERROR, 4)])
+        self.assertTrue(results.results[0].description.startswith("Parse error: syntax error"))
+        self.assertEqual(len(run("PHP", "<?php echo 1; ?>\n")[0]), 0)
+
+    @needs("bash")
+    def test_bash_in_english(self):
+        results, _ = run("Bash", "if true; then\n  echo x\n")
+        self.assertEqual([r.line_start for r in results], [2])
+        self.assertTrue(results.results[0].description.startswith("syntax error"))
+
+    @needs("node")
+    def test_javascript(self):
+        results, _ = run("JavaScript", "var a = 1;\nfunction f( {\n}\n")
+        self.assertEqual([r.severity for r in results], [lint.SEV_ERROR])
+        self.assertIn("SyntaxError", results.results[0].description)
+        self.assertEqual(len(run("JavaScript", "let a = 1;\n")[0]), 0)
+        self.assertEqual(len(run("JavaScript", "let (\n", prefs(lintWithJSHint=False))[0]), 0)
+
+    def test_missing_interpreter(self):
+        results, error = run("Perl", "1;\n", prefs(perlDefaultInterpreter="/nonexistent/perl"))
+        self.assertIsNone(results)
+        self.assertIn("perl", error)
+
+    def test_shebang_debug_switch(self):
+        cases = {"#!perl -d": "#!perl ", "#!perl -d:foo": "#!perl ", "#!perl -cd": "#!perl -c",
+                 "#!perl -01d": "#!perl -01", "#!perl -dMmymodule": "#!perl -Mmymodule",
+                 "#!perl -V:d": "#!perl -V:d", "#!/usr/bin/perl -w": "#!/usr/bin/perl -w",
+                 "#!/bin/sh -- # -*- perl -*- -pd": "#!/bin/sh -- # -*- perl -*- -p", "foo -d": "foo -d"}
+        for line, expected in cases.items():
+            self.assertEqual(linters.remove_dash_d_from_shebang(line), expected, line)
 
 
 def wait_for(predicate, timeout=20):
