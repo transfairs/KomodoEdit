@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QSizePolicy,
     QMessageBox,
     QPushButton,
     QTabBar,
@@ -37,6 +38,7 @@ from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
+from qtedit import minimap
 from qtedit import run
 from qtedit import tail
 from qtedit import keybindings
@@ -87,6 +89,8 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 # the xulstore widths. Defaults match a Komodo 12 classic-mode profile with
 # all panes and the toolbar row collapsed; sizes are komodo.p.xul's.
 WORKSPACE_PREF = "ui.workspace"
+# cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
+MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName; qtedit has one window.
 OPEN_FILES_PREF = "windowWorkspace"
 WORKSPACE_DEFAULTS = {
@@ -474,6 +478,7 @@ class MainWindow(QMainWindow):
             "cmd_viewLineNumbers": view_toggle(
                 lambda e: e.marginWidthN(LINE_NUMBER_MARGIN),
                 lambda e, on: e.set_line_numbers_visible(on)),
+            "cmd_showHideMinimap": view_toggle(minimap.is_visible, minimap.set_visible),
             "cmd_viewEOL": view_toggle(lambda e: e.viewEOL(), lambda e, on: e.setViewEOL(on)),
             "cmd_wordWrap": view_toggle(
                 lambda e: e.wrapMode(), lambda e, on: e.setWrapMode(1 if on else 0)),
@@ -484,6 +489,8 @@ class MainWindow(QMainWindow):
                 checked=self.isFullScreen),
             "cmd_foldExpandAll": Command(self._editor_call("foldAll", Scintilla.FoldAction.Expand)),
             "cmd_foldCollapseAll": Command(self._editor_call("foldAll", Scintilla.FoldAction.Contract)),
+            "cmd_toggleMenubar": Command(lambda: self._toggle_menubar(),
+                                         checked=lambda: self.menuBar().isVisible()),
             "cmd_viewLeftPane": Command(self.left_pane.toggle),
             "cmd_viewRightPane": Command(self.right_pane.toggle),
             "cmd_viewBottomPane": Command(self.bottom_pane.toggle),
@@ -583,7 +590,58 @@ class MainWindow(QMainWindow):
             action = QAction(icons.glyph(icons.css_glyph(css.value(selector, "content"))), tooltip, self)
             action.triggered.connect(lambda _c=False, c=command_id: self._commands[c].run())
             toolbar.addAction(action)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        toolbar.addWidget(spacer)
+        # #unifiedMenuButton: the menus in one popup while the menubar is hidden.
+        self._unified_menu = QMenu(self)
+        self._unified_menu.aboutToShow.connect(self._fill_unified_menu)
+        button = QToolButton()
+        button.setObjectName("unifiedMenuButton")
+        button.setToolTip("Menu")
+        button.setIcon(icons.glyph("\ue902", 24))
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setMenu(self._unified_menu)
+        button.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        self._unified_menu_action = toolbar.addWidget(button)
         self.addToolBar(toolbar)
+        self._set_menubar_visibility(get_global_prefs().get(MENUBAR_PREF, True))
+
+    def _fill_unified_menu(self):
+        """cloneUnifiedMenuItems: File's items, then the other menus."""
+        menu = self._unified_menu
+        menu.clear()
+        tops = [a for a in self.menuBar().actions() if a.menu() is not None]
+        if tops:
+            for action in tops[0].menu().actions():
+                menu.addAction(action)
+            menu.addSeparator()
+        for action in tops[1:]:
+            menu.addAction(action)
+
+    def _set_menubar_visibility(self, showing):
+        """uilayout.setMenubarVisibility."""
+        self.menuBar().setVisible(showing)
+        self._unified_menu_action.setVisible(not showing)
+        # A hidden menubar's shortcuts don't fire; the window holds them then.
+        leaves = []
+        pending = [a for a in self.menuBar().actions()]
+        while pending:
+            action = pending.pop()
+            if action.menu() is not None:
+                pending.extend(action.menu().actions())
+            elif not action.shortcut().isEmpty():
+                leaves.append(action)
+        for action in leaves:
+            if showing:
+                self.removeAction(action)
+            else:
+                self.addAction(action)
+
+    def _toggle_menubar(self):
+        showing = not self.menuBar().isVisible()
+        get_global_prefs().set(MENUBAR_PREF, showing)
+        self._set_menubar_visibility(showing)
 
     def _fill_tabs_and_sidebars_menu(self, menu):
         """ko.widgets.updateMenu: each pane's widgets in tab order,
@@ -2156,6 +2214,8 @@ class MainWindow(QMainWindow):
         self._history.watch(editor)
         self._update_tab_icon(editor)
         self._add_tab_close_button(editor, index)
+        if get_global_prefs().get(minimap.PREF) and isinstance(editor, CodeEditor):
+            minimap.set_visible(editor, True)
         # views.p.xml: a view opened from the Quick Start tab replaces it.
         if isinstance(previous, QuickStartView):
             self._close_tab(self.tabs.indexOf(previous))
