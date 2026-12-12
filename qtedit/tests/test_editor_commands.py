@@ -477,3 +477,23 @@ class KomodoLanguageTestCase(EditorTestCase):
         self.assertIn(("=", BATCH_OPERATOR_STYLE), styled)
         # No keyword list in Komodo's Batch language: echo/set stay default.
         self.assertNotIn(BATCH_WORD_STYLE, [s for t, s in styled if t in ("e", "s")])
+
+
+class CaretSetCancelTestCase(EditorTestCase):
+    def test_add_and_remove_next_word(self):
+        self.set_text("foo bar foo foobar foo")
+        self.editor.gotoPos(1)
+        for _ in range(3):
+            ec.add_next_word_to_caret_set(self.editor)
+        ranges = [(self.editor.selectionNStart(i), self.editor.selectionNEnd(i))
+                  for i in range(self.editor.selections())]
+        self.assertEqual(ranges, [(0, 3), (8, 11), (19, 22)])
+        ec.remove_prev_word_in_caret_set(self.editor)
+        self.assertEqual(self.editor.selections(), 2)
+
+    def test_cancel_clears_find_highlighting(self):
+        self.set_text("foo foo")
+        self.editor.setIndicatorCurrent(27)
+        self.editor.indicatorFillRange(0, 3)
+        ec.cancel(self.editor)
+        self.assertEqual(self.editor.indicatorAllOnFor(1) & (1 << 27), 0)

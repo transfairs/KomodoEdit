@@ -688,7 +688,9 @@ class CodeEditor(ScintillaEdit):
                 and self._prefs.get("enableSmartTabSkipsSoftCharacters") and soft_chars.skip(self)):
             return
         if key == Qt.Key.Key_Escape and not self.autoCActive() and not self.callTipActive():
-            soft_chars.harden(self, old_pos, soft_chars.soft_end(self, old_pos))
+            # cmd_cancel (bound to Escape) without being a window shortcut,
+            # so Escape still reaches find bars and other panes.
+            editor_commands.cancel(self)
         if (key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not self.autoCActive()
                 and self.selections() == 1 and modifiers in self._NEWLINE_STYLES):
             if self.callTipActive():

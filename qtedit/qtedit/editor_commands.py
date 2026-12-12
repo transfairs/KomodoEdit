@@ -1108,3 +1108,49 @@ def delimited_block_select(ed, delimiters=DELIMITED_BLOCK_DELIMITERS, xml=False)
             break
         e = ed.positionAfter(e)
     ed.setSel(e, s)
+
+
+# find_bar.MARK_ALL_INDICATOR and incremental_search.FIND_HIGHLIGHT_INDICATOR.
+FIND_INDICATORS = (8, 27)
+
+
+def cancel(ed):
+    """viewManager.do_cmd_cancel (Esc, Edit > Find > Clear Search
+    Highlighting): cancel a calltip or completion list, else clear find
+    highlighting and harden the soft characters after the caret."""
+    if ed.callTipActive():
+        ed.callTipCancel()
+    elif ed.autoCActive():
+        ed.autoCCancel()
+    else:
+        for indicator in FIND_INDICATORS:
+            ed.setIndicatorCurrent(indicator)
+            ed.indicatorClearRange(0, ed.length())
+        from qtedit import soft_chars
+        pos = ed.currentPos()
+        soft_chars.harden(ed, pos, soft_chars.soft_end(ed, pos))
+
+
+def add_next_word_to_caret_set(ed):
+    """editor.js do_cmd_addNextWordToCaretSet (Ctrl+D): select the next
+    occurrence of the selection (or the word at the caret) as an extra
+    selection; whole words when starting from an empty or word selection."""
+    if ed.selectionMode() == 1 and ed.lineFromPosition(ed.selectionStart()) != \
+            ed.lineFromPosition(ed.selectionEnd()):
+        return
+    ed.targetWholeDocument()
+    if ed.selections() == 1:
+        flags = Scintilla.FindOption.MatchCase
+        start, end = ed.selectionStart(), ed.selectionEnd()
+        text = bytes(ed.textRange(start, end)).decode("utf-8", "replace")
+        if start == end or (ed.isRangeWord(start, end) and re.fullmatch(r"\w+", text)):
+            flags |= Scintilla.FindOption.WholeWord
+        ed.caret_set_search_flags = int(flags)
+    ed.setSearchFlags(getattr(ed, "caret_set_search_flags", int(Scintilla.FindOption.MatchCase)))
+    ed.multipleSelectAddNext()
+
+
+def remove_prev_word_in_caret_set(ed):
+    """editor.js do_cmd_removePrevWordInCaretSet (Ctrl+Shift+D)."""
+    if ed.selections() > 1:
+        ed.dropSelectionN(ed.selections() - 1)

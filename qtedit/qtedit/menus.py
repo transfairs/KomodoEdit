@@ -40,6 +40,10 @@ def kkf_to_sequence(binding):
     return QKeySequence(", ".join(chords))
 
 
+# Commands whose keys the editor handles itself (only labelled in menus).
+EDITOR_KEY_COMMANDS = {"cmd_cancel"}
+
+
 @dataclass
 class Command:
     run: Callable[[], None]
@@ -187,7 +191,7 @@ class MenuBuilder:
         implemented menubar commands get all of them as shortcuts."""
         labels = self._labels(command_id, snapshot)
         action.setText(f"{label}\t{labels[-1]}" if labels else label)
-        if self._window_shortcuts and command_id in self._commands:
+        if self._window_shortcuts and command_id in self._commands and command_id not in EDITOR_KEY_COMMANDS:
             action.setShortcuts([kkf_to_sequence(" ".join(lb.replace(", ", " ").split())) for lb in labels])
 
     def apply_keybindings(self):

@@ -7,6 +7,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, Q
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -403,6 +404,14 @@ class MainWindow(QMainWindow):
             "cmd_copy": Command(lambda: self._on_editor(
                 editor_commands.copy, get_global_prefs().get("editSmartCutCopyWithoutSelection"))()),
             "cmd_paste": Command(self._editor_call("paste")),
+            "cmd_pasteHtml": Command(self._paste_html, enabled=lambda: editor() is not None and bool(
+                QApplication.clipboard().mimeData()) and QApplication.clipboard().mimeData().hasHtml()),
+            "cmd_cancel": Command(self._on_editor(editor_commands.cancel), enabled=has_editor),
+            "cmd_addNextWordToCaretSet": Command(
+                self._on_editor(editor_commands.add_next_word_to_caret_set), enabled=has_editor),
+            "cmd_removePrevWordInCaretSet": Command(
+                self._on_editor(editor_commands.remove_prev_word_in_caret_set),
+                enabled=lambda: editor() is not None and editor().selections() > 1),
             "cmd_selectAll": Command(self._editor_call("selectAll")),
             "cmd_find": Command(self.open_find_bar),
             "cmd_replace": Command(lambda: self.open_find_bar(replace=True)),
@@ -839,6 +848,13 @@ class MainWindow(QMainWindow):
         if ok:
             editor.gotoLine(line - 1)
             editor.verticalCentreCaret()
+
+    def _paste_html(self):
+        """editor.js do_cmd_pasteHtml: the clipboard's HTML flavor as text."""
+        editor = self._editor()
+        data = QApplication.clipboard().mimeData()
+        if editor is not None and data is not None and data.hasHtml():
+            editor.replaceSel(data.html())
 
     def _block_select(self):
         editor = self._editor()
