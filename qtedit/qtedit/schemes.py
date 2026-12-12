@@ -10,9 +10,14 @@ wins on a name clash. The editor-scheme pref names the current one.
 
 style() resolves a style the way applyScheme does: the fixed (or
 proportional) default, then the common style, then the language's own.
+The Color Scheme Editor changes a copy (editable()) and saves it to the
+user's directory; only user schemes are writeable.
 """
 import ast
+import copy
 import os
+import pprint
+import re
 
 from PySide6.QtCore import QStandardPaths
 
@@ -146,10 +151,21 @@ def to_css(bgr):
     return "#%02x%02x%02x" % (bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF)
 
 
+# koScintillaSchemeService._current_scheme_version: what a saved file says.
+CURRENT_VERSION = 16
+_INVALID_NAME_RE = re.compile(r"[^\w\d\-_=+,. @#$%,]")
+
+
+def name_is_valid(name):
+    """schemeNameIsValid."""
+    return bool(name) and not _INVALID_NAME_RE.search(name)
+
+
 class Scheme:
     def __init__(self, name, values, path=None):
         self.name = name
         self.path = path
+        self.dirty = False
         self.version = values.get("Version")
         self.booleans = dict(values.get("Booleans") or {})
         self.common = {k: dict(v) for k, v in (values.get("CommonStyles") or {}).items()}
@@ -159,6 +175,93 @@ class Scheme:
         self.colors = dict(values.get("Colors") or {})
         self.indicators = {k: dict(v) for k, v in (values.get("Indicators") or {}).items()}
         self.interface = {k: dict(v) for k, v in (values.get("InterfaceStyles") or {}).items()}
+
+    @property
+    def writeable(self):
+        """Only the user's schemes: Komodo's own are copied first."""
+        return bool(self.path) and os.path.dirname(self.path) == user_scheme_dir()
+
+    def _fixstyle(self, name):
+        if name == "default":
+            return "default_fixed" if self.prefer_fixed else "default_proportional"
+        return name
+
+    def aspect(self, language, name, attribute):
+        """Scheme._getAspect: the language's own value, else the common
+        style's, else the default's."""
+        if language:
+            value = self.languages.get(language, {}).get(name, {}).get(attribute)
+            if value is not None:
+                return value
+        block = self.common.get(name)
+        if block is None:
+            block = self.common.get("default_proportional" if name.endswith("_proportional")
+                                    else "default_fixed", {})
+        value = block.get(attribute)
+        return value if value is not None else self.default_style(language or None).get(attribute)
+
+    def set(self, language, name, attribute, value):
+        """Scheme._set: a common style without a language."""
+        if language:
+            self.languages.setdefault(language, {}).setdefault(name, {})[attribute] = value
+        else:
+            self.common.setdefault(self._fixstyle(name), {})[attribute] = value
+        self.dirty = True
+
+    def reset_style(self, language, name):
+        """resetStyle: the style's own values go (the default shows)."""
+        if not language:
+            if name in self.common:
+                self.common[name] = {}
+        elif name in self.languages.get(language, {}):
+            self.languages[language][name] = {}
+        self.dirty = True
+
+    def set_color(self, key, value):
+        self.colors[key] = value
+        self.dirty = True
+
+    def set_boolean(self, key, value):
+        self.booleans[key] = bool(value)
+        self.dirty = True
+
+    def set_indicator(self, name, style, color, alpha, draw_underneath):
+        """setIndicator: the whole entry (outline_alpha goes)."""
+        self.indicators[name] = {"style": int(style), "color": int(color), "alpha": int(alpha),
+                                 "draw_underneath": bool(draw_underneath)}
+        self.dirty = True
+
+    def serialize(self):
+        """Scheme.serialize: the .ksf text."""
+        parts = [("Version", CURRENT_VERSION), ("Booleans", self.booleans),
+                 ("InterfaceStyles", self.interface), ("CommonStyles", self.common),
+                 ("LanguageStyles", self.languages), ("MiscLanguageSettings", self.misc),
+                 ("Colors", self.colors), ("Indicators", self.indicators)]
+        return "\n\n".join(f"{key} = {pprint.pformat(value)}" for key, value in parts)
+
+    def save(self):
+        """Writes a writeable scheme; the views showing it are restyled."""
+        if not self.writeable:
+            raise PermissionError(f"Scheme {self.name} is not writeable")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(self.serialize())
+        self.dirty = False
+        _cache.pop(self.path, None)
+        notify_changed(self.name)
+
+    def clone(self, new_name):
+        """A user scheme (not saved yet) with this one's settings."""
+        clone = copy.deepcopy(self)
+        clone.name = new_name
+        clone.path = os.path.join(user_scheme_dir(), new_name + EXT)
+        clone.dirty = True
+        return clone
+
+    def remove(self):
+        if self.writeable and os.path.exists(self.path):
+            os.remove(self.path)
+        _cache.pop(self.path, None)
 
     @property
     def prefer_fixed(self):
@@ -251,6 +354,21 @@ def load(name):
     scheme = Scheme(os.path.basename(path)[:-len(EXT)], values, path)
     _cache[path] = (mtime, scheme)
     return scheme
+
+
+def editable(name):
+    """A copy of the named scheme to change (load()'s is shared)."""
+    return copy.deepcopy(load(name))
+
+
+def notify_changed(name):
+    """scheme-changed: the open views showing `name` take it again."""
+    from PySide6.QtWidgets import QApplication
+    from qtedit.editor import CodeEditor
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, CodeEditor) and widget.scheme_override is None \
+                and widget.scheme().name == name:
+            widget.apply_scheme()
 
 
 def current(prefs=None):

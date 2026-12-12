@@ -64,6 +64,39 @@ class SchemeFileTestCase(unittest.TestCase):
         self.assertFalse(schemes.is_light(0x0000FF))
         self.assertEqual(schemes.to_css(0x0000FF), "#ff0000")
 
+    def test_edit_and_save(self):
+        scheme = schemes.editable("Default")
+        self.assertFalse(scheme.writeable)
+        with self.assertRaises(PermissionError):
+            scheme.save()
+        mine = scheme.clone("Mine2")
+        self.assertTrue(mine.writeable)
+        mine.set("", "comments", "fore", 0x0000FF)
+        mine.set("Python", "comments", "bold", 1)
+        mine.set("", "default", "size", 15)  # default -> default_fixed
+        mine.set_color("caretFore", 0x00FF00)
+        mine.set_indicator("linter_error", 1, 0xFF0000, 80, False)
+        mine.save()
+        loaded = schemes.load("Mine2")
+        self.assertEqual(loaded.aspect("", "comments", "fore"), 0x0000FF)
+        self.assertEqual(loaded.aspect("Python", "comments", "bold"), 1)
+        self.assertEqual(loaded.aspect("Python", "comments", "fore"), 0x0000FF)  # common
+        self.assertEqual(loaded.aspect("", "default_fixed", "size"), 15)
+        self.assertEqual(loaded.color("caretFore"), 0x00FF00)
+        self.assertEqual(loaded.indicator("linter_error"), (1, 0xFF0000, 80, 80, False))
+        self.assertEqual(loaded.version, schemes.CURRENT_VERSION)
+        self.assertEqual(schemes.load("Default").aspect("", "comments", "fore"),
+                         scheme.aspect("", "comments", "fore"))  # untouched
+        mine.reset_style("", "comments")
+        self.assertEqual(mine.aspect("", "comments", "fore"), mine.default_style()["fore"])
+        mine.remove()
+        self.assertNotIn("Mine2", schemes.scheme_names())
+
+    def test_name_is_valid(self):
+        self.assertTrue(schemes.name_is_valid("My Scheme-2.0"))
+        self.assertFalse(schemes.name_is_valid("a/b"))
+        self.assertFalse(schemes.name_is_valid(""))
+
 
 class EditorSchemeTestCase(unittest.TestCase):
     def setUp(self):

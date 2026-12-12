@@ -429,6 +429,7 @@ class CodeEditor(ScintillaEdit):
         # The colors and fonts come from the color scheme (apply_scheme,
         # once the prefs are in place below).
         self._scheme_applied = None
+        self.scheme_override = None
         self._brace_timer = QTimer(self)
         self._brace_timer.setSingleShot(True)
         self._brace_timer.setInterval(BRACE_MATCH_DELAY_MS)
@@ -557,7 +558,9 @@ class CodeEditor(ScintillaEdit):
         """The editor font prefs (Appearance): every style's face and size
         (line numbers keep their own size), and the line spacing split
         floor above, ceil below."""
-        face, size, spacing = editor_font_settings(prefs, schemes.current(prefs))
+        if self.scheme_override is not None:
+            prefs = None  # the scheme's own font
+        face, size, spacing = editor_font_settings(prefs, self.scheme())
         for style in range(Scintilla.StylesCommon.Max + 1):
             self.styleSetFont(style, face)
             if style != Scintilla.StylesCommon.LineNumber:
@@ -583,10 +586,15 @@ class CodeEditor(ScintillaEdit):
             if value is not None and (always or value != default.get(aspect)):
                 setter(style_id, int(value) if aspect in ("fore", "back") else bool(value))
 
+    def scheme(self):
+        """The scheme this view shows: scheme_override (the Color Scheme
+        Editor's sample) or the editor-scheme pref's."""
+        return self.scheme_override if self.scheme_override is not None else schemes.current(self._prefs)
+
     def apply_scheme(self):
-        """koScintillaSchemeService.applyScheme: the editor-scheme pref's
-        colors for this view's language."""
-        scheme = schemes.current(self._prefs)
+        """koScintillaSchemeService.applyScheme: the scheme's colors for
+        this view's language."""
+        scheme = self.scheme()
         language = self.language_name()
         self._scheme_applied = (scheme, language)
         default = scheme.default_style(language)

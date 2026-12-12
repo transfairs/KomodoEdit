@@ -1340,6 +1340,41 @@ class AppearancePanelScript(QObject):
         return {"editor-font": family}
 
 
+class ColorSchemePanelScript(QObject):
+    """pref-alllangfonts.js: "Open Color Scheme Editor" closes the
+    preferences (asking to save them when other panels were opened) and
+    opens the editor."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        button = panel.elements.get("openEditor")
+        if button is not None:
+            button.setEnabled(True)
+            button.setToolTip("")
+            button.clicked.connect(self.open_editor)
+
+    def loaded(self):
+        pass
+
+    def open_editor(self):
+        from qtedit import dialogs, scheme_editor
+        window = self.panel.window()
+        opened = getattr(window, "_panels", {})
+        if len(opened) > 1:
+            answer = dialogs.yes_no_cancel(
+                get_global_prefs(), "This will close the preferences window. Do you want to save your preferences?",
+                parent=window)
+            if answer == "Cancel":
+                return
+            if answer == "Yes" and not window.apply():
+                return
+        parent = window.parentWidget()
+        if window is not self.panel:
+            window.reject()
+        scheme_editor.show(parent)
+
+
 class EnvironPanelScript(QObject):
     """pref-environ.js: the startup environment, read-only; a
     double-click copies a variable into the user's overrides."""
@@ -1620,4 +1655,5 @@ PANEL_SCRIPTS = {
     "pref-codeintel.xul": CodeIntelPanelScript,
     "pref-association.xul": AssociationPanelScript,
     "pref-ui.xul": AppearancePanelScript,
+    "pref-alllangfonts.xul": ColorSchemePanelScript,
 }

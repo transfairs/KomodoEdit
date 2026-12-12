@@ -2,7 +2,8 @@
 """Snapshot Komodo's language names, comment delimiters, default extensions
 whether its language menus list a language at the top (primary), under
 "Other" or not at all (internal), and the attributes its smart indentation is driven by (supportsSmartIndent,
-_indent_open_chars, _lineup_open_chars, _dedenting_statements, ...).
+_indent_open_chars, _lineup_open_chars, _dedenting_statements, ...), and
+the sample text the Color Scheme Editor shows.
 
 Komodo defines `commentDelimiterInfo` as a class attribute on its language
 classes (src/languages, src/udl/skel, src/modules), inheriting it through
@@ -14,13 +15,18 @@ inheritance by class name.
     python3 tools/extract_komodo_languages.py [KOMODO_SRC] > qtedit/skin/komodo12/languages.json
 """
 import ast
+import io
 import json
 import os
 import re
 import sys
+import tokenize
+import warnings
 
 # Whole class lines only: koSwiftLanguage.py's sample text has "class Player: NSObject {".
 CLASS_RE = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:[ \t]*(?:#.*)?$", re.M)
+# Sample texts hold class lines too (koPythonLanguage's "class Class:").
+TRIPLE_QUOTED_RE = re.compile(r'[rRuU]?("""|\'\'\')(?:\\.|(?!\1).)*?\1', re.S)
 NAME_RE = re.compile(r"^    name\s*=\s*([\"'])(.+?)\1", re.M)
 COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
 FAMILY_RE = re.compile(r"^    lang_from_udl_family\s*=\s*", re.M)
@@ -36,6 +42,7 @@ ACCESSKEY_RE = re.compile(r"^    accessKey\s*=\s*([\"'])(.*?)\1", re.M)
 FOLDABLE_RE = re.compile(r"supportsFolding\s*=\s*(\d)")
 LEXER_RE = re.compile(r"SCLEX_([A-Z0-9_]+)")
 LEXER_CLASS_RE = re.compile(r"self\._lexer\s*=\s*(\w+LexerLanguageService)\(\)")
+SAMPLE_RE = re.compile(r"^    sample\s*=\s*", re.M)
 INDENT_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(INDENT_ATTRS), re.M)
 
 # Test fixtures and the SDK template aren't real languages.
@@ -55,6 +62,24 @@ def _balanced(text, start):
     raise ValueError("unbalanced dict literal")
 
 
+def _string_literal(text):
+    """The string literal (implicitly concatenated) at the start of
+    text, or None."""
+    parts = []
+    warnings.simplefilter("ignore", SyntaxWarning)  # Python 2 escapes ("\$")
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type == tokenize.STRING:
+                parts.append(ast.literal_eval(token.string))
+            elif token.type in (tokenize.NL, tokenize.COMMENT) or (token.type == tokenize.OP and token.string in "()"):
+                continue
+            else:
+                break
+    except (tokenize.TokenError, ValueError, SyntaxError):
+        pass
+    return "".join(parts) if parts else None
+
+
 def _strip_comments(literal):
     return "\n".join(re.sub(r"#[^\"'\n]*$", "", line) for line in literal.splitlines())
 
@@ -62,7 +87,9 @@ def _strip_comments(literal):
 def scan_file(path):
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    headers = list(CLASS_RE.finditer(text))
+    strings = [m.span() for m in TRIPLE_QUOTED_RE.finditer(text)]
+    headers = [h for h in CLASS_RE.finditer(text)
+               if not any(start < h.start() < end for start, end in strings)]
     classes = {}
     for index, header in enumerate(headers):
         body_end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
@@ -92,6 +119,11 @@ def scan_file(path):
             # lists "Errors" under "Other".
             if match.group(2).isdigit():
                 info.setdefault(match.group(1), match.group(2) != "0")
+        sample = SAMPLE_RE.search(body)
+        if sample:
+            value = _string_literal(body[sample.end():])
+            if value is not None:
+                info["sample"] = value
         accesskey = ACCESSKEY_RE.search(body)
         if accesskey:
             info["accesskey"] = accesskey.group(2)
@@ -234,13 +266,19 @@ def main(argv):
             # language class's own attributes only.
             menu[info["name"]] = {attr: info[attr] for attr in ("primary", "internal", "accesskey")
                                   if info.get(attr)}
+    samples = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            sample = resolve(classes, class_name, "sample")
+            if sample:
+                samples[info["name"]] = sample
     names = {info["name"] for info in classes.values() if "name" in info}
     for name in udl_languages(os.path.abspath(src)) - names:
         menu[name] = {}
     names = sorted(names | set(menu))
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
                "extensions": extensions, "indentation": indentation,
-               "folding": folding, "menu": menu, "linters": linter_languages(os.path.abspath(src))},
+               "folding": folding, "menu": menu, "samples": samples, "linters": linter_languages(os.path.abspath(src))},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 

@@ -586,6 +586,7 @@ class MainWindow(QMainWindow):
             "menu_helpCheckConfig": Command(self._check_configuration),
             "cmd_komodoMemoryUsage": Command(self._memory_usage),
             "menu_runStartupWizard": Command(self._startup_wizard),
+            "menu_colorSchemeEditor": Command(self._color_scheme_editor),
             **{f"restartWithFlag:{flag}": Command(
                 lambda f=flag: troubleshooting.restart_with_flag(self, f))
                for flag in troubleshooting.MENU_FLAGS.values()},
@@ -1152,6 +1153,10 @@ class MainWindow(QMainWindow):
     def _startup_wizard(self):
         from qtedit import startup_wizard
         startup_wizard.show(self)
+
+    def _color_scheme_editor(self):
+        from qtedit import scheme_editor
+        scheme_editor.show(self)
 
     def _memory_usage(self):
         """ko.help.memoryUsage: the report in a tab (one; shown again)."""
