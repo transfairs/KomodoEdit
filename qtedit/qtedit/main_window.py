@@ -584,6 +584,7 @@ class MainWindow(QMainWindow):
             "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
             "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
             "menu_helpCheckConfig": Command(self._check_configuration),
+            "cmd_komodoMemoryUsage": Command(self._memory_usage),
             **{f"restartWithFlag:{flag}": Command(
                 lambda f=flag: troubleshooting.restart_with_flag(self, f))
                for flag in troubleshooting.MENU_FLAGS.values()},
@@ -1146,6 +1147,21 @@ class MainWindow(QMainWindow):
             self, "About Komodo",
             "KomodoEdit (Qt)\n\nA Qt/PySide6 rewrite of the Komodo Edit 12 user interface.",
         )
+
+    def _memory_usage(self):
+        """ko.help.memoryUsage: the report in a tab (one; shown again)."""
+        from qtedit import memory
+        for i in range(self.tabs.count()):
+            view = self.tabs.widget(i)
+            if isinstance(view, memory.MemoryView):
+                view.measure()
+                self.tabs.setCurrentIndex(i)
+                return
+        view = memory.MemoryView(lambda: [(e.tab_title, e.textLength())
+                                          for e in self._all_code_editors()])
+        index = self.tabs.addTab(view, view.tab_title)
+        self._add_tab_close_button(view, index)
+        self.tabs.setCurrentIndex(index)
 
     def _check_configuration(self):
         """menu_helpCheckConfig: the Feature Control Panel (one window)."""
