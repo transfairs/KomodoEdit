@@ -16,12 +16,13 @@ import re
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
+from PySide6.QtWidgets import QToolTip
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, folding, indentation, soft_chars, xml_indent
+from qtedit import editor_commands, folding, indentation, lint, soft_chars, xml_indent
 from qtedit import file_associations
 from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
@@ -540,6 +541,8 @@ class CodeEditor(ScintillaEdit):
         # The document's prefs (koDocumentBase.prefs), under the global
         # or project ones; MainWindow swaps in the file's own via use_prefs.
         self._prefs = PrefSet(get_global_prefs())
+        # lint.js's view.lintBuffer, for the views MainWindow lints.
+        self.lint = None
         self.charAdded.connect(self._on_char_added)
         soft_chars.setup(self)
         self._apply_editor_prefs()
@@ -557,6 +560,20 @@ class CodeEditor(ScintillaEdit):
         self._prefs = prefs
         prefs.changed.connect(self._on_pref_changed)
         self._apply_editor_prefs()
+        self.relint("prefs changed")
+
+    def enable_linting(self):
+        """Give the view a lintBuffer and check it (lint.js
+        lintBuffer's creation with the view)."""
+        if self.lint is None:
+            self.lint = lint.LintBuffer(self)
+            lint.setup_indicators(self)
+        self.lint.request("initialization")
+
+    def relint(self, reason=""):
+        """A lint request after the buffer's language or prefs changed."""
+        if self.lint is not None:
+            self.lint.request(reason)
 
     def _uri_dropped(self, uri):
         window = self.window()
@@ -737,6 +754,15 @@ class CodeEditor(ScintillaEdit):
                 and soft_chars.is_soft(self, self.currentPos())):
             event.accept()
             return True
+        if event.type() == QEvent.Type.ToolTip and self.lint is not None:
+            pos = self.positionFromPointClose(int(event.pos().x()), int(event.pos().y()))
+            text = lint.tooltip_text(self, self.lint.results, pos) if pos >= 0 else ""
+            if text:
+                QToolTip.showText(event.globalPos(), text, self)
+            else:
+                QToolTip.hideText()
+                event.ignore()
+            return True
         return super().event(event)
 
     def mousePressEvent(self, event):
@@ -774,6 +800,8 @@ class CodeEditor(ScintillaEdit):
             apply(self, self._prefs)
         elif name.startswith("languages/") and name.rsplit("/", 1)[-1] in indentation.INDENT_PREFS:
             self.apply_indentation()
+        if self.lint is not None:
+            self.lint.pref_changed(name)
 
     def apply_indentation(self):
         """The view's useTabs/indent/tabWidth: the file's own, else the
@@ -917,6 +945,8 @@ class CodeEditor(ScintillaEdit):
                 self._update_line_number_margin()
         if changed_text and not self._rehighlighting:
             self._rehighlight()
+        if changed_text and self.lint is not None:
+            self.lint.request("text changed")
 
     def set_line_numbers_visible(self, visible):
         """koDocumentSettingsManager._apply_showLineNumbers."""

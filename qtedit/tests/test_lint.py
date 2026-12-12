@@ -1,0 +1,159 @@
+import sys
+import time
+import unittest
+
+from PySide6.QtWidgets import QApplication
+
+from qtedit import eol, lint, linters
+from qtedit.editor import CodeEditor
+from qtedit.prefs import PrefSet
+
+app = QApplication.instance() or QApplication([])
+
+
+def prefs(**values):
+    p = PrefSet()
+    p.set("lintEOLs", False)
+    p.set("pythonDefaultInterpreter", sys.executable)
+    p.set("python3DefaultInterpreter", sys.executable)
+    p.set("lint_python_with_standard_python", True)
+    p.set("lint_python3_with_standard_python", True)
+    for name, value in values.items():
+        p.set(name, value)
+    return p
+
+
+def run(language, text, p=None):
+    request = lint.LintRequest(1, text, language, None, None, p or prefs(), eol.EOL_LF, False)
+    return lint.run_request(request)
+
+
+def summary(results):
+    return [(r.description, r.severity, r.line_start, r.column_start, r.line_end, r.column_end)
+            for r in results]
+
+
+class LintResultsTestCase(unittest.TestCase):
+    def test_add_drops_duplicates_and_overlapping_warnings_become_errors(self):
+        results = lint.LintResults()
+        error = lint.LintResult("e", lint.SEV_ERROR, 2, 1, 2, 5)
+        results.add(error)
+        results.add(lint.LintResult("e", lint.SEV_ERROR, 2, 1, 2, 5))
+        results.add(lint.LintResult("w", lint.SEV_WARNING, 2, 3, 2, 8))
+        self.assertEqual(len(results), 2)
+        self.assertEqual((results.num_errors(), results.num_warnings()), (2, 0))
+
+    def test_next_result_wraps_around(self):
+        results = lint.LintResults([lint.LintResult("a", lint.SEV_ERROR, 2, 1, 2, 4),
+                                    lint.LintResult("b", lint.SEV_WARNING, 5, 1, 5, 4)])
+        self.assertEqual(results.next_result(1, 1).description, "a")
+        self.assertEqual(results.next_result(2, 2).description, "b")
+        self.assertEqual(results.next_result(6, 1).description, "a")
+
+    def test_create_add_result_moves_up_past_empty_lines(self):
+        results = lint.LintResults()
+        lint.create_add_result(results, ["x = 1", "", ""], lint.SEV_ERROR, 3, "eof")
+        self.assertEqual(summary(results), [("eof", lint.SEV_ERROR, 1, 1, 1, 6)])
+
+    def test_mixed_eols(self):
+        found = lint.mixed_eol_results("a\nb\r\nc\r\nd\n", eol.EOL_LF)
+        self.assertEqual([(r.line_start, r.line_end) for r in found], [(2, 3)])
+
+
+class LintersTestCase(unittest.TestCase):
+    def test_python_syntax_error(self):
+        results, error = run("Python", "import os\ndef f(:\n    pass\n")
+        self.assertIsNone(error)
+        self.assertEqual(summary(results),
+                         [("SyntaxError: invalid syntax (at column 7)", lint.SEV_ERROR, 2, 1, 2, 8)])
+
+    def test_python_compile_warning_lands_on_its_own_line(self):
+        results, _ = run("Python3", "x = 1\ny = '\\d'\n")
+        self.assertEqual([(r.severity, r.line_start) for r in results], [(lint.SEV_WARNING, 2)])
+        self.assertIn("SyntaxWarning", results.results[0].description)
+
+    def test_clean_python_and_turned_off(self):
+        self.assertEqual(len(run("Python", "print('ok')\n")[0]), 0)
+        p = prefs(lint_python_with_standard_python=False)
+        self.assertEqual(len(run("Python", "def f(:\n", p)[0]), 0)
+
+    def test_python_without_an_interpreter_reports_an_error(self):
+        p = prefs(pythonDefaultInterpreter="/nonexistent/python")
+        results, error = run("Python", "x = 1\n", p)
+        self.assertIsNone(results)
+        self.assertIn("python", error)
+
+    def test_json(self):
+        results, _ = run("JSON", '{"a": 1,\n "b": }\n')
+        self.assertEqual(summary(results), [("JSON: Expecting value", lint.SEV_ERROR, 2, 7, 2, 8)])
+        self.assertEqual(len(run("JSON", '{"a": [1, 2]}')[0]), 0)
+
+    def test_xml(self):
+        results, _ = run("XML", "<a>\n<b></a>\n")
+        self.assertEqual([(r.description, r.line_start) for r in results], [("XML: mismatched tag", 2)])
+        self.assertEqual(len(run("XML", "<a><b/></a>")[0]), 0)
+
+    def test_generic_linter_pref_and_check_now(self):
+        p = prefs()
+        p.set("genericLinter:JSON", False)
+        self.assertEqual(len(run("JSON", "{", p)[0]), 0)
+        request = lint.LintRequest(1, "{", "JSON", None, None, p, eol.EOL_LF, True)
+        self.assertEqual(len(lint.run_request(request)[0]), 1)
+
+    def test_mixed_eols_when_lintEOLs(self):
+        results, _ = run("Text", "a\r\nb\n", prefs(lintEOLs=True))
+        self.assertEqual([r.line_start for r in results], [1])
+        self.assertIsNone(linters.linter_for("Text"))
+
+
+def wait_for(predicate, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+class LintBufferTestCase(unittest.TestCase):
+    def make_editor(self, text, language="JSON"):
+        ed = CodeEditor()
+        ed.use_prefs(prefs(editUseLinting=True, lintDelay=200))
+        ed.set_lexer_by_name(language)
+        ed.setText(text)
+        ed.enable_linting()
+        return ed
+
+    def test_results_show_as_indicators_and_tooltip(self):
+        ed = self.make_editor('{"a": 1,\n "b": }\n')
+        self.assertTrue(wait_for(lambda: ed.lint.results is not None))
+        line_start = ed.positionFromLine(1)
+        self.assertEqual(ed.indicatorValueAt(lint.DECORATOR_ERROR, line_start + 6), 1)
+        self.assertEqual(ed.indicatorValueAt(lint.DECORATOR_ERROR, line_start + 1), 0)
+        self.assertEqual(lint.tooltip_text(ed, ed.lint.results, line_start + 6), "JSON: Expecting value")
+
+    def test_editing_relints_and_clear(self):
+        ed = self.make_editor('{"a": }')
+        self.assertTrue(wait_for(lambda: ed.lint.results is not None and len(ed.lint.results)))
+        ed.setText('{"a": 1}')
+        self.assertTrue(wait_for(lambda: ed.lint.results is not None and not len(ed.lint.results)))
+        self.assertEqual(ed.indicatorValueAt(lint.DECORATOR_ERROR, 3), 0)
+        ed.setText('{"a": }')
+        self.assertTrue(wait_for(lambda: ed.lint.results is not None and len(ed.lint.results)))
+        ed.lint.clear()
+        self.assertIsNone(ed.lint.results)
+        self.assertEqual(ed.indicatorValueAt(lint.DECORATOR_ERROR, 6), 0)
+
+    def test_turning_linting_off_clears(self):
+        ed = self.make_editor('{"a": }')
+        self.assertTrue(wait_for(lambda: ed.lint.results is not None))
+        ed.prefs.set("editUseLinting", False)
+        self.assertIsNone(ed.lint.results)
+        ed.setText("{")
+        app.processEvents()
+        self.assertFalse(ed.lint._timer.isActive())
+
+
+if __name__ == "__main__":
+    unittest.main()

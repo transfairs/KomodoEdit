@@ -36,6 +36,7 @@ from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
 from qtedit import disk_check
+from qtedit import lint
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
@@ -564,6 +565,11 @@ class MainWindow(QMainWindow):
             "cmd_revertProject": Command(self._revert_project, enabled=self._project_dirty),
             "cmd_saveProjectAs": Command(self._save_project_as, enabled=has_project),
             "cmd_projectProperties": Command(self._edit_project_prefs, enabled=has_project),
+            "cmd_lintNow": Command(self._lint_now, enabled=lambda: isinstance(editor(), CodeEditor)),
+            "cmd_lintClearResults": Command(self._lint_clear,
+                                            enabled=lambda: isinstance(editor(), CodeEditor)),
+            "cmd_nextLintResult": Command(self._next_lint_result,
+                                          enabled=lambda: isinstance(editor(), CodeEditor)),
             "cmd_editPrefsCurrent": Command(self._edit_file_prefs,
                                             enabled=lambda: isinstance(editor(), CodeEditor)),
             "cmd_renameProject": Command(self._rename_project,
@@ -835,12 +841,50 @@ class MainWindow(QMainWindow):
         if editor is not None:
             self.set_view_language(editor, name)
 
+    def _lint_now(self):
+        """cmd_lintNow: ko.lint.doRequest(true)."""
+        editor = self._editor()
+        if isinstance(editor, CodeEditor) and editor.lint is not None:
+            if editor.prefs.get("lintClearOnTextChange"):
+                editor.lint.clear()
+            editor.lint.issue(always=True)
+
+    def _lint_clear(self):
+        """cmd_lintClearResults."""
+        editor = self._editor()
+        if isinstance(editor, CodeEditor) and editor.lint is not None:
+            editor.lint.clear()
+
+    def _next_lint_result(self):
+        """cmd_nextLintResult: ko.lint.jumpToNextLintResult."""
+        editor = self._editor()
+        if not isinstance(editor, CodeEditor) or editor.lint is None:
+            return
+        buffer = editor.lint
+        if buffer.error:
+            QMessageBox.information(self, "Komodo", buffer.error)
+        elif buffer.results is None:
+            self.status_bar.showMessage("Running syntax check...", 5000)
+            buffer.issue()
+        elif not len(buffer.results):
+            self.status_bar.showMessage("There are no syntax errors.", 5000)
+        else:
+            pos = editor.currentPos()
+            line = editor.lineFromPosition(pos)
+            column = editor.countCharacters(editor.positionFromLine(line), pos)
+            result = buffer.results.next_result(line + 1, column + 1)
+            target = lint.position_at_char(editor, editor.positionFromLine(result.line_start - 1),
+                                            result.column_start - 1)
+            editor.ensureVisibleEnforcePolicy(result.line_start - 1)
+            editor.gotoPos(target)
+
     def set_view_language(self, editor, name):
         if not editor.set_komodo_language(name):
             editor.set_lexer_by_name(name)
         # koDocumentBase.set_language: the file keeps it.
         editor.prefs.set("language", name)
         editor.guess_indentation()  # _setLangPrefs
+        editor.relint("language changed")
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
@@ -855,6 +899,7 @@ class MainWindow(QMainWindow):
         editor.prefs.delete("language")
         editor.set_lexer_for_filename(name, editor.current_text())
         editor.guess_indentation()
+        editor.relint("language changed")
         self._update_tab_icon(editor)
         self.status_bar.refresh()
 
@@ -1833,6 +1878,7 @@ class MainWindow(QMainWindow):
         disk_check.note_disk_state(editor)
         editor.set_lexer_for_filename(new_path, text)
         editor.guess_indentation()
+        editor.relint("language changed")
         editor.tab_title = os.path.basename(new_path)
         self._update_tab_title(editor)
         index = self.tabs.indexOf(editor)
@@ -2778,6 +2824,7 @@ class MainWindow(QMainWindow):
         self._add_tab_close_button(editor, index)
         if isinstance(editor, CodeEditor):
             editor.installEventFilter(self._macro_keys)
+            editor.enable_linting()
             editor.charAdded.connect(lambda ch: self._macro_recorder.record_typed(ch))
         if get_global_prefs().get(minimap.PREF) and isinstance(editor, CodeEditor):
             minimap.set_visible(editor, True)
@@ -3115,6 +3162,7 @@ class MainWindow(QMainWindow):
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, editor.current_text())
         editor.guess_indentation()
+        editor.relint("language changed")
         editor.tab_title = os.path.basename(path)
         self._update_tab_title(editor)
         self.tabs.setTabToolTip(self.tabs.indexOf(editor), path)

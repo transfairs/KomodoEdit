@@ -84,7 +84,11 @@ def load_defaults(path):
         name = elem.get("id")
         text = elem.text or ""
         if elem.tag == "boolean":
-            defaults[name] = text.strip() == "1"
+            # koXMLPrefs._convert_boolean: a number, else "true"/"false"
+            try:
+                defaults[name] = bool(int(text.strip()))
+            except ValueError:
+                defaults[name] = text.strip().lower() == "true"
         elif elem.tag == "long":
             defaults[name] = int(text.strip() or 0)
         elif elem.tag == "double":
