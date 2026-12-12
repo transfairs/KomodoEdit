@@ -94,7 +94,7 @@ class OOPEvalController(EvalController):
             # We can't exactly serialize blobs directly...
             def defn_serializer(defn):
                 return defn.__dict__
-            self.driver.send(defns=map(defn_serializer, self.defns or []),
+            self.driver.send(defns=[defn_serializer(d) for d in self.defns or []],
                              request=self.request, retrigger=retrigger)
         elif self.is_aborted():
             pass # already reported the abort

@@ -40,6 +40,7 @@ from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import macros, named_blocks
+from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit import minimap
 from qtedit import preview
 from qtedit import run
@@ -453,6 +454,10 @@ class MainWindow(QMainWindow):
             # Navigation
             "cmd_gotoLine": Command(self._goto_line),
             "cmd_jumpToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, False)),
+            "cmd_goToDefinition": Command(
+                self._go_to_definition,
+                enabled=lambda: editor() is not None and bool(editor().filepath)
+                and editor().language_name() in ("Python", "Python3")),
             "cmd_jumpToCorrespondingLine": Command(
                 self._jump_to_corresponding_line,
                 enabled=lambda: editor() is not None and editor().language_name() == "Diff"),
@@ -2322,6 +2327,54 @@ class MainWindow(QMainWindow):
             path, text, "Python",
             callback=lambda resp: self._on_scanned(editor, path, pos, generation),
         )
+
+    def _go_to_definition(self):
+        """views.p.js do_cmd_goToDefinition: the defn trigger at the
+        caret, evaluated; dropped if the user moved on meanwhile.
+        codeintel3 serves saved Python files only."""
+        editor = self._editor()
+        if editor is None or not editor.filepath:
+            return
+        path, pos = editor.filepath, editor.currentPos()
+
+        def moved_on():
+            return self._editor() is not editor or editor.currentPos() != pos
+
+        def on_eval(resp):
+            if not moved_on():
+                self._set_definitions_info(resp.get("defns") or [], resp.get("message"))
+
+        def on_trg(resp):
+            trg = resp.get("trg")
+            if trg and not moved_on():
+                self.codeintel.eval_trigger(trg, on_eval)
+
+        self.codeintel.scan_document(
+            path, editor.current_text(), "Python",
+            callback=lambda _resp: self.codeintel.request(
+                "trg-from-pos", path=path, pos=pos, type="defn", env=self.codeintel._env(),
+                callback=on_trg))
+
+    def _set_definitions_info(self, defns, message=None):
+        """codeintel.p.js CompletionUIHandler._setDefinitionsInfo."""
+        if not defns:
+            self.status_bar.showMessage(message or "No definition was found.", 5000)
+            return
+        defn = defns[0]
+        if len(defns) > 1:
+            dialog = DefinitionChoiceDialog(defns, self)
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.selected() is None:
+                return
+            defn = dialog.selected()
+        if defn.get("path") and defn.get("line"):
+            self.open_file(defn["path"])
+            editor = self._editor()
+            if editor is not None and editor.filepath == defn["path"]:
+                editor.gotoLine(int(defn["line"]) - 1)
+                editor.verticalCentreCaret()
+            return
+        self.status_bar.showMessage(
+            "Cannot show definition: symbol is defined in the stdlib or in an API catalog.", 5000)
 
     def _drop_stale_completion(self):
         # Called wherever an in-flight completion request turns out to be
