@@ -38,6 +38,7 @@ from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
+from qtedit import macros
 from qtedit import minimap
 from qtedit import preview
 from qtedit import run
@@ -170,6 +171,9 @@ class MainWindow(QMainWindow):
         self._prefs_dialog = None
         self._last_replace_undo = []
         self._closed_tabs = mru.ClosedTabs()
+        self._macro_recorder = macros.MacroRecorder(self)
+        self._macro_keys = macros.KeyRecorder(self._macro_recorder, self)
+        self._macro_recorder.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
         self._build_menu()
         self._build_places(project_dir)
         self._build_toolbox()
@@ -526,10 +530,66 @@ class MainWindow(QMainWindow):
             "cmd_toolsWatchFile": Command(self._watch_file),
             "menu_compareFiles": Command(self._compare_files),
             "cmd_toolsRunCommand": Command(lambda: self._runner.show_dialog()),
+            # Tools > Macros
+            "cmd_macroNew": Command(self._new_macro),
+            "cmd_startMacroMode": Command(lambda: self._macro_recorder.start(),
+                                          enabled=lambda: self._macro_recorder.mode != macros.RECORDING),
+            "cmd_pauseMacroMode": Command(lambda: self._macro_recorder.pause(),
+                                          enabled=lambda: self._macro_recorder.mode == macros.RECORDING),
+            "cmd_stopMacroMode": Command(lambda: self._macro_recorder.stop(),
+                                         enabled=lambda: self._macro_recorder.mode != macros.STOPPED),
+            "cmd_executeLastMacro": Command(lambda: self._run_macro(self._macro_recorder.code()),
+                                            enabled=self._have_last_macro),
+            "cmd_saveMacroToToolbox": Command(self._save_macro_to_toolbox, enabled=self._have_last_macro),
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
+        # ko.commands.doCommand appends to a macro being recorded.
+        for command_id, command in self._commands.items():
+            if command_id not in macros.NOT_RECORDED:
+                command.run = (lambda c=command_id, f=command.run:
+                               (self._macro_recorder.append_command(c), f())[1])
         return self._commands
+
+    def _have_last_macro(self):
+        return self._macro_recorder.mode == macros.STOPPED and bool(self._macro_recorder.current_macro)
+
+    def _run_macro(self, code, name=None):
+        """executeMacro: a recorded (Komodo JavaScript) macro."""
+        editor = self._editor()
+        try:
+            macros.run(code, editor, lambda command_id: self._run_command_id(command_id),
+                       focus=lambda: editor is not None and QWidget.setFocus(editor))
+        except macros.MacroError as exc:
+            alert(get_global_prefs(), f"Error running macro{f' {name!r}' if name else ''}: {exc}", parent=self)
+
+    def _run_command_id(self, command_id):
+        command = self._komodo_commands().get(command_id)
+        if command is None:
+            raise macros.MacroError(f"qtedit has no command {command_id}.")
+        if command.enabled is None or command.enabled():
+            command.run()
+
+    def _save_macro_to_toolbox(self):
+        """MacroRecorder.saveToToolbox: a JavaScript macro tool."""
+        name = prompt("Enter name for new macro:", "", "Macro Name", parent=self)
+        if not name:
+            return
+        toolbox_model.create_item(self._toolbox_root, name, toolbox_model.MACRO, self._macro_recorder.code())
+        self._refresh_toolbox()
+        self.right_pane.show_widget("toolbox2viewbox")
+
+    def _new_macro(self):
+        """Tools > Macros > New Macro...: an empty macro tool, opened for editing."""
+        name = prompt("Enter name for new macro:", "New Macro", "Macro Name", parent=self)
+        if not name:
+            return
+        path = toolbox_model.create_item(self._toolbox_root, name, toolbox_model.MACRO, "")
+        self._refresh_toolbox()
+        self.right_pane.show_widget("toolbox2viewbox")
+        item = toolbox_model._parse_item(path)
+        if item is not None:
+            self._open_snippet_editor(item)
 
     def _build_debug_menu(self):
         debug_menu = QMenu("&Debug", self)
@@ -1976,6 +2036,8 @@ class MainWindow(QMainWindow):
             self._insert_snippet(item)
         elif item.type == toolbox_model.COMMAND:
             self._run_toolbox_command(item)
+        elif item.type == toolbox_model.MACRO:
+            self._run_macro(item.value, item.name)
 
     def _insert_snippet(self, item):
         editor = self._editor()
@@ -2050,7 +2112,7 @@ class MainWindow(QMainWindow):
         # editor is available; commands stay on a small properties-style
         # dialog (legacy has no in-editor command-edit path at all, only
         # "Edit Properties").
-        if item.type == toolbox_model.SNIPPET:
+        if item.type in (toolbox_model.SNIPPET, toolbox_model.MACRO):
             self._open_snippet_editor(item)
             return
         dialog = ToolboxItemDialog(
@@ -2079,7 +2141,10 @@ class MainWindow(QMainWindow):
         editor.emptyUndoBuffer()
         editor.setSavePoint()
         editor.toolbox_item = item
-        index = self._add_editor_tab(editor, f"Snippet: {item.name}")
+        if item.type == toolbox_model.MACRO:
+            editor.set_lexer_by_name("JavaScript")
+        kind = "Macro" if item.type == toolbox_model.MACRO else "Snippet"
+        index = self._add_editor_tab(editor, f"{kind}: {item.name}")
         self.tabs.setTabToolTip(index, item.path)
         self.tabs.setCurrentIndex(index)
 
@@ -2340,6 +2405,9 @@ class MainWindow(QMainWindow):
         self._history.watch(editor)
         self._update_tab_icon(editor)
         self._add_tab_close_button(editor, index)
+        if isinstance(editor, CodeEditor):
+            editor.installEventFilter(self._macro_keys)
+            editor.charAdded.connect(lambda ch: self._macro_recorder.record_typed(ch))
         if get_global_prefs().get(minimap.PREF) and isinstance(editor, CodeEditor):
             minimap.set_visible(editor, True)
         # views.p.xml: a view opened from the Quick Start tab replaces it.

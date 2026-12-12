@@ -17,6 +17,10 @@ from dataclasses import dataclass, field
 ITEM_EXTENSION = ".komodotool"
 SNIPPET = "snippet"
 COMMAND = "command"
+MACRO = "macro"
+# koToolbox2 macro defaults (macros.js saveToToolbox).
+_MACRO_FIELDS = {"language": "JavaScript", "async": False, "trigger_enabled": False,
+                 "trigger": "trigger_postopen"}
 
 
 @dataclass
@@ -67,13 +71,15 @@ def _parse_item(path):
     except (OSError, ValueError):
         return None
     item_type = data.get("type")
-    if item_type not in (SNIPPET, COMMAND):
+    if item_type not in (SNIPPET, COMMAND, MACRO):
         return None
+    if item_type == MACRO and data.get("language", "JavaScript") != "JavaScript":
+        return None  # Python macros need Komodo's XPCOM API
     value_list = data.get("value") or [""]
     return ToolboxItem(
         name=data.get("name", os.path.basename(path)),
         type=item_type,
-        value=value_list[0] if value_list else "",
+        value="\n".join(value_list),  # koTools writes value.splitlines()
         cwd=data.get("cwd", ""),
         path=path,
     )
@@ -98,11 +104,18 @@ def scan_toolbox(root_path):
     return folder
 
 
-def create_item(folder_path, name, item_type, value="", cwd=""):
-    """Write a new `.komodotool` file and return its path."""
+def _item_data(name, item_type, value, cwd):
+    if item_type == MACRO:
+        return {"name": name, "type": item_type, "value": value.splitlines(), **_MACRO_FIELDS}
     data = {"name": name, "type": item_type, "value": [value]}
     if item_type == COMMAND:
         data["cwd"] = cwd
+    return data
+
+
+def create_item(folder_path, name, item_type, value="", cwd=""):
+    """Write a new `.komodotool` file and return its path."""
+    data = _item_data(name, item_type, value, cwd)
     path = os.path.join(folder_path, name + ITEM_EXTENSION)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
@@ -112,9 +125,7 @@ def create_item(folder_path, name, item_type, value="", cwd=""):
 def update_item(path, name, item_type, value, cwd=""):
     """Overwrite an existing item file's content in place -- the path/
     filename stays the same, renaming isn't supported here."""
-    data = {"name": name, "type": item_type, "value": [value]}
-    if item_type == COMMAND:
-        data["cwd"] = cwd
+    data = _item_data(name, item_type, value, cwd)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
 
