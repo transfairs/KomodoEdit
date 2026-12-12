@@ -39,7 +39,7 @@ from qtedit import disk_check
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
-from qtedit import macros, named_blocks
+from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
@@ -584,12 +584,46 @@ class MainWindow(QMainWindow):
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
-        # ko.commands.doCommand appends to a macro being recorded.
+        self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
+        self._commands["cmd_repeatNextCommandBy"] = Command(self._repeat_next, enabled=has_editor)
+        # ko.commands.doCommand appends to a macro being recorded, and
+        # runs a command N times after Repeat Next Keystroke N Times.
         for command_id, command in self._commands.items():
             if command_id not in macros.NOT_RECORDED:
                 command.run = (lambda c=command_id, f=command.run:
                                (self._macro_recorder.append_command(c), f())[1])
+            if command_id != "cmd_repeatNextCommandBy":
+                command.run = lambda f=command.run: [f() for _ in range(self._take_repeat_count())]
         return self._commands
+
+    def _raw_key(self):
+        editor = self._editor()
+        if editor is not None:
+            key_modes.RawKeyMode(editor)
+            QWidget.setFocus(editor)
+
+    def _repeat_next(self):
+        """repeatController.do_cmd_repeatNextCommandBy; pressed again
+        while counting, it multiplies the count."""
+        mode = getattr(self, "_repeat_mode", None)
+        if mode is not None and mode.active:
+            mode.multiply()
+            return
+        editor = self._editor()
+        if editor is None:
+            return
+        self._repeat_mode = key_modes.RepeatMode(editor, int(get_global_prefs().get(
+            "defaultRepeatFactor", key_modes.DEFAULT_REPEAT_FACTOR) or key_modes.DEFAULT_REPEAT_FACTOR))
+        self._repeat_mode.message.connect(lambda msg: self.status_bar.showMessage(msg, 4000))
+        self._repeat_mode.notify()
+        QWidget.setFocus(editor)
+
+    def _take_repeat_count(self):
+        mode = getattr(self, "_repeat_mode", None)
+        if mode is None or not mode.active:
+            return 1
+        self._repeat_mode = None
+        return mode.take_count()
 
     def _have_last_macro(self):
         return self._macro_recorder.mode == macros.STOPPED and bool(self._macro_recorder.current_macro)
