@@ -76,6 +76,17 @@ def help_url(prefs=None):
     return prefs.get("doc_site", "http://docs.activestate.com/komodo")
 
 
+def open_help(topic=None, path="manual/", prefs=None):
+    """ko.help.open(page): a URL as is, else openHelp's
+    <doc_site>/<major version>/manual/<topic>."""
+    if topic and topic.lower().startswith("http"):
+        return open_url(topic, prefs)
+    url = help_url(prefs)
+    if topic:
+        url += f"/12/{path}{topic}"
+    return open_url(url, prefs)
+
+
 _CSS = """
 body { background: #FFFFFF; font-family: Verdana, Arial, Helvetica, sans-serif;
        font-weight: normal; font-size: 90%; }

@@ -582,6 +582,7 @@ class MainWindow(QMainWindow):
             "cmd_helpHelp": Command(lambda: help_menu.open_url(help_menu.help_url())),
             "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
             "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
+            "menu_helpCheckConfig": Command(self._check_configuration),
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
             "menu_compareFiles": Command(self._compare_files),
@@ -1141,6 +1142,19 @@ class MainWindow(QMainWindow):
             self, "About Komodo",
             "KomodoEdit (Qt)\n\nA Qt/PySide6 rewrite of the Komodo Edit 12 user interface.",
         )
+
+    def _check_configuration(self):
+        """menu_helpCheckConfig: the Feature Control Panel (one window)."""
+        from qtedit.feature_control import FeatureControlPanel
+        panel = getattr(self, "_feature_panel", None)
+        if panel is None or not panel.isVisible():
+            panel = self._feature_panel = FeatureControlPanel(
+                self, open_help=help_menu.open_help, open_prefs=self.open_preferences)
+            panel.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            panel.destroyed.connect(lambda: setattr(self, "_feature_panel", None))
+        panel.show()
+        panel.raise_()
+        panel.activateWindow()
 
     def open_preferences(self, panel=None):
         """prefs_doGlobalPrefs: one Preferences window; a new one reads

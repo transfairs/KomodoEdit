@@ -425,10 +425,10 @@ QLineEdit#pref-filter-textbox {{
 }}
 /* Dialog windows: the window's background shows through every box
    (koTransparent), group box bodies get their own. */
-QDialog#prefWindow {{
+QDialog#prefWindow, QDialog[koDialog="true"] {{
     background: {dialog_root["background"]};
 }}
-QWidget[koTransparent="true"], QDialog#prefWindow QLabel {{
+QWidget[koTransparent="true"], QDialog#prefWindow QLabel, QDialog[koDialog="true"] QLabel {{
     background: transparent;
 }}
 /* toolkit checkbox/radio margin (xul.css), measured in Komodo's prefs */
