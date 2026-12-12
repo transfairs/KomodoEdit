@@ -43,6 +43,7 @@ from qtedit import macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit import minimap
 from qtedit import preview
+from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
@@ -353,6 +354,7 @@ class MainWindow(QMainWindow):
         editor = self._editor
         has_project = lambda: self._project is not None  # noqa: E731
         has_editor = lambda: editor() is not None  # noqa: E731
+        has_selection = lambda: editor() is not None and not editor().selectionEmpty()  # noqa: E731
         has_functions = lambda: editor() is not None and editor().language_name() in named_blocks.NAMED_BLOCKS  # noqa: E731
         has_file = lambda: editor() is not None and disk_check.checkable(editor())  # noqa: E731
         can_fold = lambda: editor() is not None and editor().marginWidthN(FOLD_MARGIN) > 0  # noqa: E731
@@ -454,6 +456,17 @@ class MainWindow(QMainWindow):
             # Navigation
             "cmd_gotoLine": Command(self._goto_line),
             "cmd_jumpToMatchingBrace": Command(self._on_editor(editor_commands.go_matching_brace, False)),
+            "cmd_print": Command(lambda: self._print(preview=False), enabled=has_editor),
+            "cmd_printSelection": Command(lambda: self._print(preview=False, selection=True),
+                                          enabled=has_selection),
+            "cmd_printPreview": Command(lambda: self._print(preview=True), enabled=has_editor),
+            "cmd_printPreviewSelection": Command(lambda: self._print(preview=True, selection=True),
+                                                 enabled=has_selection),
+            "cmd_exportHTML": Command(self._export_html, enabled=has_editor),
+            "cmd_exportHTMLSelection": Command(lambda: self._export_html(selection=True),
+                                               enabled=has_selection),
+            "menu_printSetup": Command(lambda: printing.page_setup(self)),
+            "menu_PrintSettings": Command(lambda: self.open_preferences("printItem")),
             "cmd_goToDefinition": Command(
                 self._go_to_definition,
                 enabled=lambda: editor() is not None and bool(editor().filepath)
@@ -2327,6 +2340,46 @@ class MainWindow(QMainWindow):
             path, text, "Python",
             callback=lambda resp: self._on_scanned(editor, path, pos, generation),
         )
+
+    def _print_title(self, editor):
+        """koDoc.displayPath: the path, or the untitled tab's name."""
+        return editor.filepath or getattr(editor, "tab_title", None) or self.tabs.tabText(
+            self.tabs.indexOf(editor))
+
+    def _print(self, preview, selection=False):
+        """ko/printing print / printPreview."""
+        editor = self._editor()
+        if editor is None:
+            return
+        title = self._print_title(editor)
+        prefs = get_global_prefs()
+        html = printing.to_html(editor, title, prefs, selection_only=selection)
+        if preview:
+            printing.preview(html, title, prefs, self)
+        else:
+            printing.print_document(html, title, prefs, self)
+
+    def _export_html(self, selection=False):
+        """ko/printing print(view, 0, 1): "<path>.html" picked with a save
+        dialog, in color, then opened."""
+        editor = self._editor()
+        if editor is None:
+            return
+        title = self._print_title(editor)
+        default = title if os.path.isabs(title) else os.path.realpath(title)
+        default += ".html"
+        path, _ = QFileDialog.getSaveFileName(
+            self, f"Save '{os.path.basename(default)}' As...", default, "HTML Files (*.html *.htm)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(printing.to_html(editor, title, get_global_prefs(),
+                                         selection_only=selection, force_color=True))
+        except OSError as exc:
+            QMessageBox.warning(self, "Komodo", f"There was an error creating the HTML file '{path}'\n{exc}")
+            return
+        self.open_file(path)
 
     def _go_to_definition(self):
         """views.p.js do_cmd_goToDefinition: the defn trigger at the
