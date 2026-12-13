@@ -12,11 +12,14 @@ the IcoMoon glyph Komodo's skin assigns to that widget id
 passed to add_widget() are Komodo's own where one exists.
 """
 import math
+import os
+import zipfile
 
-from PySide6.QtCore import QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QRawFont
-from PySide6.QtWidgets import (QSplitter, QStackedWidget, QStyle, QStyleOptionTab, QStylePainter,
-                               QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen, QRawFont
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QApplication, QSplitter, QStackedWidget, QStyle, QStyleOptionTab,
+                               QStylePainter, QTabBar, QVBoxLayout, QWidget)
 
 from qtedit import icons
 from qtedit.skin.css import komodo_stylesheet
@@ -28,6 +31,9 @@ TYPE_HORIZONTAL = "horizontal"
 
 
 ICON_GLYPH_PX = 14  # tab[widget="..."] { font-size: 14px }
+# What a widget drag carries (pane.xml's dragstart): the widget's id.
+WIDGET_MIME = "application/x-komodo-widget"
+ICONS_JAR = os.path.join(icons.KOMODO_ROOT, "src", "modules", "icomoon", "content", "icons.jar")
 UNDERLINE = 2  # tab border-bottom, reserved on every tab
 
 
@@ -76,6 +82,8 @@ class KoPaneTabBar(QTabBar):
 
     def __init__(self, pane_type, parent=None):
         super().__init__(parent)
+        self.pane = None  # the KoPane, for dragging tabs while customizing
+        self._press = None
         self._icons = pane_type == TYPE_ICONS
         self._glyphs = []  # (codepoint, px) per tab, icon panes only
         self._strip_height = None
@@ -84,6 +92,26 @@ class KoPaneTabBar(QTabBar):
         content = komodo_stylesheet().value(f'tab[widget="{widget_id}"]:before', "content")
         glyph = (icons.css_glyph(content), _widget_glyph_px(widget_id)) if content else None
         self._glyphs.insert(index, (glyph, fallback_name))
+
+    def tabRemoved(self, index):
+        if index < len(self._glyphs):
+            self._glyphs.pop(index)
+        super().tabRemoved(index)
+
+    def mousePressEvent(self, event):
+        self._press = event.position().toPoint() if self.pane and self.pane.customizing else None
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        """Customizing: dragging a tab drags its widget (dragstart)."""
+        if (self._press is not None and (event.position().toPoint() - self._press).manhattanLength()
+                >= QApplication.startDragDistance()):
+            index = self.tabAt(self._press)
+            self._press = None
+            if index >= 0:
+                self.pane.start_drag(self.pane.widget_ids()[index])
+            return
+        super().mouseMoveEvent(event)
 
     def _file_tab_height(self):
         """Height of a file tab (`tab { padding: 2px 6px }`), which the
@@ -164,14 +192,116 @@ class KoPaneTabBar(QTabBar):
         painter.restore()
 
 
+def _jar_svg(name):
+    """An IcoMoon SVG of src/modules/icomoon's icons.jar, or None."""
+    try:
+        with zipfile.ZipFile(ICONS_JAR) as jar:
+            return jar.read(f"skin/{name}.svg").decode("utf-8")
+    except (OSError, KeyError):
+        return None
+
+
+class _DropTarget(QWidget):
+    """pane.xml's .pane-drop-target over a customizing pane: the current
+    widget as a dashed placeholder with the move icon, to drag it away; a
+    drop area with the download icon while a widget is being dragged."""
+
+    _svgs = {}
+
+    def __init__(self, pane):
+        super().__init__(pane)
+        self._pane = pane
+        self._press = None
+        self.setMouseTracking(True)
+        self._hover = False
+        css = komodo_stylesheet()
+        self._background = QColor(32, 32, 36, 178)
+        value = css.value("ko-pane .pane-drop-target", "background-color")
+        if value and value.startswith("rgba("):
+            r, g, b, a = (float(v) for v in value[5:-1].split(","))
+            self._background = QColor(int(r), int(g), int(b), int(a * 255))
+        self._border = QColor("#303036")
+        self._special = QColor("#3f8aff")
+        placeholder = css.value("ko-pane:not([ko-pane-drag-status]) .pane-drop-placeholders > :not(splitter)",
+                                "border")
+        if placeholder:
+            self._border = QColor(placeholder.split()[-1])
+        hover = css.value("ko-pane:not([ko-pane-drag-status]) .pane-drop-placeholders > :not(splitter):hover",
+                          "border-color")
+        if hover:
+            self._special = QColor(hover)
+
+    def _renderer(self, name):
+        if name not in self._svgs:
+            text = _jar_svg(name)
+            if text is not None:
+                # scheme-color=special
+                text = text.replace('fill="#000000"', f'fill="{self._special.name()}"')
+            self._svgs[name] = QSvgRenderer(QByteArray(text.encode())) if text else None
+        return self._svgs[name]
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), self._background)
+        status = self._pane.drag_status
+        inner = self.rect().adjusted(2, 2, -2, -2)  # margin: 2px
+        if status is None:
+            if self._pane.current_widget_id() is not None:
+                painter.setPen(QPen(self._special if self._hover else self._border, 2, Qt.PenStyle.DashLine))
+                painter.drawRect(QRectF(inner).adjusted(1, 1, -1, -1))
+            icon = "move"
+        else:
+            if status == "dragover":
+                painter.setPen(QPen(self._special, 2, Qt.PenStyle.DashLine))
+                painter.drawRect(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+            icon = "download3"
+        renderer = self._renderer(icon)
+        if renderer is not None and (status is not None or self._pane.current_widget_id() is not None):
+            size = 48
+            renderer.render(painter, QRectF(inner.center().x() - size / 2, inner.center().y() - size / 2,
+                                            size, size))
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, event):
+        self._press = event.position().toPoint()
+
+    def mouseMoveEvent(self, event):
+        if (self._press is not None and (event.position().toPoint() - self._press).manhattanLength()
+                >= QApplication.startDragDistance()):
+            self._press = None
+            widget_id = self._pane.current_widget_id()
+            if widget_id is not None:
+                self._pane.start_drag(widget_id)
+
+    def mouseReleaseEvent(self, event):
+        self._press = None
+
+
 class KoPane(QWidget):
+    # A widget dragged onto this pane while customizing: its id.
+    widget_dropped = Signal(str)
+    _customizing_panes = []
+
     def __init__(self, pane_id, pane_type, parent=None):
         super().__init__(parent)
         self.setObjectName(pane_id)
         self._type = pane_type
         self._ids = []
+        self._fallbacks = {}  # widget id -> glyph fallback name
+        self.customizing = False
+        self.drag_status = None  # ko-pane-drag-status: None, "waiting", "dragover"
+        self._drop_target = None
 
         self._tabs = KoPaneTabBar(pane_type)
+        self._tabs.pane = self
         self._tabs.setProperty("koTabs", True)
         self._tabs.setProperty("koPaneType", pane_type)
         self._tabs.setDrawBase(False)
@@ -205,7 +335,95 @@ class KoPane(QWidget):
             self._tabs.setTabVisible(index, False)
         self._stack.addWidget(widget)
         self._ids.append(widget_id)
+        self._fallbacks[widget_id] = glyph_fallback
         return index
+
+    def widget_ids(self):
+        return list(self._ids)
+
+    def take_widget(self, widget_id):
+        """Remove a widget's tab: (label, widget, glyph fallback, visible),
+        for add_widget on another pane."""
+        index = self._ids.index(widget_id)
+        label = self._tabs.tabToolTip(index)
+        widget = self._stack.widget(index)
+        visible = self._tabs.isTabVisible(index)
+        self._stack.removeWidget(widget)
+        self._ids.pop(index)
+        self._tabs.removeTab(index)
+        return label, widget, self._fallbacks.pop(widget_id, None), visible
+
+    # Customizing (the customizing property and the drag handlers) ------
+
+    def set_customizing(self, on):
+        if on == self.customizing:
+            return
+        self.customizing = on
+        self.setAcceptDrops(on)
+        if on:
+            KoPane._customizing_panes.append(self)
+            self._drop_target = _DropTarget(self)
+            self._place_drop_target()
+            self._drop_target.show()
+            self._drop_target.raise_()
+        else:
+            if self in KoPane._customizing_panes:
+                KoPane._customizing_panes.remove(self)
+            self._drop_target.deleteLater()
+            self._drop_target = None
+            self.drag_status = None
+
+    def _place_drop_target(self):
+        if self._drop_target is not None:
+            self._drop_target.setGeometry(self._stack.geometry())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place_drop_target()
+
+    def _set_drag_status(self, status):
+        self.drag_status = status
+        if self._drop_target is not None:
+            self._drop_target.update()
+
+    def start_drag(self, widget_id):
+        """dragstart: every customizing pane waits for the drop."""
+        drag = QDrag(self)
+        mime = QMimeData()
+        mime.setData(WIDGET_MIME, widget_id.encode())
+        drag.setMimeData(mime)
+        index = self._ids.index(widget_id)
+        drag.setPixmap(self._stack.widget(index).grab().scaledToWidth(
+            min(200, max(1, self._stack.width()))))
+        panes = list(KoPane._customizing_panes)
+        for pane in panes:
+            pane._set_drag_status("waiting")
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            for pane in panes:  # dragend
+                pane._set_drag_status(None)
+
+    def dragEnterEvent(self, event):
+        if self.customizing and event.mimeData().hasFormat(WIDGET_MIME):
+            event.acceptProposedAction()
+            self._set_drag_status("dragover")
+
+    def dragMoveEvent(self, event):
+        if self.customizing and event.mimeData().hasFormat(WIDGET_MIME):
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        if self.customizing:
+            self._set_drag_status("waiting")
+
+    def dropEvent(self, event):
+        if not (self.customizing and event.mimeData().hasFormat(WIDGET_MIME)):
+            return
+        widget_id = bytes(event.mimeData().data(WIDGET_MIME)).decode()
+        event.acceptProposedAction()
+        self._set_drag_status("waiting")
+        self.widget_dropped.emit(widget_id)
 
     def set_label(self, widget_id, label):
         index = self._ids.index(widget_id)

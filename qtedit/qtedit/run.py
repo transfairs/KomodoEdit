@@ -509,7 +509,7 @@ class Runner(QObject):
             self.last_options = {"cwd": cwd, "env": env, "operateOnSelection": operateOnSelection,
                                  "parseRegex": parseRegex, "showParsedOutputList": showParsedOutputList}
             if openOutputWindow:
-                self.window.bottom_pane.show_widget("runoutput-desc-tabpanel")
+                self.window.pane_with("runoutput-desc-tabpanel").show_widget("runoutput-desc-tabpanel")
                 self.pane.set_view(showParsedOutputList)
         elif runIn in (NEW_CONSOLE, NO_CONSOLE):
             actual, input_path = (with_input_file(icommand, input_text) if input_text else (icommand, None))

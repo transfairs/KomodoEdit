@@ -113,6 +113,9 @@ class _Window(QWidget):
     def _editor(self):
         return self.editor
 
+    def pane_with(self, widget_id):
+        return self.bottom_pane
+
     def open_file(self, path):
         self.opened.append(path)
         return self.editor

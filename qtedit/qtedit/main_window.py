@@ -104,6 +104,8 @@ WORKSPACE_PREF = "ui.workspace"
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
 OPEN_FILES_PREF = windows.PREF
+# ko.widgets.unload's layout: {pane id: [widget ids]}.
+PANE_LAYOUT_PREF = "ui.paneLayout"
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},
     "workspace_right_area": {"collapsed": True, "size": 200},
@@ -255,7 +257,46 @@ class MainWindow(QMainWindow):
         self._workspace_splitter.setStretchFactor(1, 1)
         self.setCentralWidget(self._workspace_splitter)
 
+    def pane_with(self, widget_id):
+        """ko.widgets.getWidget(id).pane: where the widget is now."""
+        for pane in self._panes.values():
+            if widget_id in pane.widget_ids():
+                return pane
+        raise KeyError(widget_id)
+
+    def move_widget(self, widget_id, target):
+        """pane.addWidget(id) of a widget in another pane: it becomes a
+        new tab there, keeps its hidden state and is selected if shown."""
+        source = self.pane_with(widget_id)
+        if source is target:
+            return
+        label, widget, fallback, visible = source.take_widget(widget_id)
+        target.add_widget(widget_id, label, widget, fallback, visible=visible)
+        if visible:
+            target.show_widget(widget_id)
+
+    def _save_pane_layout(self):
+        get_global_prefs().set(PANE_LAYOUT_PREF, {
+            pane_id: pane.widget_ids() for pane_id, pane in self._panes.items()})
+
+    def _restore_pane_layout(self):
+        """Widgets the user dragged elsewhere go back there, in order."""
+        layout = get_global_prefs().get(PANE_LAYOUT_PREF) or {}
+        for pane_id, widget_ids in layout.items():
+            target = self._panes.get(pane_id)
+            if target is None:
+                continue
+            for widget_id in widget_ids:
+                try:
+                    source = self.pane_with(widget_id)
+                except KeyError:
+                    continue  # a widget this qtedit no longer has
+                if source is not target:
+                    label, widget, fallback, visible = source.take_widget(widget_id)
+                    target.add_widget(widget_id, label, widget, fallback, visible=visible)
+
     def _restore_workspace(self):
+        self._restore_pane_layout()
         state = get_global_prefs().get(WORKSPACE_PREF) or {}
         merged = {key: {**value, **state.get(key, {})} for key, value in WORKSPACE_DEFAULTS.items()}
         for pane_id, pane in self._panes.items():
@@ -712,7 +753,7 @@ class MainWindow(QMainWindow):
             return
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.MACRO, self._macro_recorder.code())
         self._refresh_toolbox()
-        self.right_pane.show_widget("toolbox2viewbox")
+        self.pane_with("toolbox2viewbox").show_widget("toolbox2viewbox")
 
     def _new_macro(self):
         """Tools > Macros > New Macro...: an empty macro tool, opened for editing."""
@@ -721,7 +762,7 @@ class MainWindow(QMainWindow):
             return
         path = toolbox_model.create_item(self._toolbox_root, name, toolbox_model.MACRO, "")
         self._refresh_toolbox()
-        self.right_pane.show_widget("toolbox2viewbox")
+        self.pane_with("toolbox2viewbox").show_widget("toolbox2viewbox")
         item = toolbox_model._parse_item(path)
         if item is not None:
             self._open_snippet_editor(item)
@@ -818,6 +859,8 @@ class MainWindow(QMainWindow):
         self._customize_state = {pane_id: pane.isVisible() for pane_id, pane in self._panes.items()}
         for pane in self._panes.values():
             pane.setVisible(True)
+            pane.set_customizing(True)
+            pane.widget_dropped.connect(self._on_widget_dropped)
         # :root[customizing="true"] #main-toolboxrow { opacity: 0.2 }
         effect = QGraphicsOpacityEffect(self._toolbar)
         effect.setOpacity(0.2)
@@ -832,11 +875,20 @@ class MainWindow(QMainWindow):
         self._editor_deck.setCurrentWidget(self.tabs)
         self._editor_deck.removeWidget(view)
         view.deleteLater()
+        for pane in self._panes.values():
+            pane.set_customizing(False)
+            pane.widget_dropped.disconnect(self._on_widget_dropped)
         for pane_id, shown in self._customize_state.items():
             if not shown:
                 self._panes[pane_id].setVisible(False)
+        self._save_pane_layout()
         self._toolbar.setGraphicsEffect(None)
         self._save_workspace()
+
+    def _on_widget_dropped(self, widget_id):
+        pane = self.sender()
+        if pane is not None:
+            self.move_widget(widget_id, pane)
 
     def _fill_recent_locations_menu(self, menu):
         """history.js init_popup_menu_recent_locations: forward locations,
@@ -1383,12 +1435,12 @@ class MainWindow(QMainWindow):
             if self._vcs_panel is None or self._vcs_panel.base_dir != self._project.base_dir:
                 self._vcs_panel = VCSPanel(self._project.base_dir, self)
                 self._vcs_panel.diff_requested.connect(self._show_diff)
-                self.left_pane.set_widget("scc-widget", self._vcs_panel)
+                self.pane_with("scc-widget").set_widget("scc-widget", self._vcs_panel)
             else:
                 self._vcs_panel.refresh()
-            self.left_pane.set_widget_visible("scc-widget", True)
+            self.pane_with("scc-widget").set_widget_visible("scc-widget", True)
         else:
-            self.left_pane.set_widget_visible("scc-widget", False)
+            self.pane_with("scc-widget").set_widget_visible("scc-widget", False)
 
     def _show_diff(self, path, staged):
         """The file's git diff in the diff window (as Komodo IDE's SCC
@@ -1532,7 +1584,7 @@ class MainWindow(QMainWindow):
         sess.start(path, breakpoints)
 
         self._set_debug_actions_running(True)
-        self.bottom_pane.show_widget("breakpoints-tabpanel")
+        self.pane_with("breakpoints-tabpanel").show_widget("breakpoints-tabpanel")
 
     def _connect_session_signals(self, path, sess):
         # Every handler below is path-tagged (via the `p=path` default-arg
@@ -1777,7 +1829,7 @@ class MainWindow(QMainWindow):
     def _on_find_in_files_hits(self, hits):
         self._all_find_hits = hits
         self._results_filter_edit.clear()  # also triggers _apply_find_results_filter
-        self.bottom_pane.show_widget("findresults_tabpanel")
+        self.pane_with("findresults_tabpanel").show_widget("findresults_tabpanel")
         self.status_bar.showMessage(f"{len(hits)} match(es) found", 5000)
 
     def _apply_find_results_filter(self, text):
@@ -1907,7 +1959,7 @@ class MainWindow(QMainWindow):
     def _show_current_tab_in_places(self):
         """showCurrentEditorTab(forceNewPlaceDir=true)."""
         self._places.show_file(self._editor().filepath)
-        self.left_pane.show_widget("placesViewbox")
+        self.pane_with("placesViewbox").show_widget("placesViewbox")
 
     def _toggle_track_current_tab(self):
         prefs = get_global_prefs()
@@ -2524,7 +2576,7 @@ class MainWindow(QMainWindow):
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.TEMPLATE,
                                   editor.current_text(), language=editor.language_name() or "")
         self._refresh_toolbox()
-        self.right_pane.show_widget("toolbox2viewbox")
+        self.pane_with("toolbox2viewbox").show_widget("toolbox2viewbox")
 
     def _run_toolbox_command(self, item):
         """A toolbox command runs as ko.run.command does it (interpolated,
