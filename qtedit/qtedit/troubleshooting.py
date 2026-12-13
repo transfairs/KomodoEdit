@@ -225,7 +225,9 @@ def restart_with_flag(window, flag, start=None):
         if answer != QMessageBox.StandardButton.Ok:
             return False
     write_flag(flag)
-    if not window.close():
+    from qtedit import windows
+    closed = windows.quit_application() if windows.open_windows() else window.close()
+    if not closed:
         os.remove(os.path.join(config_dir(), FLAGS_FILE))  # the quit was cancelled
         return False
     program, args = restart_command()

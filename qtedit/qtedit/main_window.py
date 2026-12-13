@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtedit import icons
+from qtedit import windows
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
 from qtedit.debugger import breakpoint_store
@@ -100,8 +101,8 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 WORKSPACE_PREF = "ui.workspace"
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
-# workspace.p.js multiWindowWorkspacePrefName; qtedit has one window.
-OPEN_FILES_PREF = "windowWorkspace"
+# workspace.p.js multiWindowWorkspacePrefName, see windows.py.
+OPEN_FILES_PREF = windows.PREF
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},
     "workspace_right_area": {"collapsed": True, "size": 200},
@@ -123,8 +124,14 @@ class _TabStripCorner(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, project_dir=None):
+    def __init__(self, project_dir=None, workspace_num=None, restore=True, project=None):
+        """project_dir is the Places directory to show. workspace_num
+        reopens that stored window (File > Recent Windows); otherwise the
+        first stored window still to reopen is restored, unless restore is
+        False (File > New Window). project opens that project file."""
         super().__init__()
+        self.window_num = None
+        self._closing_without_asking = False
         self.setWindowTitle("KomodoEdit (Qt MVP)")
         self._untitled_counters = {}  # koDocumentService._docCounters
         self.resize(1100, 700)
@@ -189,7 +196,21 @@ class MainWindow(QMainWindow):
         self._build_codeintel()
         self._restore_workspace()
 
-        if not self._restore_open_files():
+        opened = False
+        if workspace_num is not None:
+            opened = self._restore_window_workspace(workspace_num)
+        elif restore and self._restore_allowed():
+            loaded = {w.window_num for w in windows.open_windows()}
+            nums = [n for n in windows.to_restore(get_global_prefs()) if n not in loaded]
+            if nums:
+                opened = self._restore_window_workspace(nums[0])
+        if self.window_num is None:
+            self.window_num = windows.next_window_num(get_global_prefs())
+        windows.register(self)
+        if project is not None:
+            self.open_project_path(project)
+            opened = opened or self._editor() is not None
+        if not opened:
             self.open_quickstart()
         # komodo.p.xul: the window's focus handler runs checkDiskFiles.
         self._in_check_disk_files = False
@@ -281,6 +302,7 @@ class MainWindow(QMainWindow):
             "menu_recentlyClosedTabs": self._fill_recently_closed_tabs_menu,
             "menu_mruFiles": self._fill_recent_files_menu,
             "menu_recentProjects": self._fill_recent_projects_menu,
+            "menu_mruWindows": self._fill_recent_windows_menu,
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
@@ -292,13 +314,19 @@ class MainWindow(QMainWindow):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
         self._apply_keybindings()
-        get_global_prefs().changed.connect(
-            lambda name: self._apply_keybindings() if name == keybindings.PREF else None)
+        # Bound methods, so a closed window's connections go with it.
+        get_global_prefs().changed.connect(self._on_global_pref_changed)
         listener = lambda _name: self._apply_keybindings()
         keybindings.listeners.append(listener)
         self.destroyed.connect(lambda *_: listener in keybindings.listeners
                                and keybindings.listeners.remove(listener))
         self._build_toolbar()
+
+    def _on_global_pref_changed(self, name):
+        if name == keybindings.PREF:
+            self._apply_keybindings()
+        elif name == catalogs.PREF and hasattr(self, "codeintel"):
+            self._send_catalog_selections()
 
     def _apply_keybindings(self):
         """The keybinding-scheme pref's scheme, on the menus and the
@@ -388,7 +416,8 @@ class MainWindow(QMainWindow):
             "cmd_save": Command(self.save_current),
             "cmd_saveAs": Command(self.save_current_as),
             "cmd_saveAll": Command(self._save_all),
-            "cmd_quit": Command(self.close),
+            "cmd_quit": Command(windows.quit_application),
+            "cmd_newWindow": Command(lambda: open_window(restore=False)),
             "cmd_revert": Command(self._revert, enabled=lambda: (
                 editor() is not None and bool(editor().filepath) and bool(editor().modify()))),
             "cmd_reopenLastClosedTab": Command(self._reopen_last_closed_tab),
@@ -559,6 +588,7 @@ class MainWindow(QMainWindow):
             "cmd_viewBottomPane": Command(self.bottom_pane.toggle),
             # Project
             "cmd_openProject": Command(self.open_project),
+            "cmd_openProjectNewWindow": Command(self._open_project_new_window),
             "cmd_newProject": Command(self.new_project),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
             "cmd_closeAllProjects": Command(self.close_project, enabled=has_project),
@@ -956,6 +986,30 @@ class MainWindow(QMainWindow):
         # dialog qtedit doesn't have yet).
         mru.fill_menu(menu, get_global_prefs(), mru.PROJECT_LIST, self.open_project_path, limit=5,
                       manage=("&Manage the Most Recent Projects List", None))
+
+    def _fill_recent_windows_menu(self, menu):
+        """uilayout _updateMRUClosedWindowMenu: each closed window by its
+        current file (cropped in the middle), else "No Recent Windows"."""
+        closed = windows.recent_closed(get_global_prefs())
+        if not closed:
+            menu.addAction("No Recent Windows").setEnabled(False)
+            return
+        metrics = menu.fontMetrics()
+        for num, path in closed:
+            label = metrics.elidedText(path, Qt.TextElideMode.ElideMiddle, 400).replace("&", "&&")
+            action = menu.addAction(label)
+            action.setToolTip(path)
+            action.triggered.connect(lambda _c=False, n=num: open_window(workspace_num=n))
+        menu.setToolTipsVisible(True)
+
+    def _open_project_new_window(self):
+        """projectManager cmd_openProjectNewWindow: browse for a project,
+        then ko.launch.newWindow with it."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open Project", filter=f"Komodo Project (*{project_model.PROJECT_EXTENSION})"
+        )
+        if path:
+            open_window(restore=False, project=path)
 
     def _fill_recently_closed_tabs_menu(self, menu):
         keys = keybindings.current().active_keys("cmd_reopenLastClosedTab")
@@ -2553,8 +2607,6 @@ class MainWindow(QMainWindow):
         # ones are selected.
         self.codeintel.request("add-dirs", **{"catalog-dirs": catalogs.catalog_dirs()})
         self._send_catalog_selections()
-        get_global_prefs().changed.connect(
-            lambda name: self._send_catalog_selections() if name == catalogs.PREF else None)
         rescan = self._rescan_catalogs
         catalogs.listeners.append(rescan)
         self.destroyed.connect(lambda *_: rescan in catalogs.listeners and catalogs.listeners.remove(rescan))
@@ -2751,12 +2803,29 @@ class MainWindow(QMainWindow):
         # QWidget version explicitly to actually give it keyboard focus.
         QWidget.setFocus(editor)
 
+    def offer_to_save_all(self):
+        """This window's part of goQuitApplication: offer to save its dirty
+        files. Returns False if cancelled."""
+        return self._offer_to_save([self.tabs.widget(i) for i in range(self.tabs.count())])
+
+    def close_without_asking(self):
+        """Close after offer_to_save_all already asked."""
+        self._closing_without_asking = True
+        try:
+            return self.close()
+        finally:
+            self._closing_without_asking = False
+
     def closeEvent(self, event):
-        if not self._offer_to_save([self.tabs.widget(i) for i in range(self.tabs.count())]):
+        if not self._closing_without_asking and not self.offer_to_save_all():
             event.ignore()
             return
         self._save_workspace()
-        self._save_open_files()
+        # Quitting, or closing the last window, reopens it at the next
+        # start; a window closed beside others goes to Recent Windows.
+        others = [w for w in windows.open_windows() if w is not self]
+        self._save_open_files(restore_on_restart=windows.is_quitting() or not others)
+        windows.unregister(self)
         for path in reversed(self._open_file_paths()):
             mru.add(get_global_prefs(), mru.FILE_LIST, os.path.abspath(path))
         if self._project is not None:
@@ -2915,8 +2984,9 @@ class MainWindow(QMainWindow):
         else:
             mru.fill_menu(menu, get_global_prefs(), mru.PROJECT_LIST, self.open_project_path)
 
-    def _save_open_files(self):
-        """ko.workspace: the open files with caret and scroll position."""
+    def _save_open_files(self, restore_on_restart=True):
+        """ko.workspace: this window's open files with caret and scroll
+        position, its project and its place on the screen."""
         files = []
         for i in range(self.tabs.count()):
             widget = self.tabs.widget(i)
@@ -2924,18 +2994,46 @@ class MainWindow(QMainWindow):
                 files.append({"path": os.path.abspath(widget.filepath), "pos": widget.currentPos(),
                               "first_line": widget.firstVisibleLine()})
         current = self._editor()
-        get_global_prefs().set(OPEN_FILES_PREF, {
+        geometry = self.normalGeometry()
+        state = {
             "files": files,
             "current": os.path.abspath(current.filepath) if current is not None and current.filepath else None,
-        })
+            "coordinates": {"screenX": geometry.x(), "screenY": geometry.y(),
+                            "outerWidth": geometry.width(), "outerHeight": geometry.height(),
+                            "maximized": self.isMaximized()},
+        }
+        if self._project is not None:
+            state["current_project"] = os.path.abspath(self._project.path)
+        windows.save(get_global_prefs(), self.window_num, state, restore_on_restart)
 
-    def _restore_open_files(self):
+    @staticmethod
+    def _restore_allowed():
         """workspace.p.js restoreWorkspace: automatic unless the user chose
-        "No" for good. Returns whether any file was reopened."""
+        "No" for good."""
         prefs = get_global_prefs()
-        if prefs.get("donotask_restore_workspace") and prefs.get("donotask_action_restore_workspace") == "No":
-            return False
-        state = prefs.get(OPEN_FILES_PREF) or {}
+        return not (prefs.get("donotask_restore_workspace")
+                    and prefs.get("donotask_action_restore_workspace") == "No")
+
+    def _restore_window_workspace(self, num):
+        """_restoreWindowWorkspace: window `num`'s files, project and
+        coordinates. Returns whether any file was reopened."""
+        self.window_num = num
+        state = windows.workspaces(get_global_prefs()).get(num, {})
+        coordinates = state.get("coordinates")
+        if coordinates and len(windows.open_windows()) > 0:
+            # The first window keeps the platform's own placement.
+            self.setGeometry(coordinates["screenX"], coordinates["screenY"],
+                             coordinates["outerWidth"], coordinates["outerHeight"])
+        if coordinates and coordinates.get("maximized"):
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+        project_path = state.get("current_project")
+        if project_path and os.path.isfile(project_path):
+            self.open_project_path(project_path)
+        restored = self._restore_open_files(state)
+        return restored or bool(project_path and self._editor() is not None)
+
+    def _restore_open_files(self, state):
+        """Reopen a stored window's files. Returns whether any was."""
         opened = False
         for entry in state.get("files", []):
             if not os.path.isfile(entry["path"]):
@@ -3401,3 +3499,12 @@ class MainWindow(QMainWindow):
         if self.tabs.count() == 0:
             self.open_quickstart()  # uilayout.updateViewDeck
         return True
+
+
+def open_window(**kwargs):
+    """ko.launch.newWindow / newWindowForIndex: another main window, shown,
+    which goes away when closed."""
+    window = MainWindow(**kwargs)
+    window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    window.show()
+    return window

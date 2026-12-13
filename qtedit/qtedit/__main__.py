@@ -81,6 +81,18 @@ def main():
     project_dir = sys.argv[1] if len(sys.argv) > 1 else None
     window = MainWindow(project_dir)
     window.show()
+    # workspace.p.js restoreWorkspace: the other windows of the last
+    # session, then markClosedWindows for those not reopened.
+    from qtedit import windows
+    from qtedit.main_window import open_window
+    from qtedit.prefs import get_global_prefs
+    if window._restore_allowed():
+        loaded = {w.window_num for w in windows.open_windows()}
+        for num in windows.to_restore(get_global_prefs()):
+            if num not in loaded:
+                open_window(workspace_num=num)
+    windows.mark_closed(get_global_prefs())
+    window.activateWindow()
     if new_profile:
         startup_wizard.show(window)
     return app.exec()

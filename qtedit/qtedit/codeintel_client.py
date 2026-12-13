@@ -171,6 +171,7 @@ class CodeIntelClient(QObject):
         if self.is_running():
             self.request("quit")
             self._proc.waitForFinished(2000)
-        if self.is_running():
+        # Also a process still starting (a window closed right away).
+        if self._proc.state() != QProcess.ProcessState.NotRunning:
             self._proc.kill()
             self._proc.waitForFinished(1000)
