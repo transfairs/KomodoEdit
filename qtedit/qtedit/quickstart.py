@@ -38,7 +38,7 @@ COLUMN = [
     [("Preferences", "cmd_editPrefs", ".preferences-icon:before", None),
      ("Install Packages", None,
       'vbox[anonid="quickstart"] .packages-icon-quickstart > .box-inherit:before', "packages"),
-     ("Customize Panes", None, ".customize-panes-icon:before", None)],
+     ("Customize Panes", "cmd_CustomizeToolbars", ".customize-panes-icon:before", None)],
 ]
 PACKAGE_ITEMS = ["Install Addons", "Install Macros", "Install Toolbox Items",
                  "Install Color Schemes", "Install Skins", "Install Languages",
@@ -122,8 +122,6 @@ class QuickStartView(QWidget):
                 button = self._button(css, label, glyph_rule, menu_kind)
                 if command is not None:
                     button.clicked.connect(lambda _c=False, c=command: self.run_command.emit(c))
-                elif menu_kind is None:
-                    button.setEnabled(False)  # ko.uilayout.customize(): no pane editor yet
                 column.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
         column.addStretch(1)
 

@@ -27,6 +27,8 @@ LINE_JUMP = 5
 # editorhistory.py HistorySession / Database limits.
 RECENT_BACK_VISITS_CACHE_LENGTH = 100
 RECENT_BACK_VISITS_DEPLETION_LENGTH = 12
+# How many back visits the Recent Locations list shows.
+RECENT_BACK_VISITS_LENGTH = 10
 URIS_TO_KEEP = 500
 SC_UPDATE_SELECTION = 0x2
 RESTORE_PREF = "workspace_restory_history"  # sic, Komodo's pref name
@@ -333,6 +335,28 @@ class HistorySession:
         self._last_visit = self.forward_visits.pop()
         return self._last_visit
 
+    def recent_history(self, curr_loc=None, merge_curr_loc=True):
+        """(is current, location) for the Recent Locations list: forward
+        visits (furthest first), the current location (None if unknown),
+        then recent back visits (most recent first)."""
+        curr_handled = False
+        for i, loc in enumerate(self.forward_visits):
+            is_curr = (merge_curr_loc and curr_loc is not None
+                       and i == len(self.forward_visits) - 1 and loc == curr_loc)
+            if is_curr:
+                curr_handled = True
+            yield is_curr, loc
+        if not curr_handled and not self.recent_back_visits and self.forward_visits:
+            curr_handled = True
+            yield True, curr_loc
+        for i, loc in enumerate(self.recent_back_visits):
+            is_curr = not curr_handled and curr_loc is not None and i == 0 and loc == curr_loc
+            if not curr_handled and not is_curr and i == 0:
+                yield True, curr_loc
+            if i >= RECENT_BACK_VISITS_LENGTH:
+                break
+            yield is_curr, loc
+
     def forget(self, key):
         """Drop a buffer's locations once it can't be reopened (Komodo's
         obsolete_uri)."""
@@ -446,15 +470,26 @@ class EditorHistory(QObject):
     def can_go_forward(self):
         return self.session.can_go_forward()
 
-    def go_back(self, current_editor):
+    def go_back(self, current_editor, n=1):
         if self.can_go_back():  # keybindings skip the is-enabled test
-            self._move(self.session.go_back, self.can_go_back, current_editor, "back")
+            self._move(self.session.go_back, self.can_go_back, current_editor, "back", n)
 
-    def go_forward(self, current_editor):
+    def go_forward(self, current_editor, n=1):
         if self.can_go_forward():
-            self._move(self.session.go_forward, self.can_go_forward, current_editor, "forward")
+            self._move(self.session.go_forward, self.can_go_forward, current_editor, "forward", n)
 
-    def _move(self, go, can_go, current_editor, direction):
+    def recent_locations(self, current_editor):
+        """koHistory.get_recent_locs: the Recent Locations list and the
+        index of the current location in it."""
+        curr = location_of(current_editor) if current_editor is not None else None
+        locs, curr_idx = [], 0
+        for i, (is_curr, loc) in enumerate(self.session.recent_history(curr)):
+            locs.append(loc)
+            if is_curr:
+                curr_idx = i
+        return locs, curr_idx
+
+    def _move(self, go, can_go, current_editor, direction, n=1):
         """history.js _history_move: locations whose buffer is gone are
         dropped and the move continues in the same direction."""
         curr = location_of(current_editor) if current_editor is not None else None
@@ -463,8 +498,8 @@ class EditorHistory(QObject):
         # on view close) would note it again and wipe the forward history.
         self._deferred = None
         while True:
-            loc = go(curr)
-            curr = None  # already on the other stack
+            loc = go(curr, n)
+            curr, n = None, 1  # already on the other stack
             # Consumed by the next note attempt: the view change or the
             # caret jump this move causes, so neither lands in the history.
             self._recently_did_history = True

@@ -36,6 +36,18 @@ class HistorySessionTestCase(unittest.TestCase):
         session.note_loc(Location("a", 50, 0))
         self.assertFalse(session.can_go_forward())
 
+    def test_recent_history(self):
+        """editorhistory recent_history: forward visits furthest first,
+        the current location, then back visits newest first."""
+        session = HistorySession()
+        for line in (1, 20, 40):
+            session.note_loc(Location("a", line, 0))
+        session.go_back(Location("a", 60, 0), 2)  # now at line 20
+        entries = [(is_curr, loc.line if loc else None)
+                   for is_curr, loc in session.recent_history(Location("a", 20, 0))]
+        self.assertEqual(entries, [(False, 60), (False, 40), (True, 20), (False, 1)])
+        self.assertEqual(session.go_forward(Location("a", 20, 0), 2).line, 60)
+
 
 class EditorHistoryTestCase(unittest.TestCase):
     def setUp(self):

@@ -10,17 +10,17 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QInputDialog,
     QLineEdit,
     QMainWindow,
     QMenu,
-    QSizePolicy,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QTabBar,
     QToolButton,
-    QToolBar,
     QTreeView,
     QTreeWidget,
     QTreeWidgetItem,
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
+from qtedit.toolbar import KomodoToolbar
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
 from qtedit.debugger import breakpoint_store
@@ -232,7 +233,12 @@ class MainWindow(QMainWindow):
         editor_layout = QVBoxLayout(editor_box)
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.setSpacing(0)
-        editor_layout.addWidget(self.tabs, 1)
+        # #editorviewbox: the views, or the customize placeholder.
+        self._editor_deck = QStackedWidget()
+        self._editor_deck.setObjectName("editorviewbox")
+        self._editor_deck.addWidget(self.tabs)
+        self._customize_view = None
+        editor_layout.addWidget(self._editor_deck, 1)
         editor_layout.addWidget(self._isearch_bar)
         editor_layout.addWidget(self.status_bar)
         editor_layout.addWidget(self._find_bar)
@@ -551,6 +557,7 @@ class MainWindow(QMainWindow):
                 self._on_editor(editor_commands.remove_all_bookmarks), enabled=has_editor),
             "cmd_focusEditor": Command(self._return_focus_to_editor),
             # View
+            "cmd_CustomizeToolbars": Command(self.customize),
             "cmd_toggleToolbars": Command(
                 lambda: self._toolbar.setVisible(not self._toolbar.isVisible()),
                 checked=lambda: self._toolbar.isVisible()),
@@ -773,32 +780,17 @@ class MainWindow(QMainWindow):
         """#main-toolboxrow: Komodo's standard toolbar buttons and the
         workspace pane toggles, each with the glyph its CSS class or id
         gets in the skin."""
-        toolbar = QToolBar("Main", self)
-        toolbar.setObjectName("main-toolboxrow")
-        toolbar.setMovable(False)
+        commands = self._komodo_commands()
+        toolbar = KomodoToolbar(get_global_prefs(), commands, checked={
+            "toggleLeftPane": self.left_pane.isVisible,
+            "toggleBottomPane": self.bottom_pane.isVisible,
+            "toggleRightPane": self.right_pane.isVisible,
+        }, menus={
+            "historyRecentLocations": self._fill_recent_locations_menu,
+            "tabPicker": self._fill_tabs_and_sidebars_menu,
+        }, parent=self)
         self._toolbar = toolbar
-        css = komodo_stylesheet()
-        for command_id, selector, tooltip in (
-            ("cmd_undo", ".native-undo-icon:before", "Undo"),
-            ("cmd_redo", ".native-redo-icon:before", "Redo"),
-            (None, None, None),
-            ("cmd_new", ".native-new-file-icon:before", "New File"),
-            ("cmd_open", ".native_open_icon:before", "Open File"),
-            ("cmd_save", ".native-save-icon:before", "Save File"),
-            (None, None, None),
-            ("cmd_viewLeftPane", "#toggleLeftPane:before", "Show/Hide Left Pane"),
-            ("cmd_viewBottomPane", "#toggleBottomPane:before", "Show/Hide Bottom Pane"),
-            ("cmd_viewRightPane", "#toggleRightPane:before", "Show/Hide Right Pane"),
-        ):
-            if command_id is None:
-                toolbar.addSeparator()
-                continue
-            action = QAction(icons.glyph(icons.css_glyph(css.value(selector, "content"))), tooltip, self)
-            action.triggered.connect(lambda _c=False, c=command_id: self._commands[c].run())
-            toolbar.addAction(action)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        toolbar.addWidget(spacer)
+        self.status_bar.messageChanged.connect(toolbar.notification_box.show_message)
         # #unifiedMenuButton: the menus in one popup while the menubar is hidden.
         self._unified_menu = QMenu(self)
         self._unified_menu.aboutToShow.connect(self._fill_unified_menu)
@@ -809,9 +801,69 @@ class MainWindow(QMainWindow):
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         button.setMenu(self._unified_menu)
         button.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
-        self._unified_menu_action = toolbar.addWidget(button)
+        self._unified_menu_action = toolbar.add_trailing_widget(button)
         self.addToolBar(toolbar)
         self._set_menubar_visibility(get_global_prefs().get(MENUBAR_PREF, True))
+
+    def customize(self):
+        """ko.uilayout.customize: the customize page in place of the
+        editor, every pane open, the toolbars faded until Done."""
+        if self._customize_view is not None:
+            return
+        from qtedit.customize import CustomizeView
+        self._customize_view = CustomizeView(get_global_prefs(), self._toolbar)
+        self._customize_view.done.connect(self._customize_complete)
+        self._editor_deck.addWidget(self._customize_view)
+        self._editor_deck.setCurrentWidget(self._customize_view)
+        self._customize_state = {pane_id: pane.isVisible() for pane_id, pane in self._panes.items()}
+        for pane in self._panes.values():
+            pane.setVisible(True)
+        # :root[customizing="true"] #main-toolboxrow { opacity: 0.2 }
+        effect = QGraphicsOpacityEffect(self._toolbar)
+        effect.setOpacity(0.2)
+        self._toolbar.setGraphicsEffect(effect)
+
+    def _customize_complete(self):
+        """_customizeComplete: back to the editor, the panes that were
+        closed before closed again, the layout saved."""
+        view, self._customize_view = self._customize_view, None
+        if view is None:
+            return
+        self._editor_deck.setCurrentWidget(self.tabs)
+        self._editor_deck.removeWidget(view)
+        view.deleteLater()
+        for pane_id, shown in self._customize_state.items():
+            if not shown:
+                self._panes[pane_id].setVisible(False)
+        self._toolbar.setGraphicsEffect(None)
+        self._save_workspace()
+
+    def _fill_recent_locations_menu(self, menu):
+        """history.js init_popup_menu_recent_locations: forward locations,
+        the current one (checked), then back locations."""
+        locs, current = self._history.recent_locations(self._editor())
+        for index, loc in enumerate(locs):
+            if loc is None:
+                continue
+            if isinstance(loc.key, str):
+                name = os.path.basename(loc.key)
+            else:
+                name = getattr(loc.key, "tab_title", "Untitled")
+            action = menu.addAction(f"{name}:{loc.line + 1}".replace("&", "&&"))
+            delta = current - index
+            if delta == 0:
+                action.setCheckable(True)
+                action.setChecked(True)
+                action.setToolTip("Stay at the current location")
+            elif delta > 0:
+                action.setToolTip("Go forward to this location")
+                action.triggered.connect(
+                    lambda _c=False, n=delta: self._history.go_forward(self._editor(), n))
+            else:
+                action.setToolTip("Go back to this location")
+                action.triggered.connect(
+                    lambda _c=False, n=-delta: self._history.go_back(self._editor(), n))
+        menu.setToolTipsVisible(True)
 
     def _fill_unified_menu(self):
         """cloneUnifiedMenuItems: File's items, then the other menus."""
