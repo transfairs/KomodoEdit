@@ -107,7 +107,7 @@ MENUBAR_PREF = "ui.menubarShowing"
 OPEN_FILES_PREF = windows.PREF
 # ko.widgets.unload's layout: {pane id: [widget ids]}.
 COMMANDO_SCOPES = ("scope-combined", "scope-combined-toolscmds", "scope-files",
-                   "scope-openfiles", "scope-commands")
+                   "scope-openfiles", "scope-commands", "scope-tools", "scope-bookmarks")
 PANE_LAYOUT_PREF = "ui.paneLayout"
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},
@@ -2550,6 +2550,10 @@ class MainWindow(QMainWindow):
         item = index.data(TOOLBOX_ITEM_ROLE)
         if item is None:
             return  # a folder row -- let the view's default expand/collapse handle it
+        self.invoke_tool(item)
+
+    def invoke_tool(self, item):
+        """ko.toolbox2.invokeTool."""
         if item.type == toolbox_model.SNIPPET:
             self._insert_snippet(item)
         elif item.type == toolbox_model.COMMAND:

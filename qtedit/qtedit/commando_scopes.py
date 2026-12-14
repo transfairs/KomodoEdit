@@ -554,11 +554,260 @@ class FilesScope:
         self.active = (uuid, search)
         threading.Thread(target=search.run, name="Scope files search", daemon=True).start()
 
+    def expand_search(self, c, query, uuid, done):
+        """scope-files/commands: what can be done with the expanded file
+        or folder."""
+        from qtedit.commando import filter_results
+        c.render_results(filter_results(self.file_commands(c), query), uuid)
+        done()
+
+    clipboard = None  # ("cut" | "copy", Result)
+
+    def file_commands(self, c):
+        item = c.subscope
+        is_dir = item.data.get("type") == "dir"
+        entries = []
+
+        def add(entry_id, name, command, weight=0, tip=""):
+            entries.append(Result(id=entry_id, name=name, scope="scope-files", command=command,
+                                  weight=weight, tip=tip, allow_expand=False))
+        if is_dir:
+            add("create", "Create File", lambda: self._create(c))
+        add("move", "Move", lambda: self._cut_or_copy(c, "cut"))
+        add("copy", "Copy", lambda: self._cut_or_copy(c, "copy"))
+        add("rename", "Rename", lambda: self._rename(c))
+        if is_dir:
+            add("open-places", "Open in Places", lambda: self._open_places(c), 45,
+                "Open this folder as root folder of Places")
+        add("show-places", "Show in Places", lambda: self._show_places(c), 42, "Show this item in Places")
+        if is_dir and self.clipboard is not None:
+            mode, source = self.clipboard
+            tip = f"Move {source.name} here" if mode == "cut" else f"Copy {source.name} here"
+            add("paste", "Paste", lambda: self._paste(c), tip=tip)
+        shortcut = next((s for s in c.prefs.get("scope-files-shortcuts") or []
+                         if s.split(":", 1)[-1] == item.data.get("path")), None)
+        if is_dir and shortcut is None:
+            add("addShortcut", "Add Shortcut", lambda: self._add_shortcut(c))
+        if is_dir and shortcut is not None:
+            add("removeShortcut", "Remove Shortcut", lambda: self._remove_shortcut(c),
+                tip="Remove Shortcut: " + shortcut.split(":")[0])
+        return entries
+
+    def _create(self, c):
+        item = c.subscope
+        filename = c.prompt("Filename: ")
+        if not filename:
+            return
+        try:
+            path = os.path.join(item.data["path"], filename)
+            if os.path.exists(path):
+                raise OSError(f"File already exists: {path}")
+            open(path, "x").close()
+        except OSError as exc:
+            c.tip(f"Error: {exc}", "error")
+            return
+        c.tip(f'File "{filename}" has been created')
+
+    def _open_places(self, c):
+        c.window._places.set_place(c.subscope.data["path"])
+        c.hide()
+
+    def _show_places(self, c):
+        c.window._places.show_file(c.subscope.data["path"])
+        pane_with = getattr(c.window, "pane_with", None)
+        if pane_with is not None:
+            pane_with("placesViewbox").show_widget("placesViewbox")
+        c.hide()
+
+    def _cut_or_copy(self, c, mode):
+        self.clipboard = (mode, c.subscope)
+        verb = "Moving" if mode == "cut" else "Copying"
+        c.pin_tip(f'{verb}: "{c.subscope.name}", expand a folder to paste it')
+        c.nav_back()
+
+    def _paste(self, c):
+        import shutil
+        item = c.subscope
+        mode, source = self.clipboard
+        path = source.data["path"]
+        new_path = os.path.join(item.data["path"], os.path.basename(path))
+        try:
+            if mode == "cut":
+                shutil.move(path, new_path)
+            elif os.path.isdir(path):
+                shutil.copytree(path, new_path)
+            else:
+                shutil.copy2(path, new_path)
+        except OSError as exc:
+            c.tip(f"Error: {exc}", "error")
+            return
+        item.is_expanded = False
+        self.clipboard = None
+        c.clear()
+        c.unpin_tip()
+        c.tip(f'Moved "{source.name}" here' if mode == "cut" else f'Copied "{source.name}" here')
+
+    def _rename(self, c):
+        item = c.subscope
+        old_name = os.path.basename(item.data["path"])
+        new_name = c.prompt("Renaming " + item.data["path"], "New Name: ", old_name)
+        if not new_name:
+            return
+        new_path = os.path.join(os.path.dirname(item.data["path"]), new_name)
+        try:
+            os.rename(item.data["path"], new_path)
+        except OSError as exc:
+            c.tip(f"Error: {exc}", "error")
+            return
+        item.data["path"] = new_path
+        item.id = new_path
+        item.name = new_name
+        if item.data.get("type") != "dir":
+            item.icon = _file_icon(new_name)
+        c.render_subscopes()
+        c.re_search()
+
+    def _add_shortcut(self, c):
+        item = c.subscope
+        shortcut = c.prompt(None, "Enter shortcut: ")
+        if shortcut is None:
+            return
+        if not re.match(r"^[A-Za-z0-9]+$", shortcut):
+            c.tip("Shortcuts need to be alphanumeric and can not contain whitespace", "error")
+            return
+        c.prefs.set("scope-files-shortcuts",
+                    list(c.prefs.get("scope-files-shortcuts") or []) + [f"{shortcut}:{item.data['path']}"])
+        c.tip(f"Shortcut added, you can use it by typing '{shortcut}/'")
+        c.nav_back()
+
+    def _remove_shortcut(self, c):
+        path = c.subscope.data["path"]
+        kept = [s for s in c.prefs.get("scope-files-shortcuts") or [] if s.split(":", 1)[-1] != path]
+        c.prefs.set("scope-files-shortcuts", kept)
+        c.re_search()
+        c.tip()
+
     def select(self, c, selected):
         paths = [r.data["path"] for r in selected]
         c.hide()
         for path in paths:
             c.window.open_file(path)
+
+
+# -- scope_tools --------------------------------------------------------
+
+TOOL_CATEGORIES = [("command", "Commands"), ("snippet", "Snippets"), ("template", "Templates"),
+                   ("folder_template", "Folder Templates"), ("tutorial", "Tutorials"),
+                   ("macro", "Userscripts"), ("url", "URL")]
+
+
+def _tool_icon(kind):
+    return icons.svg_icon(f"{kind}.svg")
+
+
+def find_tools(root, query, langs, kind=""):
+    """koToolbox2Service.findTools over a scanned toolbox: every word in
+    the name, then (after those) every word in the name or the folder;
+    tools in a folder named after one of langs come first."""
+    tools = []
+
+    def walk(folder, sub_dir):
+        for item in folder.items:
+            tools.append((item, sub_dir))
+        for child in folder.folders:
+            walk(child, f"{sub_dir}/{child.name}" if sub_dir else child.name)
+    walk(root, "")
+    words = [w.lower() for w in query.split()]
+    hits = []
+    for item, sub_dir in tools:
+        if kind and item.type != kind:
+            continue
+        name = item.name.lower()
+        if all(w in name for w in words):
+            hits.append((item, sub_dir, True))
+        elif all(w in name or w in sub_dir.lower() for w in words):
+            hits.append((item, sub_dir, False))
+
+    def lang_index(sub_dir):
+        return min((langs.index(p) if p in langs else 999) for p in sub_dir.split("/"))
+    hits.sort(key=lambda hit: (not hit[2], lang_index(hit[1])))
+    return [(item, sub_dir) for item, sub_dir, _in_name in hits]
+
+
+class ToolsScope:
+    """scope-tools/tools: the toolbox's tools."""
+
+    def search(self, c, query, uuid, done):
+        subscope = c.subscope
+        if subscope is None and query == "":
+            c.render_results([Result(id=f"tool-category-{kind}", name=name, icon=_tool_icon(kind),
+                                     small_icon=True, scope="scope-tools", is_scope=True,
+                                     data={"type": kind})
+                              for kind, name in TOOL_CATEGORIES], uuid)
+            done()
+            return
+        window = c.window
+        from qtedit.toolbox import model as toolbox_model
+        root = toolbox_model.scan_toolbox(window._toolbox_root)
+        editor = window._editor() if hasattr(window, "_editor") else None
+        langs = [editor.language_name()] if editor is not None else []
+        kind = subscope.data.get("type", "") if subscope is not None and subscope.scope == "scope-tools" else ""
+        results = []
+        for item, sub_dir in find_tools(root, query, langs, kind):
+            results.append(Result(
+                id=item.path, name=item.name,
+                description=item.type + (f" - {sub_dir}" if sub_dir else ""),
+                icon=_tool_icon(item.type), small_icon=True, scope="scope-tools", data={"tool": item}))
+        if results:
+            c.render_results(results, uuid)
+        done()
+
+    def select(self, c, selected):
+        c.hide()
+        for result in selected:
+            QTimer.singleShot(0, c.window, lambda item=result.data["tool"]: c.window.invoke_tool(item))
+
+
+# -- scope_bookmarks ----------------------------------------------------
+
+class BookmarksScope:
+    """scope-bookmarks/bookmarks: the current editor's bookmarks."""
+
+    def search(self, c, query, uuid, done):
+        from qtedit.editor_commands import MARKNUM_BOOKMARK
+        window = c.window
+        editor = window._editor() if hasattr(window, "_editor") else None
+        results = []
+        if editor is not None:
+            line = 0
+            arrow = icons.ko_svg("icomoon", "arrow-right14", 16, load_colors()["textbox-foreground"])
+            while True:
+                line = editor.markerNext(line, 1 << MARKNUM_BOOKMARK)
+                if line < 0:
+                    break
+                number = str(line + 1)
+                text = editor.getLine(line)
+                if not isinstance(text, str):
+                    text = bytes(text).decode("utf-8", "replace")
+                text = text.rstrip("\r\n")
+                line += 1
+                if query != "" and query != number and query not in text:
+                    continue
+                results.append(Result(id=f"bookmark-{id(editor)}-{number}", name=f"line {number}",
+                                      description=text, icon=arrow, scope="scope-bookmarks",
+                                      data={"line": int(number), "editor": editor}))
+        if results:
+            c.render_results(results, uuid)
+        done()
+
+    def select(self, c, selected):
+        data = selected[0].data
+        editor = data["editor"]
+        c.hide()
+        editor.gotoPos(editor.lineEndPosition(data["line"] - 1))
+        focus = getattr(c.window, "_return_focus_to_editor", None)
+        if focus:
+            QTimer.singleShot(0, c.window, focus)
 
 
 def default_scopes():
@@ -574,4 +823,8 @@ def default_scopes():
               description="Access your opened files"),
         Scope("scope-commands", "Commands", CommandsScope(), ("fontawesome", "cogs"),
               description="Run commands or invoke menu's"),
+        Scope("scope-tools", "Tools", ToolsScope(), ("icomoon", "briefcase3"),
+              description="Run your toolbox items (snippets, userscripts, etc)"),
+        Scope("scope-bookmarks", "Bookmarks", BookmarksScope(), ("fontawesome", "star"),
+              description="Navigate through your code bookmarks"),
     ]

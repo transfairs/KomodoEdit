@@ -73,6 +73,9 @@ class FakeWindow(QWidget):
     def open_file(self, path):
         self.opened.append(path)
 
+    def invoke_tool(self, item):
+        self.ran.append(item.name)
+
 
 class HelpersTestCase(unittest.TestCase):
     def test_match_score_needs_every_word(self):
@@ -160,6 +163,14 @@ class CommandoTestCase(unittest.TestCase):
         self.root = root
         self.prefs = PrefSet()
         self.window = FakeWindow(root)
+        from qtedit.toolbox import model as toolbox_model
+        self.tools_tmp = tempfile.TemporaryDirectory()
+        self.window._toolbox_root = self.tools_tmp.name
+        os.makedirs(os.path.join(self.window._toolbox_root, "Python"))
+        toolbox_model.create_item(self.window._toolbox_root, "hello world", toolbox_model.SNIPPET, "hi")
+        toolbox_model.create_item(os.path.join(self.window._toolbox_root, "Python"), "main guard",
+                                  toolbox_model.SNIPPET, "if __name__")
+        toolbox_model.create_item(self.window._toolbox_root, "make", toolbox_model.COMMAND, "make")
         self.window.tabs.addTab(FakeTab("main.py", os.path.join(root, "src", "main.py")), "main.py")
         self.window.tabs.addTab(FakeTab("other.txt", "/elsewhere/other.txt"), "other.txt")
         self.c = commando.Commando(self.window, self.prefs, commando_scopes.default_scopes())
@@ -169,6 +180,7 @@ class CommandoTestCase(unittest.TestCase):
         self.c.deleteLater()
         self.window.deleteLater()
         self.tmp.cleanup()
+        self.tools_tmp.cleanup()
 
     def names(self):
         return [r.name for r in self.c._rendered]
@@ -180,13 +192,14 @@ class CommandoTestCase(unittest.TestCase):
     def test_everything_lists_scopes(self):
         self.assertEqual(self.c.scope.id, "scope-combined")
         self.c.show_commando()
-        self.assertTrue(wait_for(lambda: self.names() == ["Commands", "Files", "Open Files"]))
-        self.assertEqual([r.accesskey for r in self.c._rendered], ["C", "F", "O"])
+        self.assertTrue(wait_for(lambda: self.names() == ["Bookmarks", "Commands", "Files", "Open Files",
+                                                          "Tools"]))
+        self.assertEqual([r.accesskey for r in self.c._rendered], ["B", "C", "F", "O", "T"])
 
     def test_selecting_a_scope_result_selects_the_scope(self):
         self.c.show_commando()
         wait_for(lambda: self.c._rendered)
-        self.c.results.setCurrentRow(1)
+        self.c.results.setCurrentRow(2)
         self.key(Qt.Key.Key_Return)
         self.assertEqual(self.c.scope.id, "scope-files")
         # Escape goes back to the quick scope.
@@ -254,12 +267,63 @@ class CommandoTestCase(unittest.TestCase):
 
     def test_navigation_wraps(self):
         self.c.show_commando()
-        wait_for(lambda: len(self.c._rendered) == 3)
+        wait_for(lambda: len(self.c._rendered) == 5)
         self.key(Qt.Key.Key_Up)
-        self.assertEqual(self.c.results.currentRow(), 2)
+        self.assertEqual(self.c.results.currentRow(), 4)
         self.key(Qt.Key.Key_Down)
         self.assertEqual(self.c.results.currentRow(), 0)
+        self.key(Qt.Key.Key_Down)
         self.assertEqual(self.c.tip_label.text(), "Commands - Run commands or invoke menu's")
+
+    def test_tools_scope(self):
+        self.c.show_commando("scope-tools")
+        self.assertTrue(wait_for(lambda: self.names()[:2] == ["Commands", "Snippets"]))
+        self.c.results.setCurrentRow(1)
+        self.key(Qt.Key.Key_Return)  # into Snippets
+        self.assertTrue(wait_for(lambda: sorted(self.names()) == ["hello world", "main guard"]))
+        self.c.search("python")  # matches the folder
+        self.assertTrue(wait_for(lambda: self.names() == ["main guard"]))
+        self.assertEqual(self.c._rendered[0].description, "snippet - Python")
+        self.key(Qt.Key.Key_Return)
+        self.assertTrue(wait_for(lambda: self.window.ran == ["main guard"]))
+
+    def test_find_tools_order(self):
+        from qtedit.toolbox import model as toolbox_model
+        root = toolbox_model.scan_toolbox(self.window._toolbox_root)
+        self.assertEqual([i.name for i, _d in commando_scopes.find_tools(root, "ma", [])],
+                         ["make", "main guard"])
+        self.assertEqual([i.name for i, _d in commando_scopes.find_tools(root, "ma", ["Python"])],
+                         ["main guard", "make"])
+        self.assertEqual([i.name for i, _d in commando_scopes.find_tools(root, "", [], "command")], ["make"])
+
+    def test_bookmarks_scope(self):
+        from qtedit.editor import CodeEditor
+        from qtedit.editor_commands import MARKNUM_BOOKMARK
+        editor = CodeEditor()
+        editor.setText("one\ntwo\nthree\n")
+        editor.markerAdd(1, MARKNUM_BOOKMARK)
+        editor.markerAdd(2, MARKNUM_BOOKMARK)
+        self.window._editor = lambda: editor
+        self.c.show_commando("scope-bookmarks")
+        self.assertTrue(wait_for(lambda: self.names() == ["line 2", "line 3"]))
+        self.assertEqual(self.c._rendered[1].description, "three")
+        self.c.search("thr")
+        self.assertTrue(wait_for(lambda: self.names() == ["line 3"]))
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(editor.currentPos(), editor.lineEndPosition(2))
+
+    def test_file_commands(self):
+        self.c.show_commando("scope-files")
+        wait_for(lambda: self.names() == ["src"])
+        self.key(Qt.Key.Key_Right)
+        self.assertTrue(wait_for(lambda: self.names() == ["Open", "Open in Places", "Show in Places",
+                                                          "Favourite", "Add Shortcut", "Copy",
+                                                          "Create File", "Move", "Rename"]))
+        self.c.search("move")
+        self.assertTrue(wait_for(lambda: self.names() == ["Move"]))
+        self.key(Qt.Key.Key_Return)
+        self.assertIsNone(self.c.subscope)
+        self.assertEqual(self.c.tip_label.text(), 'Moving: "src", expand a folder to paste it')
 
     def test_toggle_hides(self):
         self.c.toggle()

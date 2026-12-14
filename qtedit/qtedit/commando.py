@@ -944,6 +944,19 @@ class Commando(QFrame):
         self.re_search()
         self.search_box.setFocus()
 
+    def prompt(self, message, label="", value=""):
+        """commando.prompt: a prompt dialog over the panel (which, as a
+        popup, closes for it and is shown again afterwards)."""
+        from qtedit.dialogs import prompt
+        text = (message + "\n\n" + label) if message and label else (message or label)
+        answer = prompt(text, value or "", parent=self.window)
+        self.adjustSize()
+        self.move(self._position())
+        self.show()
+        self.activateWindow()
+        self.search_box.setFocus()
+        return answer
+
     # -- tips -----------------------------------------------------------
 
     def tip(self, message=None, kind="normal"):
@@ -956,6 +969,7 @@ class Commando(QFrame):
 
     def pin_tip(self, message):
         self._tip_pinned = message
+        self.tip()
 
     def unpin_tip(self):
         self._tip_pinned = None
