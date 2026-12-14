@@ -64,7 +64,7 @@ from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
 from qtedit import koextgen
-from qtedit import commando, commando_scopes
+from qtedit import addons, addons_ui, commando, commando_scopes
 from qtedit import remote_ui, remotefiles
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
@@ -109,7 +109,8 @@ MENUBAR_PREF = "ui.menubarShowing"
 OPEN_FILES_PREF = windows.PREF
 # ko.widgets.unload's layout: {pane id: [widget ids]}.
 COMMANDO_SCOPES = ("scope-combined", "scope-combined-toolscmds", "scope-files",
-                   "scope-openfiles", "scope-commands", "scope-tools", "scope-bookmarks")
+                   "scope-openfiles", "scope-commands", "scope-tools", "scope-bookmarks",
+                   "scope-packages")
 PANE_LAYOUT_PREF = "ui.paneLayout"
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},
@@ -223,6 +224,11 @@ class MainWindow(QMainWindow):
         # komodo.p.xul: the window's focus handler runs checkDiskFiles.
         self._in_check_disk_files = False
         QGuiApplication.instance().applicationStateChanged.connect(self._on_application_state)
+        # komodo-ui-started: add-ons load into the window.
+        addons.manager().window_opened(self)
+        for editor in self._all_code_editors():
+            addons.manager().emit("view_opened", self, editor)
+        addons.manager().emit("current_view_changed", self, self._editor())
 
     def _build_workspace(self):
         """komodo.p.xul's #komodo-hbox: left pane | editor column | right
@@ -472,6 +478,10 @@ class MainWindow(QMainWindow):
             "cmd_saveAs": Command(self.save_current_as),
             "cmd_saveAll": Command(self._save_all),
             "cmd_open_remote": Command(self.open_remote_files),
+            # Tools > Add-ons: Commando's Packages scope; Add-ons (Legacy):
+            # the add-on manager dialog.
+            "cmd_openextmgr": Command(lambda: addons_ui.open_packages(self)),
+            "menu_extensionmanagerLegacy": Command(lambda: addons_ui.open_manager_dialog(self)),
             "cmd_saveAs_remote": Command(self.save_current_as_remote, enabled=has_editor),
             "cmd_quit": Command(windows.quit_application),
             "cmd_newWindow": Command(lambda: open_window(restore=False)),
@@ -1061,6 +1071,8 @@ class MainWindow(QMainWindow):
         editor.relint("language changed")
         self._update_tab_icon(editor)
         self.status_bar.refresh()
+        if self._ui_started():
+            addons.manager().emit("current_view_language_changed", self, editor)
 
     def _set_guessed_language(self):
         """do_ViewAs(''): the language Komodo would pick for the file."""
@@ -1406,6 +1418,8 @@ class MainWindow(QMainWindow):
         if (get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False) and editor is not None
                 and editor.filepath and getattr(self, "_places", None) is not None):
             self._places.show_file(editor.filepath)
+        if self._ui_started():
+            addons.manager().emit("current_view_changed", self, editor)
 
     def start_incremental_search(self):
         self._isearch_bar.start(self._editor())
@@ -3020,6 +3034,7 @@ class MainWindow(QMainWindow):
         others = [w for w in windows.open_windows() if w is not self]
         self._save_open_files(restore_on_restart=windows.is_quitting() or not others)
         windows.unregister(self)
+        addons.manager().window_closed(self)
         for path in reversed(self._open_file_paths()):
             mru.add(get_global_prefs(), mru.FILE_LIST, os.path.abspath(path))
         if self._project is not None:
@@ -3139,7 +3154,13 @@ class MainWindow(QMainWindow):
         if isinstance(previous, QuickStartView):
             self._close_tab(self.tabs.indexOf(previous))
             index = self.tabs.indexOf(editor)
+        if self._ui_started():
+            addons.manager().emit("view_opened", self, editor)
         return index
+
+    def _ui_started(self):
+        """After window_opened: add-ons hear of views from then on."""
+        return addons.manager().has_window(self)
 
     def _add_tab_close_button(self, widget, index):
         """The `.tab-close-button` glyph; KomodoTabBar places it."""
@@ -3579,6 +3600,8 @@ class MainWindow(QMainWindow):
             disk_check.note_disk_state(editor)
         else:
             editor.disk_md5 = disk_check.file_md5(path)  # Save As sets filepath next
+        if self._ui_started():
+            addons.manager().emit("file_saved", self, editor, path)
         return True
 
     def _offer_to_save_editor(self, editor):
@@ -3745,6 +3768,8 @@ class MainWindow(QMainWindow):
         if offer_to_save and not self._doc_peers(widget) and not self._offer_to_save_editor(widget):
             return False
         self._history.view_closing(widget)
+        if self._ui_started() and not isinstance(widget, QuickStartView):
+            addons.manager().emit("view_closed", self, widget)
         if widget.filepath:
             # views-editor.p.xml closeUnconditionally: files enter the MRU
             # when their view closes.

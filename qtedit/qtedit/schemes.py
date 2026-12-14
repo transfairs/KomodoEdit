@@ -73,8 +73,9 @@ def user_scheme_dir():
 
 def _files():
     """name -> path, the user's over Komodo's."""
+    from qtedit import addons
     found = {}
-    for directory in (BUILTIN_DIR, user_scheme_dir()):
+    for directory in (BUILTIN_DIR, *addons.manager().scheme_dirs("color_schemes"), user_scheme_dir()):
         if os.path.isdir(directory):
             for entry in os.listdir(directory):
                 if entry.endswith(EXT):

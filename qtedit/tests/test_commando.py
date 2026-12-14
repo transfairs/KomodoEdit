@@ -193,8 +193,8 @@ class CommandoTestCase(unittest.TestCase):
         self.assertEqual(self.c.scope.id, "scope-combined")
         self.c.show_commando()
         self.assertTrue(wait_for(lambda: self.names() == ["Bookmarks", "Commands", "Files", "Open Files",
-                                                          "Tools"]))
-        self.assertEqual([r.accesskey for r in self.c._rendered], ["B", "C", "F", "O", "T"])
+                                                          "Packages", "Tools"]))
+        self.assertEqual([r.accesskey for r in self.c._rendered], ["B", "C", "F", "O", "P", "T"])
 
     def test_selecting_a_scope_result_selects_the_scope(self):
         self.c.show_commando()
@@ -267,9 +267,9 @@ class CommandoTestCase(unittest.TestCase):
 
     def test_navigation_wraps(self):
         self.c.show_commando()
-        wait_for(lambda: len(self.c._rendered) == 5)
+        wait_for(lambda: len(self.c._rendered) == 6)
         self.key(Qt.Key.Key_Up)
-        self.assertEqual(self.c.results.currentRow(), 4)
+        self.assertEqual(self.c.results.currentRow(), 5)
         self.key(Qt.Key.Key_Down)
         self.assertEqual(self.c.results.currentRow(), 0)
         self.key(Qt.Key.Key_Down)

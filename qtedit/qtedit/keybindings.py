@@ -31,8 +31,10 @@ def user_scheme_dir():
 
 def _scheme_files():
     """{name: (path, writeable)}: system schemes, then the user's."""
+    from qtedit import addons
     found = {}
-    for directory, writeable in ((SYSTEM_SCHEME_DIR, False), (user_scheme_dir(), True)):
+    package_dirs = [(d, False) for d in addons.manager().scheme_dirs("keybinding_schemes")]
+    for directory, writeable in ((SYSTEM_SCHEME_DIR, False), *package_dirs, (user_scheme_dir(), True)):
         if not os.path.isdir(directory):
             continue
         for filename in os.listdir(directory):
@@ -165,7 +167,50 @@ class Bindings:
 
 
 def load(name):
-    return Bindings(read_scheme(name))
+    bindings = Bindings(read_scheme(name))
+    _apply_addon_keys(bindings)
+    return bindings
+
+
+# Add-on commands' default keys (ko/keybindings register): {command:
+# ([labels], force)}. A scheme that binds the command keeps its own keys;
+# otherwise the defaults apply where nothing else uses them, or anyway
+# with force.
+_addon_keys = {}
+# Add-on commands' descriptions (ko/commands register's label).
+_addon_descriptions = {}
+
+
+def _apply_addon_keys(bindings):
+    for command, (labels, force) in _addon_keys.items():
+        if bindings.command2key.get(command):
+            continue
+        for label in reversed(labels):
+            sequence = sequence_of(label)
+            if force or not bindings.used_by(sequence):
+                bindings.assign(command, sequence)
+
+
+def set_addon_keys(command, labels, force=False):
+    if labels:
+        _addon_keys[command] = (list(labels), force)
+    else:
+        _addon_keys.pop(command, None)
+    clear_cache()
+    for listener in list(listeners):
+        listener(None)
+
+
+def register_description(command, desc):
+    _addon_descriptions[command] = desc
+
+
+def unregister_description(command):
+    _addon_descriptions.pop(command, None)
+
+
+def clear_cache():
+    _cache.clear()
 
 
 def save_scheme(name, text):
@@ -209,6 +254,8 @@ def descriptions():
     if _descriptions is None:
         with open(menus.MENUS_PATH, encoding="utf-8") as f:
             _descriptions = json.load(f).get("commands", {})
+    if _addon_descriptions:
+        return {**_descriptions, **_addon_descriptions}
     return _descriptions
 
 

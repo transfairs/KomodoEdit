@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from qtedit import icons, keybindings
+from qtedit import addons_ui, icons, keybindings
 from qtedit.commando import Result, Scope
 from qtedit.file_associations import suggest_language_for_file
 from qtedit.places import name_passes_filter, split_patterns
@@ -204,18 +204,14 @@ class CommandsScope:
     """scope-commands/commands: the commands that have a description
     (keybindings' commanditems), here those qtedit implements."""
 
-    def __init__(self):
-        self._commands = None
-
     def _items(self, c):
-        if self._commands is None:
-            available = c.window._komodo_commands()
-            icon = icons.fugue("external")
-            self._commands = [
-                Result(id=command, name=desc, description=command, icon=icon, scope="scope-commands")
-                for desc, command in keybindings.command_items()
-                if command and desc and command in available]
-        return self._commands
+        # Built each time: add-ons add and remove commands.
+        available = c.window._komodo_commands()
+        icon = icons.fugue("external")
+        return [
+            Result(id=command, name=desc, description=command, icon=icon, scope="scope-commands")
+            for desc, command in keybindings.command_items()
+            if command and desc and command in available]
 
     def search(self, c, query, uuid, done):
         words = query.lower().split()
@@ -827,4 +823,5 @@ def default_scopes():
               description="Run your toolbox items (snippets, userscripts, etc)"),
         Scope("scope-bookmarks", "Bookmarks", BookmarksScope(), ("fontawesome", "star"),
               description="Navigate through your code bookmarks"),
+        addons_ui.packages_scope(),
     ]

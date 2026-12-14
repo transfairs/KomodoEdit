@@ -1,0 +1,9 @@
+{
+  "id": "wordcount@examples.qtedit",
+  "name": "Word Count",
+  "version": "1.0",
+  "description": "Counts the words of the current file: a command, a Tools menu item, a side pane widget and an option. An example of the qtedit add-on interface.",
+  "creator": "qtedit",
+  "api": 1,
+  "main": "main.py"
+}

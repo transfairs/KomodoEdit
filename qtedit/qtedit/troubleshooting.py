@@ -11,7 +11,8 @@ its data directory (history.sqlite, codeintel/), Komodo's userDataDir.
 - tempProfile: start once with an empty profile (both directories moved
   aside as <dir>-kotemp-original and back on the following start).
 - tempNoToolbox: start once without the toolbox (toolbox/ moved aside).
-- tempNoAddons: qtedit has no add-ons, so a plain restart.
+- tempNoAddons: start once without the profile's add-ons (addons/ moved
+  aside); system add-ons still load, as in Komodo.
 - cleanProfile: the profile moved to <dir>-backup (-backup-N).
 - cleanDocState: the file preferences (docstate.json) deleted.
 - cleanViewState: the session (open files, tab order, layout) and the
@@ -32,6 +33,7 @@ FLAGS_FILE = "flags"
 WAIT_PID_ENV = "QTEDIT_RESTART_WAIT_PID"
 TEMP_SUFFIX = "-kotemp-original"
 TOOLBOX_DIR = "toolbox"
+ADDONS_DIR = "addons"  # addons.ADDONS_DIR
 
 # komodo.p.js restartWithFlag's confirmations (None: none asked).
 CONFIRMATIONS = {
@@ -166,6 +168,7 @@ def check_startup_flags():
         _restore(d)
     config = config_dir()
     _restore(os.path.join(config, TOOLBOX_DIR))
+    _restore(os.path.join(config, ADDONS_DIR))
     path = os.path.join(config, FLAGS_FILE)
     try:
         with open(path, encoding="utf-8") as f:
@@ -190,6 +193,8 @@ def check_startup_flags():
             _move_aside(d, TEMP_SUFFIX)
     elif flag == "tempNoToolbox":
         _move_aside(os.path.join(config, TOOLBOX_DIR), TEMP_SUFFIX)
+    elif flag == "tempNoAddons":
+        _move_aside(os.path.join(config, ADDONS_DIR), TEMP_SUFFIX)
     elif flag == "cleanCodeintel":
         _rmtree(codeintel_dir())
     elif flag == "cleanCaches":

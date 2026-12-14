@@ -79,6 +79,13 @@ class FlagsTestCase(unittest.TestCase):
         troubleshooting.check_startup_flags()
         self.assertEqual(os.listdir(os.path.join(self.config, "toolbox")), ["a.komodotool"])
 
+    def test_temp_no_addons(self):
+        self.write(os.path.join(self.config, "addons", "mine@t"), "addon.json")
+        self.start_with("tempNoAddons")
+        self.assertFalse(os.path.exists(os.path.join(self.config, "addons")))
+        troubleshooting.check_startup_flags()
+        self.assertEqual(os.listdir(os.path.join(self.config, "addons")), ["mine@t"])
+
     def test_clean_profile_backs_up(self):
         os.makedirs(self.config + "-backup")
         self.write(self.config, "prefs.json")
