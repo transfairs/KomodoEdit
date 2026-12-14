@@ -497,10 +497,9 @@ def lint_ruby(request):
     return results
 
 
-def lint_php(request):
-    """KoPHPLinter: php -l. Komodo gave php the PHP parts only (through
-    the HTML linter); php -l takes the whole file the same way PHP runs
-    it."""
+def lint_php_text(request):
+    """KoPHPCompileLinter.lint_with_text: php -l on the given text (the
+    PHP parts, through the HTML aggregator: template_lint.lint_php)."""
     prefs = request.prefs
     php = _executable(prefs, "phpDefaultInterpreter", "php")
     if not php:
@@ -718,10 +717,10 @@ _LINTERS = {
     "XML": lint_xml,
     "XSLT": lint_xml,
     "XUL": lint_xml,
-    "XBL": lint_xml,
+    "MXML": lint_xml,
     "Perl": lint_perl,
     "Ruby": lint_ruby,
-    "PHP": lint_php,
+    "PHP": lambda request: _template_lint().lint_php(request),
     "Bash": lint_bash,
     "Lua": lint_lua,
     "JavaScript": lint_javascript,
@@ -733,6 +732,20 @@ _LINTERS = {
     "HTML": lambda request: _html_lint().lint_html(request),
     "HTML5": lambda request: _html_lint().lint_html(request),
 }
+
+
+def _template_linter(language):
+    return lambda request: _template_lint().DOCUMENT_LINTERS[language](request)
+
+
+for _language in ("Django", "Mason", "TemplateToolkit", "RHTML", "EJS", "JSERB", "epMojo",
+                  "XBL", "AngularJS"):
+    _LINTERS[_language] = _template_linter(_language)
+
+
+def _template_lint():
+    from qtedit import template_lint
+    return template_lint
 
 
 def _html_lint():

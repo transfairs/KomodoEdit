@@ -621,7 +621,9 @@ def _terminal_html_linter(html5):
 
 def sub_linter(language):
     """The linter for a sub-language's text in the aggregator."""
-    from qtedit import linters
+    from qtedit import linters, template_lint
+    if language in template_lint.TEXT_LINTERS:
+        return template_lint.TEXT_LINTERS[language]
     if language == "HTML":
         return _terminal_html_linter(False)
     if language == "HTML5":
