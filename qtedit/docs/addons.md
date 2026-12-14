@@ -155,6 +155,23 @@ These Komodo modules ship converted, in `qtedit/addons/`:
   preferences (indentation, tab width, line endings, trailing
   whitespace, final newline, edge line). It bundles EditorConfig Python
   Core 0.12 (see `editorconfig_core/CHANGES.txt`).
+- **Komodo Spellchecker** (`komodospellchecker@ActiveState.com`): Tools >
+  Check Spelling... and the editor context menu's Check Spelling... run
+  `cmd_checkSpelling`, the Check Spelling dialog over the document (from
+  the caret, then around from the top) or over the selection. It checks
+  comments, strings and, in prose and markup, plain text; it skips
+  all-caps, camelCase and words with digits, dots or underscores. Ignore
+  All lasts until qtedit quits, Add Word goes to the personal dictionary
+  (`persdict.dat` in the add-on's data folder, edited with Edit...). The
+  language is kept in the `spellcheckLangID` pref of the file and the
+  global prefs; the default is en_US, as Komodo shipped only that
+  dictionary. It needs pyenchant and libenchant with the system's
+  Hunspell dictionaries (hunspell-en-us and the like). Unlike Komodo,
+  Replace All leaves identifiers in code alone.
+
+Menu items a Komodo module's overlay added (they carry `"package"` in
+`menus.json`) show only while their command is registered, so they
+disappear with the add-on, as they did in Komodo.
 
 ## Managers and installing
 

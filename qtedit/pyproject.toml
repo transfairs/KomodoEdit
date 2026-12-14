@@ -9,6 +9,8 @@ dependencies = [
     "pygments>=2.18",
     # SFTP and SCP remote files (Komodo used paramiko too)
     "paramiko>=3.2",
+    # Check Spelling (Enchant with the system's Hunspell dictionaries)
+    "pyenchant>=3.2",
 ]
 
 [project.optional-dependencies]

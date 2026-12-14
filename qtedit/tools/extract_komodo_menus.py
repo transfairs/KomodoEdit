@@ -43,7 +43,7 @@ OUT_PATH = os.path.join(
 )
 MASTER = "chrome://komodo/content/komodo.xul"
 # Context menus (menupopup ids in komodo.xul) qtedit builds from the snapshot.
-CONTEXT_MENUS = ["tabContextMenu"]
+CONTEXT_MENUS = ["tabContextMenu", "editorContextMenu"]
 LOCALE = "en-US"
 # Overlays a release build leaves out: komodo.p.xul wraps the developer Test
 # menu (menu_developer_test) in #if BUILD_FLAVOUR == "dev".
@@ -267,13 +267,14 @@ class Document:
             except (KeyError, OSError, ET.ParseError) as exc:
                 print(f"skipping overlay {href}: {exc}", file=sys.stderr)
                 continue
+            package = re.match(r"chrome://([^/]+)/", href).group(1)
             for top in overlay:
                 target = self.ids.get(top.get("id") or "")
                 if target is not None:
-                    self._merge(target, top)
+                    self._merge(target, top, package)
             self._apply_overlays(href, nested)
 
-    def _merge(self, target, source):
+    def _merge(self, target, source, package):
         if source.get("removeelement") == "true":
             parent = self.parents.get(target)
             if parent is not None:
@@ -289,8 +290,10 @@ class Document:
             # into the editor context menu and the Tools menu).
             existing = self.ids.get(child.get("id") or "")
             if existing is not None and self.parents.get(existing) is target:
-                self._merge(existing, child)
+                self._merge(existing, child, package)
                 continue
+            if package != "komodo" and child.tag in ("menu", "menuitem"):
+                child.set(PACKAGE_ATTR, package)
             self._insert(target, child)
             self._index(child, target)
 
@@ -340,6 +343,10 @@ def copy_schemes(scheme_dir, out_dir):
     return names
 
 
+# The chrome package of the overlay that added a menu or menu item.
+PACKAGE_ATTR = "qtedit-package"
+
+
 def _command_of(elem):
     for attr in ("observes", "command"):
         if elem.get(attr):
@@ -359,6 +366,10 @@ def serialize(elem, bindings):
         node["accesskey"] = elem.get("accesskey")
     if elem.get("hidden") == "true" or elem.get("collapsed") == "true":
         node["hidden"] = True
+    if elem.get(PACKAGE_ATTR):
+        # An item an add-on's overlay put in (morekomodo, places, the
+        # spellchecker): qtedit shows it only while its command exists.
+        node["package"] = elem.get(PACKAGE_ATTR)
     if tag == "menuitem":
         command = _command_of(elem)
         if command:

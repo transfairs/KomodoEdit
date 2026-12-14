@@ -685,6 +685,7 @@
      "type": "menuitem",
      "id": "places_trackCurrentTab",
      "label": "Synchronize Current File In Places",
+     "package": "komodo-places",
      "checkable": "checkbox",
      "oncommand": "ko.places.manager.trackCurrentTab(this);"
     },
@@ -696,6 +697,7 @@
      "type": "menuitem",
      "id": "menu_show_commando",
      "label": "Commando: Go to Anything",
+     "package": "commando",
      "oncommand": "ko.commands.doCommand('cmd_showCommando', event)"
     },
     {
@@ -862,6 +864,7 @@
        "type": "menuitem",
        "id": "menu_toggleTabBar",
        "label": "Show Editor Tabs",
+       "package": "openfiles",
        "command": "cmd_toggleTabBar",
        "checkable": "checkbox"
       },
@@ -1109,6 +1112,7 @@
        "id": "createKoLangExtProject",
        "label": "Create Komodo Language",
        "accesskey": "L",
+       "package": "koextgen",
        "oncommand": "ko.koextgen.createExtGenProject('komodolang');"
       },
       {
@@ -1295,6 +1299,7 @@
      "id": "menu_komodospellchecker",
      "label": "Check Spelling...",
      "accesskey": "S",
+     "package": "komodospellchecker",
      "command": "cmd_checkSpelling"
     }
    ],
@@ -1759,6 +1764,7 @@
     "type": "menuitem",
     "id": "tabContextMenu_show_in_places",
     "label": "Show In Places",
+    "package": "komodo-places",
     "command": "cmd_placeView_showCurrent_TabInPlaces"
    },
    {
@@ -1773,6 +1779,291 @@
     "id": "buffertab-context-properties",
     "label": "File Preferences",
     "command": "cmd_editPrefsCurrent"
+   }
+  ],
+  "editorContextMenu": [
+   {
+    "type": "menuitem",
+    "id": "editor-context-cut",
+    "label": "Cut",
+    "accesskey": "T",
+    "command": "cmd_cut",
+    "shortcut": "Ctrl+X"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-context-copy",
+    "label": "Copy",
+    "accesskey": "C",
+    "command": "cmd_copy",
+    "shortcut": "Ctrl+C"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-context-paste",
+    "label": "Paste",
+    "accesskey": "P",
+    "command": "cmd_paste",
+    "shortcut": "Ctrl+V"
+   },
+   {
+    "type": "menuitem",
+    "id": "menu_editPasteHtml",
+    "label": "Paste HTML",
+    "accesskey": "M",
+    "command": "cmd_pasteHtml"
+   },
+   {
+    "type": "separator",
+    "id": "editor_context_find_separator"
+   },
+   {
+    "type": "menu",
+    "id": "editor_context_select_menu",
+    "label": "Select",
+    "accesskey": "S",
+    "children": [
+     {
+      "type": "menuitem",
+      "id": "menu_editSelectAll",
+      "label": "Select All",
+      "accesskey": "A",
+      "command": "cmd_selectAll",
+      "shortcut": "Ctrl+A"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_blockSelect",
+      "label": "Select Block",
+      "accesskey": "B",
+      "command": "cmd_blockSelect",
+      "shortcut": "Ctrl+B"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_delimitedBlockSelect",
+      "label": "Select Delimited Block",
+      "accesskey": "D",
+      "command": "cmd_delimitedBlockSelect"
+     },
+     {
+      "type": "menuitem",
+      "id": "menu_selectToMatchingBrace",
+      "label": "Select to Matching Brace",
+      "accesskey": "C",
+      "command": "cmd_selectToMatchingBrace",
+      "shortcut": "Ctrl+Shift+]"
+     },
+     {
+      "type": "menuitem",
+      "id": "editor-context-addNextWordToCaretSet",
+      "label": "Multiple Selection - Add Next Occurrence",
+      "command": "cmd_addNextWordToCaretSet",
+      "shortcut": "Ctrl+D"
+     },
+     {
+      "type": "menuitem",
+      "id": "editor-context-removePrevWordInCaretSet",
+      "label": "Multiple Selection - Remove Previous Occurrence",
+      "command": "cmd_removePrevWordInCaretSet",
+      "shortcut": "Ctrl+Shift+D"
+     }
+    ],
+    "popup_id": "editor_context_select_menupopup"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-context-find",
+    "label": "Find...",
+    "command": "cmd_find"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-context-replace",
+    "label": "Replace...",
+    "command": "cmd_replace",
+    "shortcut": "Ctrl+H"
+   },
+   {
+    "type": "separator",
+    "id": "editor_context_select_separator"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-go-to-definition",
+    "label": "Go to Definition",
+    "command": "cmd_goToDefinition",
+    "shortcut": "Ctrl+K Ctrl+G"
+   },
+   {
+    "type": "menu",
+    "id": "editor_context_quick_bookmarks_menu",
+    "label": "Quick Bookmarks",
+    "accesskey": "b",
+    "children": [
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 1",
+      "command": "cmd_toggleQuickBookmark_1",
+      "shortcut": "Ctrl+Shift+1"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 2",
+      "command": "cmd_toggleQuickBookmark_2",
+      "shortcut": "Ctrl+Shift+2"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 3",
+      "command": "cmd_toggleQuickBookmark_3",
+      "shortcut": "Ctrl+Shift+3"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 4",
+      "command": "cmd_toggleQuickBookmark_4",
+      "shortcut": "Ctrl+Shift+4"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 5",
+      "command": "cmd_toggleQuickBookmark_5",
+      "shortcut": "Ctrl+Shift+5"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 6",
+      "command": "cmd_toggleQuickBookmark_6",
+      "shortcut": "Ctrl+Shift+6"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 7",
+      "command": "cmd_toggleQuickBookmark_7",
+      "shortcut": "Ctrl+Shift+7"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 8",
+      "command": "cmd_toggleQuickBookmark_8",
+      "shortcut": "Ctrl+Shift+8"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 9",
+      "command": "cmd_toggleQuickBookmark_9",
+      "shortcut": "Ctrl+Shift+9"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Toggle bookmark 0",
+      "command": "cmd_toggleQuickBookmark_0",
+      "shortcut": "Ctrl+Shift+0"
+     },
+     {
+      "type": "separator",
+      "id": "editor-context-sep-bookmarks"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 1",
+      "command": "cmd_goToQuickBookmark_1",
+      "shortcut": "Ctrl+1"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 2",
+      "command": "cmd_goToQuickBookmark_2",
+      "shortcut": "Ctrl+2"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 3",
+      "command": "cmd_goToQuickBookmark_3",
+      "shortcut": "Ctrl+3"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 4",
+      "command": "cmd_goToQuickBookmark_4",
+      "shortcut": "Ctrl+4"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 5",
+      "command": "cmd_goToQuickBookmark_5",
+      "shortcut": "Ctrl+5"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 6",
+      "command": "cmd_goToQuickBookmark_6",
+      "shortcut": "Ctrl+6"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 7",
+      "command": "cmd_goToQuickBookmark_7",
+      "shortcut": "Ctrl+7"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 8",
+      "command": "cmd_goToQuickBookmark_8",
+      "shortcut": "Ctrl+8"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 9",
+      "command": "cmd_goToQuickBookmark_9",
+      "shortcut": "Ctrl+9"
+     },
+     {
+      "type": "menuitem",
+      "id": null,
+      "label": "Go to bookmark 0",
+      "command": "cmd_goToQuickBookmark_0",
+      "shortcut": "Ctrl+0"
+     }
+    ],
+    "popup_id": "editor-context-quick-bookmarks"
+   },
+   {
+    "type": "separator",
+    "id": "editor-context-sep-extensions"
+   },
+   {
+    "type": "menuitem",
+    "id": "menu_komodospellchecker",
+    "label": "Check Spelling...",
+    "package": "komodospellchecker",
+    "command": "cmd_checkSpelling"
+   },
+   {
+    "type": "menuitem",
+    "id": "editor-context-makeSnippet",
+    "label": "Add as Snippet into Toolbox",
+    "command": "cmd_makeSnippetFromSelection"
    }
   ]
  },

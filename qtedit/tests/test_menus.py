@@ -66,6 +66,30 @@ class MenuBuilderTestCase(unittest.TestCase):
     def test_hidden_items_are_skipped(self):
         self.assertEqual(len([a for a in self.items if not a.isSeparator()]), 2)
 
+    def test_add_on_items_show_while_their_command_exists(self):
+        """An item from an add-on's overlay (the spellchecker's Check
+        Spelling) is there only while the add-on registers its command,
+        which can happen after the menus were built."""
+        commands = {}
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        builder = MenuBuilder(window, commands)
+        builder.build(window.menuBar(), [{"type": "menu", "id": "menu_tools", "label": "Tools", "children": [
+            {"type": "menuitem", "id": "s", "label": "Check Spelling...", "command": "cmd_checkSpelling",
+             "package": "komodospellchecker"}]}])
+        menu = window.menuBar().actions()[0].menu()
+        item = menu.actions()[0]
+        self.assertFalse(item.isVisible())
+        checked = []
+        commands["cmd_checkSpelling"] = Command(lambda: checked.append(1))
+        menu.aboutToShow.emit()
+        self.assertTrue(item.isVisible())
+        item.trigger()
+        self.assertEqual(checked, [1])
+        del commands["cmd_checkSpelling"]
+        menu.aboutToShow.emit()
+        self.assertFalse(item.isVisible())
+
 
 class SnapshotTestCase(unittest.TestCase):
     def test_komodo_menubar_order(self):

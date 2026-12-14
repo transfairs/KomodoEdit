@@ -1,6 +1,6 @@
 """The add-ons qtedit ships (qtedit/addons: Focus Mode, Track Changes,
-.editorconfig Support), the add-on API they use, and Editor > Save
-Options (save_cleanup.py)."""
+.editorconfig Support, Komodo Spellchecker), the add-on API they use, and
+Editor > Save Options (save_cleanup.py)."""
 import json
 import os
 import shutil
@@ -24,6 +24,7 @@ _app = QApplication.instance() or QApplication([])
 FOCUSMODE = "focusmode@activestate.com"
 TRACKCHANGES = "trackchanges@activestate.com"
 EDITORCONFIG = "editorconfig@activestate.com"
+SPELLCHECK = "komodospellchecker@ActiveState.com"
 EDITSMART = "chrome://komodo/content/pref/pref-editsmart.xul"
 
 
@@ -101,7 +102,7 @@ class _Base(unittest.TestCase):
 
 class SystemAddonsTestCase(_Base):
     def test_shipped_and_active(self):
-        for addon_id in (FOCUSMODE, TRACKCHANGES, EDITORCONFIG):
+        for addon_id in (FOCUSMODE, TRACKCHANGES, EDITORCONFIG, SPELLCHECK):
             package = self.manager.get(addon_id)
             self.assertTrue(package.system, addon_id)
             self.assertTrue(package.active, (addon_id, package.error))
@@ -373,3 +374,191 @@ class ApiTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def text_of(editor):
+    return bytes(editor.getText(editor.length() + 1)).decode("utf-8")
+
+
+class FakeDictionary:
+    """An Enchant Dict with a fixed word list, so the tests don't depend
+    on the dictionaries the system has."""
+    WORDS = {"en_US": {"this", "is", "a", "comment", "with", "and", "hello", "world", "the",
+                       "text", "plain", "line", "it's"},
+             "de_DE": {"hallo", "welt", "Hallo"}}
+
+    def __init__(self, tag):
+        self.tag = tag
+
+    def check(self, word):
+        words = self.WORDS[self.tag]
+        return word in words or word.lower() in words
+
+    def suggest(self, word):
+        return sorted(w for w in self.WORDS[self.tag] if w[:1].lower() == word[:1].lower())
+
+
+class SpellCheckTestCase(_Base):
+    def setUp(self):
+        super().setUp()
+        self.module = self.manager.get(SPELLCHECK).addon.module
+        self.checker = __import__(self.module.__name__.rsplit(".", 1)[0] + ".checker",
+                                  fromlist=["checker"])
+        self.checker.skipped_words.clear()
+        self.addCleanup(self.checker.skipped_words.clear)
+
+    def session(self, text, language="Python", caret=0, selection=None):
+        editor = self.window.open(self.write("a.py", text))
+        editor.set_komodo_language(language)
+        if selection:
+            editor.setSel(*selection)
+        else:
+            editor.gotoPos(caret)
+        personal = self.checker.PersonalDictionary(os.path.join(self.tmp, "persdict.dat"))
+        return editor, self.checker.Session(editor, personal, "en_US", FakeDictionary)
+
+    def words(self, session):
+        found = []
+        while session.find_next():
+            found.append(session.misspelled)
+            session.skip()
+        return found
+
+    def test_command_and_menu_items(self):
+        self.assertIn("cmd_checkSpelling", self.window.commands)
+        from qtedit.menus import load_context_menu, load_menus
+        tools = next(m for m in load_menus() if m["id"] == "menu_tools")
+        item = next(n for n in tools["children"] if n.get("command") == "cmd_checkSpelling")
+        self.assertEqual((item["label"], item["package"]), ("Check Spelling...", "komodospellchecker"))
+        context = [n.get("command") for n in load_context_menu("editorContextMenu")]
+        self.assertEqual(context[-2:], ["cmd_checkSpelling", "cmd_makeSnippetFromSelection"])
+        self.manager.disable(SPELLCHECK)
+        self.assertNotIn("cmd_checkSpelling", self.window.commands)
+
+    def test_only_text_comments_and_strings(self):
+        _editor, session = self.session(
+            "# Thiss is a coment, NASA, camelCase, x.y, abc1 and it's'\n"
+            "identifer = \"helo wrld\"\n")
+        self.assertEqual(self.words(session), ["Thiss", "coment", "helo", "wrld"])
+
+    def test_plain_text(self):
+        _editor, session = self.session("Hello wrold, the text is plain.\n", language="Text")
+        self.assertEqual(self.words(session), ["wrold"])
+
+    def test_wraps_from_the_caret(self):
+        text = "# frist line\n# secnd line\n"
+        _editor, session = self.session(text, caret=text.index("secnd"))
+        self.assertEqual(self.words(session), ["secnd", "frist"])
+
+    def test_selection_only(self):
+        text = "# frist secnd thrid\n"
+        editor, session = self.session(text, selection=(text.index("secnd") + 2, text.index("thrid") - 1))
+        self.assertEqual(self.words(session), ["secnd"])
+        self.assertFalse(session.wrap)
+
+    def test_selects_the_word(self):
+        editor, session = self.session("# a coment\n")
+        session.find_next()
+        self.assertEqual(editor.textRange(editor.selectionStart(), editor.selectionEnd()).data(),
+                         b"coment")
+
+    def test_replace_and_replace_all(self):
+        editor, session = self.session("# helo helo, wrld helo\nhelo = 1  # helo\n")
+        self.assertEqual(session.find_next(), "helo")
+        self.assertEqual(session.replace("hello"), "helo")
+        self.assertEqual(session.replace_all("hello"), "wrld")
+        # The identifier stays.
+        self.assertEqual(text_of(editor),
+                         "# hello hello, wrld hello\nhelo = 1  # hello\n")
+        editor.undo()
+        self.assertEqual(text_of(editor),
+                         "# hello helo, wrld helo\nhelo = 1  # helo\n")
+
+    def test_replace_with_non_ascii_keeps_positions(self):
+        editor, session = self.session("# grüsse wrld\n")
+        self.assertEqual(session.find_next(), "grüsse")
+        self.assertEqual(session.replace("grüße"), "wrld")
+        self.assertEqual(text_of(editor), "# grüße wrld\n")
+
+    def test_ignore_all_and_personal_dictionary(self):
+        _editor, session = self.session("# qtedit foo qtedit foo\n")
+        self.assertEqual(session.find_next(), "qtedit")
+        self.assertEqual(session.ignore_all(), "foo")
+        self.assertEqual(session.add_to_dictionary(), None)
+        session.personal.save()
+        self.assertIn("qtedit", self.checker.skipped_words)
+        reloaded = self.checker.PersonalDictionary(session.personal.path)
+        self.assertTrue(reloaded.check("foo"))
+
+    def test_change_language_rechecks_the_word(self):
+        _editor, session = self.session("# hallo welt\n")
+        self.assertEqual(session.find_next(), "hallo")
+        self.assertIsNone(session.change_language("de_DE"))
+
+    def test_default_language(self):
+        dicts = ["de_DE", "en_US", "fr_FR"]
+        self.assertEqual(self.checker.default_language(dicts, "fr_FR"), "fr_FR")
+        with mock.patch.object(self.checker.locale, "getlocale", return_value=("de_DE", "UTF-8")):
+            self.assertEqual(self.checker.default_language(dicts, "xx"), "en_US")
+            self.assertEqual(self.checker.default_language(["de_DE", "fr_FR"]), "de_DE")
+        with mock.patch.object(self.checker.locale, "getlocale", return_value=(None, None)):
+            self.assertEqual(self.checker.default_language(["de_DE", "fr_FR"]), "de_DE")
+        self.assertIsNone(self.checker.default_language([]))
+
+    def test_dialog(self):
+        from importlib import import_module
+        dialogs = import_module(self.module.__name__.rsplit(".", 1)[0] + ".dialogs")
+        editor, session = self.session("# helo wrld\n")
+        dialog = dialogs.SpellCheckDialog(session, ["de_DE", "en_US"])
+        self.addCleanup(dialog.deleteLater)
+        dialog.find_next()
+        self.assertEqual(dialog.word_label.text(), "helo")
+        self.assertEqual(dialog.replace_input.text(), "hello")  # the first suggestion
+        self.assertTrue(dialog.replace_button.isDefault())
+        dialog.replace_input.setText("world")
+        dialog.check_word()
+        self.assertEqual(dialog.suggestions.item(0).text(), dialogs.CORRECT_SPELLING)
+        dialog.replace("hello")
+        self.assertEqual(dialog.word_label.text(), "wrld")
+        dialog.ignore()
+        self.assertEqual(dialog.word_label.text(), "Completed spell checking.")
+        self.assertFalse(dialog.replace_button.isEnabled())
+        self.assertTrue(dialog.close_button.isDefault())
+        self.assertEqual(text_of(editor), "# hello wrld\n")
+
+    def test_dialog_language_is_remembered(self):
+        editor, session = self.session("# hallo\n")
+        dialog = self.module.make_dialog.__globals__["checker"]  # the add-on's checker
+        self.assertIs(dialog, self.checker)
+        self.module.remember_language(editor, "de_DE")
+        self.assertEqual(editor.prefs.get("spellcheckLangID"), "de_DE")
+        self.assertEqual(self.prefs.get("spellcheckLangID"), "de_DE")
+
+    def test_personal_dictionary_dialog(self):
+        from importlib import import_module
+        dialogs = import_module(self.module.__name__.rsplit(".", 1)[0] + ".dialogs")
+        personal = self.checker.PersonalDictionary(os.path.join(self.tmp, "p.dat"))
+        dialog = dialogs.PersonalDictionaryDialog(personal, "qtedit")
+        self.addCleanup(dialog.deleteLater)
+        dialog.add_word()
+        dialog.word_input.setText("Komodo")
+        dialog.add_word()
+        self.assertEqual([dialog.word_list.item(i).text() for i in range(dialog.word_list.count())],
+                         ["Komodo", "qtedit"])
+        dialog.word_input.setText("Scintilla")
+        dialog.replace_word()  # Komodo, the selected word
+        dialog.word_list.setCurrentRow(0)  # qtedit, before Scintilla
+        self.assertEqual(dialog.word_list.currentItem().text(), "qtedit")
+        dialog.remove_word()
+        self.assertEqual(self.checker.PersonalDictionary(personal.path).words, {"Scintilla"})
+
+    @unittest.skipUnless(os.path.exists("/usr/share/hunspell/en_US.dic"), "no en_US dictionary")
+    def test_enchant(self):
+        if not self.checker.available() or "en_US" not in self.checker.dictionaries():
+            self.skipTest("Enchant has no en_US dictionary")
+        editor = self.window.open(self.write("b.txt", "Thiss is a test.\n"))
+        editor.set_komodo_language("Text")
+        personal = self.checker.PersonalDictionary(os.path.join(self.tmp, "persdict.dat"))
+        session = self.checker.Session(editor, personal, "en_US")
+        self.assertEqual(session.find_next(), "Thiss")
+        self.assertIn("This", session.suggest("Thiss"))

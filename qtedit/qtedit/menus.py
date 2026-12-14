@@ -114,6 +114,7 @@ class MenuBuilder:
         self._keys = keys
         self.actions = {}  # command id -> QAction
         self._items = []  # (QAction, label, command id, snapshot shortcut)
+        self._package_items = set()  # add-on items, shown while their command exists
         # Menubar items also carry their shortcut on the window; context
         # menus only show it.
         self._window_shortcuts = True
@@ -184,6 +185,16 @@ class MenuBuilder:
         action.setData(command_id)
         self._items.append((action, label, command_id, node.get("shortcut")))
         self._apply_keys(action, label, command_id, node.get("shortcut"))
+        if node.get("package"):
+            # An add-on's item (the spellchecker's Check Spelling): Komodo
+            # has it only while the add-on is loaded, qtedit while the
+            # add-on's command is registered, which can happen later.
+            self._package_items.add(action)
+            action.setVisible(command is not None)
+            action.triggered.connect(lambda _checked=False, c=command_id: self._run_late(c))
+            if command is not None and command.checked is not None:
+                action.setCheckable(True)
+            return action
         if command is None:
             # Komodo still shows an unimplemented item's checkbox.
             action.setCheckable(bool(node.get("checkable")))
@@ -219,9 +230,18 @@ class MenuBuilder:
         for action, label, command_id, snapshot in self._items:
             self._apply_keys(action, label, command_id, snapshot)
 
+    def _run_late(self, command_id):
+        command = self._commands.get(command_id)
+        if command is not None:
+            command.run()
+
     def _refresh(self, menu):
         for action in menu.actions():
             command = self._commands.get(action.data())
+            if action in self._package_items:
+                action.setVisible(command is not None)
+                if command is not None and command.checked is not None:
+                    action.setCheckable(True)
             if command is None:
                 continue
             if command.enabled is not None:

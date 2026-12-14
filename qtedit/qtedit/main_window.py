@@ -1998,6 +1998,22 @@ class MainWindow(QMainWindow):
         menu.exec(global_pos)
         menu.deleteLater()
 
+    def _show_editor_context_menu(self, editor, pos):
+        """#editorContextMenu as snapshotted in menus.json, with its
+        overlays (the spellchecker's Check Spelling). As in Scintilla's
+        own popup handling, a right click outside the selection first
+        puts the caret where it was clicked."""
+        position = editor.positionFromPoint(pos.x(), pos.y())
+        in_selection = any(
+            editor.selectionNStart(i) <= position < editor.selectionNEnd(i)
+            for i in range(editor.selections())
+        )
+        if not in_selection:
+            editor.gotoPos(position)
+        menu = self._menu_builder.context_menu("editorContextMenu", self)
+        menu.exec(editor.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
     def _copy_path(self, part):
         """morekomodo onCopyFullPath / onCopyFileName / onCopyDirectoryPath."""
         editor = self._editor()
@@ -3147,6 +3163,11 @@ class MainWindow(QMainWindow):
         if isinstance(editor, CodeEditor):
             editor.installEventFilter(self._macro_keys)
             editor.enable_linting()
+            # komodo.p.xul #editorContextMenu instead of Scintilla's own.
+            editor.usePopUp(0)  # SC_POPUP_NEVER
+            editor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            editor.customContextMenuRequested.connect(
+                lambda pos, ed=editor: self._show_editor_context_menu(ed, pos))
             editor.charAdded.connect(lambda ch: self._macro_recorder.record_typed(ch))
         if get_global_prefs().get(minimap.PREF) and isinstance(editor, CodeEditor):
             minimap.set_visible(editor, True)
