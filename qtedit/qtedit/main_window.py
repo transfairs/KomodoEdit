@@ -63,6 +63,7 @@ from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
+from qtedit import koextgen
 from qtedit import commando, commando_scopes
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
@@ -650,6 +651,7 @@ class MainWindow(QMainWindow):
             "cmd_openProject": Command(self.open_project),
             "cmd_openProjectNewWindow": Command(self._open_project_new_window),
             "cmd_newProject": Command(self.new_project),
+            "createKoLangExtProject": Command(self._create_ext_gen_project),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
             "cmd_closeAllProjects": Command(self.close_project, enabled=has_project),
             "cmd_saveProject": Command(self._save_project, enabled=self._project_dirty),
@@ -2258,6 +2260,29 @@ class MainWindow(QMainWindow):
         self._project = project_model.create_project(path, name)
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
         self._project_opened()
+        return self._project
+
+    def _create_ext_gen_project(self, target=koextgen.KOMODOLANG):
+        """ko.koextgen.createExtGenProject: a new project, then the setup
+        wizard, which fills it with the extension's files."""
+        project = self.new_project()
+        if project is None:
+            return
+        project_model.set_project_pref(project, koextgen.TARGET_PREF, target)
+        project_model.save_project(project)
+        wizard = koextgen.ExtGenWizard(koextgen.default_vars(project.path), self)
+        if wizard.exec() != QDialog.DialogCode.Accepted:
+            return
+        data = wizard.data()
+        try:
+            koextgen.create_language_project(project.base_dir, data)
+        except (OSError, koextgen.KoExtError) as exc:
+            alert(get_global_prefs(), f"Error encountered: {exc}\nConfiguration aborted.", parent=self)
+            return
+        project_model.set_project_pref(project, "configured", True)
+        project_model.save_project(project)
+        self.status_bar.showMessage(f"Added language {data['lang']}", 5000)
+        self.status_bar.showMessage(f"Extension Project {data['vars']['name']} configured!", 5000)
 
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(
