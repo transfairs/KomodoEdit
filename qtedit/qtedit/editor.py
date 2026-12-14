@@ -450,9 +450,9 @@ class CodeEditor(ScintillaEdit):
         self.setMarginMaskN(
             BREAKPOINT_MARGIN, (1 << MARKER_BREAKPOINT) | (1 << MARKER_BREAKPOINT_COND)
         )
-        self.markerDefine(Scintilla.MarkerSymbol.Circle, MARKER_BREAKPOINT)
+        self.markerDefine(MARKER_BREAKPOINT, Scintilla.MarkerSymbol.Circle)
         self.markerSetBack(MARKER_BREAKPOINT, BREAKPOINT_COLOR)
-        self.markerDefine(Scintilla.MarkerSymbol.Circle, MARKER_BREAKPOINT_COND)
+        self.markerDefine(MARKER_BREAKPOINT_COND, Scintilla.MarkerSymbol.Circle)
         self.markerSetBack(MARKER_BREAKPOINT_COND, BREAKPOINT_COND_COLOR)
         # Komodo's bookmark pixmap shares the symbol margin.
         editor_commands.setup_bookmark_marker(self, BREAKPOINT_MARGIN)
@@ -460,7 +460,7 @@ class CodeEditor(ScintillaEdit):
         # Current-execution-line highlight: a full-line background marker,
         # not tied to any margin -- set/cleared by main_window.py while a
         # debug session is stopped.
-        self.markerDefine(Scintilla.MarkerSymbol.Background, MARKER_CURRENT_LINE)
+        self.markerDefine(MARKER_CURRENT_LINE, Scintilla.MarkerSymbol.Background)
         self.markerSetBack(MARKER_CURRENT_LINE, CURRENT_LINE_COLOR)
 
         # Margin 3: folding gutter, driven by udl/interpreter.py's
