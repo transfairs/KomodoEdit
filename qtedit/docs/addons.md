@@ -61,6 +61,10 @@ and whatever the add-on had registered is removed again.
 | `addon.register_keybinding(command, "Ctrl+K, W", force=False)` | `require("ko/keybindings").register` |
 | `addon.register_menu(label, command, menu="menu_tools", before=, after=, separator=)` | `require("ko/menu").register({label, command, context: [{select, before, after}]})` |
 | `addon.register_widget(id, label, factory, pane="right", icon=)` | `ko.widgets.registerWidget` |
+| `addon.register_button(id, label, command, icon=, tooltip=, before=, after=, checkbox=)` | `require("ko/button").register({id, label, command, classList, context})` |
+| `addon.register_pref_default(name, value)` | `defaults/preferences`, `prefdefault` |
+| `addon.register_pref_overlay(panel, node, before=, after=, parent=)` | `overlay chrome://komodo/content/pref/pref-<panel>.xul ...` in `chrome.manifest` |
+| `addon.connect(signal, slot)` returns a handle, `addon.disconnect(handle)` | `addEventListener` on a view or scimoz, removed on unload |
 | `addon.each_window(setup)`: `setup(window)` may return a cleanup callable | `loadIntoWindow` / `unloadFromWindow` |
 | `addon.on(event, callback)`, `addon.off(...)` | `window.addEventListener("current_view_changed", ...)` and friends |
 | `addon.prefs` (the global prefs: `get`, `set`, `changed` signal) | `require("ko/prefs")` |
@@ -87,6 +91,22 @@ Notes:
 - **Pane widgets.** The factory is called once per window, as
   `factory(window)`. `icon` is a glyph name from the skin's icon font
   (`code`, `inbox`, `paint-brush`, ...).
+- **Toolbar buttons** go into the group of the button `before` or
+  `after` names (`toggleLeftPane`, `saveButton`, `macroRecord`, ...),
+  else before the pane toggles. `icon` is a skin CSS class such as
+  `eye-icon`. View > Toolbars > Customize lists them.
+- **Pref defaults** sit below qtedit's own defaults and above Komodo's.
+  They go away with the add-on; values the user set stay.
+- **Pref overlays** put a piece of a Preferences page in, written as a
+  `prefs_ui.json` tree: `{"tag": "groupbox", "attrs": {...},
+  "children": [...]}`. `panel` is `"editsmart"`, `"pref-editsmart.xul"`
+  or the chrome URL. The node goes before or after the element with that
+  id, else last in `parent` or the page. Prefs in it (`pref="true"` with
+  `prefstring` or `id`) are loaded and saved like the page's own.
+- **Signals.** `addon.connect` is for Qt signals of objects qtedit gives
+  an add-on, such as an editor's `modified` or `marginClicked`, or
+  `addon.prefs.changed`. Whatever is still connected is disconnected when
+  the add-on stops.
 
 ## Events
 
@@ -113,6 +133,28 @@ Callbacks get the window first.
   add-on is uninstalled.
 - Help > Troubleshooting > Restart Without Addons starts qtedit once
   without the profile's add-ons.
+
+## System add-ons
+
+These Komodo modules ship converted, in `qtedit/addons/`:
+
+- **Focus Mode** (`focusmode@activestate.com`): View > Toggle Focus Mode,
+  the eye button on the toolbar, `cmd_focusmode` (Shift+F11 in the
+  Default and VSCode schemes). It hides the toolbar, the menubar and the
+  side panes and brings back what was showing.
+- **Track Changes** (`trackchanges@activestate.com`): a 6px margin marks
+  the lines that differ from the file on disk (new, changed, deleted, in
+  the skin's `@scc-*` colors). Clicking a mark shows the change with
+  Revert Changes. `cmd_trackchanges_nextChange` and
+  `cmd_trackchanges_previousChange` move between changes. Preferences >
+  Editor > Smart Editing has the on/off switch (`trackchanges_enabled`).
+  Like Komodo Edit it compares with the file on disk, not with source
+  control.
+- **.editorconfig Support** (`editorconfig@activestate.com`): when a file
+  first becomes current, the `.editorconfig` files above it set its file
+  preferences (indentation, tab width, line endings, trailing
+  whitespace, final newline, edge line). It bundles EditorConfig Python
+  Core 0.12 (see `editorconfig_core/CHANGES.txt`).
 
 ## Managers and installing
 
@@ -141,10 +183,11 @@ The Komodo add-ons in the repository (`src/modules/*`, each with an
    `em:description` and `em:creator` into `addon.json`.
 2. **Startup.** Port the code `bootstrap.js` runs in `loadIntoWindow` into
    `activate`. Per-window DOM work becomes `addon.each_window`.
-3. **Registrations.** Replace `ko/commands`, `ko/keybindings` and
-   `ko/menu` calls with the `addon` methods above. Replace XUL overlays
-   (menu items, sidebar panels) with `register_menu` and
-   `register_widget`, with the panel rebuilt in Qt.
+3. **Registrations.** Replace `ko/commands`, `ko/keybindings`,
+   `ko/menu` and `ko/button` calls with the `addon` methods above.
+   Replace XUL overlays with `register_menu` and `register_widget` (the
+   panel rebuilt in Qt), and Preferences overlays with
+   `register_pref_overlay`.
 4. **Editor access.** Replace `ko.views.manager.currentView.scimoz` calls
    with calls on the editor, which is a ScintillaEdit with the same
    method names in camelCase.

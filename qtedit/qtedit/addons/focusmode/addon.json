@@ -1,0 +1,10 @@
+{
+  "id": "focusmode@activestate.com",
+  "name": "Focus Mode",
+  "version": "1.0.2",
+  "description": "Adds a toggle that enables/disables all non-essential UI elements",
+  "creator": "Nathan Rijksen",
+  "homepage": "http://www.activestate.com/komodo-ide",
+  "api": 1,
+  "main": "main.py"
+}

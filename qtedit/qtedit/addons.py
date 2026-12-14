@@ -282,10 +282,13 @@ class Addon:
         self._keys = {}  # command id -> [key labels]
         self._menus = {}  # entry id -> _MenuEntry
         self._widgets = {}  # widget id -> _WidgetEntry
+        self._buttons = []  # toolbar button ids
         self._handlers = []  # (event, callback)
         self._window_setups = []  # [callback(window) -> cleanup or None]
         self._cleanups = {}  # (window, setup index) -> cleanup
         self._set_up = set()  # (window, setup index) already run
+        self._connections = []  # (signal, slot)
+        self._pref_defaults = {}  # pref name -> the value it replaced (or _MISSING)
 
     # Environment ---------------------------------------------------------
 
@@ -322,6 +325,48 @@ class Addon:
         window = self.window()
         if window is not None:
             window.status_bar.showMessage(message, timeout)
+
+    # ko/prefs ------------------------------------------------------------------
+
+    def register_pref_default(self, name, value):
+        """A pref's default (Komodo add-ons shipped them in
+        defaults/preferences or as prefdefault): what prefs.get gives
+        while nothing set the pref. Gone with the add-on."""
+        from qtedit import prefs
+        if name not in self._pref_defaults:
+            self._pref_defaults[name] = prefs.ADDON_DEFAULTS.get(name, _MISSING)
+        prefs.ADDON_DEFAULTS[name] = value
+
+    def register_pref_overlay(self, panel, node, before=None, after=None, parent=None):
+        """overlay chrome://komodo/content/pref/pref-<panel>.xul: put a
+        piece of a Preferences page in, as a prefs_ui.json style tree
+        ({"tag": "groupbox", "attrs": {...}, "children": [...]}). panel:
+        "editsmart", "pref-editsmart.xul" or the chrome URL; before or
+        after: an element id there; else it goes last in `parent` (an
+        id) or the page. Prefs in it (pref="true", prefstring or id) are
+        read and written like the page's own."""
+        from qtedit import prefs_panels
+        prefs_panels.add_overlay(self, panel, node, before=before, after=after, parent=parent)
+
+    # Qt signals ----------------------------------------------------------------
+
+    def connect(self, signal, slot):
+        """signal.connect(slot), undone when the add-on stops (what an
+        add-on's removeEventListener calls did on unload). For an
+        editor's own signals (modified, marginClicked, ...). Returns a
+        handle for disconnect()."""
+        signal.connect(slot)
+        handle = (signal, slot)
+        self._connections.append(handle)
+        return handle
+
+    def disconnect(self, handle):
+        """Undo one connect() (e.g. when its editor closes)."""
+        for index, known in enumerate(self._connections):
+            if known is handle:
+                del self._connections[index]
+                _disconnect_quietly(*handle)
+                return
 
     # ko/commands -------------------------------------------------------------
 
@@ -397,6 +442,31 @@ class Addon:
         entry = self._menus.pop(re.sub(r"\W+", "", entry_id), None)
         if entry is not None:
             self._manager.menu_removed(self, entry)
+
+    # ko/button -----------------------------------------------------------------
+
+    def register_button(self, id, label, command, icon="", tooltip="", before=None, after=None,
+                        checkbox=False):
+        """ko/button register: a button on the main toolbar, in the group
+        of the button `before` or `after` names (toggleLeftPane,
+        saveButton, macroRecord, ...), else before the pane toggles.
+        command: a command id; icon: a skin CSS class ("eye-icon") or
+        rule (".eye-icon:before"); checkbox: shows the command's checked
+        state. View > Toolbars > Customize lists it."""
+        from qtedit import toolbar
+        glyph = icon if not icon or ":" in icon or icon.startswith("#") else f".{icon.lstrip('.')}:before"
+        button = toolbar.Button(id, command, glyph, label, tooltip or label,
+                                kind="checkbox" if checkbox else "button")
+        group = toolbar.add_button(button, before=before, after=after)
+        self._buttons.append(id)
+        self._manager.button_added(group, button)
+
+    def unregister_button(self, id):
+        if id in self._buttons:
+            from qtedit import toolbar
+            self._buttons.remove(id)
+            toolbar.remove_button(id)
+            self._manager.button_removed(id)
 
     # ko.widgets ----------------------------------------------------------------
 
@@ -474,6 +544,19 @@ class Addon:
         self._set_up.clear()
         self._window_setups.clear()
         self._handlers.clear()
+        for signal, slot in reversed(self._connections):
+            _disconnect_quietly(signal, slot)
+        self._connections.clear()
+        from qtedit import prefs, prefs_panels
+        prefs_panels.remove_overlays(self)
+        for name, previous in self._pref_defaults.items():
+            if previous is _MISSING:
+                prefs.ADDON_DEFAULTS.pop(name, None)
+            else:
+                prefs.ADDON_DEFAULTS[name] = previous
+        self._pref_defaults.clear()
+        for button_id in list(self._buttons):
+            self.unregister_button(button_id)
         for widget_id in list(self._widgets):
             self.unregister_widget(widget_id)
         for entry_id in list(self._menus):
@@ -482,6 +565,17 @@ class Addon:
             self.unregister_keybinding(command_id)
         for command_id in list(self._commands):
             self.unregister_command(command_id)
+
+
+_MISSING = object()
+
+
+def _disconnect_quietly(signal, slot):
+    """The sender may be gone already (a closed editor)."""
+    try:
+        signal.disconnect(slot)
+    except (RuntimeError, TypeError):
+        pass
 
 
 def _call_quietly(func, addon_id, *args):
@@ -757,6 +851,7 @@ class AddonManager:
                 self._add_menu(window, addon, entry)
             for entry in addon._widgets.values():
                 self._add_widget(window, entry)
+            self._add_buttons(window, addon)
         for addon in self.active_addons():
             addon._window_opened(window)
         self.emit("window_opened", window)
@@ -862,6 +957,30 @@ class AddonManager:
             menu.insertAction(anchor, action)
         else:
             menu.addAction(action)
+
+    def button_added(self, group, button):
+        for window in self._windows:
+            bar = getattr(window, "_toolbar", None)
+            if bar is not None:
+                bar.button_added(group, button)
+
+    def _add_buttons(self, window, addon):
+        """Buttons registered before this window's toolbar knew them."""
+        from qtedit import toolbar
+        bar = getattr(window, "_toolbar", None)
+        if bar is None:
+            return
+        for button_id in addon._buttons:
+            if button_id not in bar.buttons:
+                found = toolbar.find_button(button_id)
+                if found is not None:
+                    bar.button_added(*found)
+
+    def button_removed(self, button_id):
+        for window in self._windows:
+            bar = getattr(window, "_toolbar", None)
+            if bar is not None:
+                bar.button_removed(button_id)
 
     def widget_added(self, addon, entry):
         for window in self._windows:

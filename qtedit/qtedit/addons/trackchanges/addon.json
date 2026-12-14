@@ -1,0 +1,10 @@
+{
+  "id": "trackchanges@activestate.com",
+  "name": "Track Changes",
+  "version": "1.0",
+  "description": "Track changes made in the editor and highlight those changes in the editor margin.",
+  "creator": "Eric Promislow",
+  "icon": "icon.png",
+  "api": 1,
+  "main": "main.py"
+}

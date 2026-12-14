@@ -37,7 +37,7 @@ from qtedit.debugger import breakpoint_store
 from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
-from qtedit import disk_check
+from qtedit import disk_check, save_cleanup
 from qtedit import lint
 from qtedit import troubleshooting
 from qtedit import catalogs
@@ -3480,8 +3480,7 @@ class MainWindow(QMainWindow):
         editor.setSavePoint()
         editor.filepath = path
         self._attach_file_prefs(editor, path)
-        editor.setEOLMode(eol.SCINTILLA_EOL[eol.new_line_endings(
-            text, editor.prefs.get("endOfLine"))])
+        editor.setEOLMode(eol.SCINTILLA_EOL[eol.file_line_endings(text, editor.prefs)])
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
@@ -3587,6 +3586,8 @@ class MainWindow(QMainWindow):
             remote_ui.install_ui()
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
+            if isinstance(editor, CodeEditor):
+                save_cleanup.clean_before_save(editor, self._saved_text_for_cleanup(editor, path))
             eol.write_text(path, editor.current_text())
         except (OSError, remotefiles.RemoteError) as exc:
             if remote:
@@ -3603,6 +3604,19 @@ class MainWindow(QMainWindow):
         if self._ui_started():
             addons.manager().emit("file_saved", self, editor, path)
         return True
+
+    def _saved_text_for_cleanup(self, editor, path):
+        """The file on disk, for cleanLineEnds_ChangedLinesOnly (None:
+        not needed, or no file yet)."""
+        prefs = editor.prefs
+        if not (prefs.get("cleanLineEnds") and prefs.get("cleanLineEnds_ChangedLinesOnly")):
+            return None
+        if path != editor.filepath:
+            return None
+        try:
+            return eol.read_text(path)
+        except (OSError, remotefiles.RemoteError):
+            return None
 
     def _offer_to_save_editor(self, editor):
         """views-editor.p.xml close(): "Save changes to X?" for a dirty

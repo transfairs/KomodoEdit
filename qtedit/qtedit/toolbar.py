@@ -196,6 +196,42 @@ class NotificationBox(QFrame):
         super().mousePressEvent(event)
 
 
+def add_button(button, before=None, after=None):
+    """ko/button register: a button in the group of the button `before`
+    or `after` names (else the workspace group, before the pane
+    toggles). Returns the group; the toolbars then need button_added."""
+    anchor = before or after
+    for _row_id, _title, groups in ROWS:
+        for group in groups:
+            ids = [b.id for b in group.buttons]
+            if anchor in ids:
+                group.buttons.insert(ids.index(anchor) + (1 if after and not before else 0), button)
+                return group
+    group = RIGHT[-1]
+    group.buttons.insert(0, button)
+    return group
+
+
+def find_button(button_id):
+    """(group, button) or None."""
+    for _row_id, _title, groups in ROWS:
+        for group in groups:
+            for button in group.buttons:
+                if button.id == button_id:
+                    return group, button
+    return None
+
+
+def remove_button(button_id):
+    for _row_id, _title, groups in ROWS:
+        for group in groups:
+            for button in group.buttons:
+                if button.id == button_id:
+                    group.buttons.remove(button)
+                    return True
+    return False
+
+
 class KomodoToolbar(QToolBar):
     """The toolbox. commands maps command ids to menus.Command; checked
     and menus give the checkbox buttons' state and the menu buttons'
@@ -272,30 +308,47 @@ class KomodoToolbar(QToolBar):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         for button in group.buttons:
-            tool = QToolButton()
-            tool.setObjectName(button.id)
-            tool.setToolTip(button.tooltip)
-            tool.setText(button.label)
-            tool.setIcon(icon_for(button))
-            tool.setIconSize(QSize(16, 16))
-            if not button.glyph:
-                tool.setFixedWidth(12 + 10)  # #historyRecentLocations width: 12px
-            tool.setAutoRaise(True)
-            if button.kind == "checkbox":
-                tool.setCheckable(True)
-            if button.kind == "menu":
-                menu = QMenu(tool)
-                filler = self._menus.get(button.id)
-                if filler is not None:
-                    menu.aboutToShow.connect(lambda m=menu, f=filler: (m.clear(), f(m)))
-                tool.setMenu(menu)
-                tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-            if button.command is not None:
-                tool.clicked.connect(lambda _c=False, b=button: self._run(b))
-            layout.addWidget(tool)
-            self.buttons[button.id] = tool
+            layout.addWidget(self._build_button(button))
         self.groups[group.id] = frame
         return frame
+
+    def _build_button(self, button):
+        tool = QToolButton()
+        tool.setObjectName(button.id)
+        tool.setToolTip(button.tooltip)
+        tool.setText(button.label)
+        tool.setIcon(icon_for(button))
+        tool.setIconSize(QSize(16, 16))
+        if not button.glyph:
+            tool.setFixedWidth(12 + 10)  # #historyRecentLocations width: 12px
+        tool.setAutoRaise(True)
+        if button.kind == "checkbox":
+            tool.setCheckable(True)
+        if button.kind == "menu":
+            menu = QMenu(tool)
+            filler = self._menus.get(button.id)
+            if filler is not None:
+                menu.aboutToShow.connect(lambda m=menu, f=filler: (m.clear(), f(m)))
+            tool.setMenu(menu)
+            tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        if button.command is not None:
+            tool.clicked.connect(lambda _c=False, b=button: self._run(b))
+        self.buttons[button.id] = tool
+        return tool
+
+    def button_added(self, group, button):
+        """add_button put `button` into `group`: show it here too."""
+        frame = self.groups[group.id]
+        tool = self._build_button(button)
+        frame.layout().insertWidget(group.buttons.index(button), tool)
+        self.apply_prefs()
+
+    def button_removed(self, button_id):
+        tool = self.buttons.pop(button_id, None)
+        if tool is not None:
+            tool.setParent(None)
+            tool.deleteLater()
+        self.apply_prefs()
 
     def _run(self, button):
         command = self._commands.get(button.command)
@@ -365,5 +418,7 @@ class KomodoToolbar(QToolBar):
                     if command is not None and command.enabled is not None:
                         tool.setEnabled(bool(command.enabled()))
                     check = self._checked.get(button.id)
+                    if check is None and command is not None and button.kind == "checkbox":
+                        check = command.checked
                     if check is not None:
                         tool.setChecked(bool(check()))

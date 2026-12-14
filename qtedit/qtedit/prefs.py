@@ -32,6 +32,10 @@ DEFAULT_PREFS = {
     "printFooterTimeStamp": True,
 }
 
+# Defaults add-ons declare (prefs.xml / install.rdf's default prefs),
+# below qtedit's and above Komodo's; addons.Addon.register_pref_default.
+ADDON_DEFAULTS = {}
+
 
 def _prefs_file_path():
     config_dir = QStandardPaths.writableLocation(
@@ -64,6 +68,8 @@ class PrefSet(QObject):
         # The root of a chain falls back to the defaults.
         if name in DEFAULT_PREFS:
             return DEFAULT_PREFS[name]
+        if name in ADDON_DEFAULTS:
+            return ADDON_DEFAULTS[name]
         return _komodo_defaults().get(name, default)
 
     def set(self, name, value):

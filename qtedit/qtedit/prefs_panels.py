@@ -10,6 +10,7 @@ and keeps a PrefBinding per such widget; prefs_dialog.py loads and saves
 them. The panels' scripts are not part of the snapshot; what they do is
 ported per panel below (PANEL_SCRIPTS).
 """
+import copy
 import json
 import os
 import re
@@ -72,6 +73,8 @@ SUPPORTED_PREFS = {
     "enableMultipleSelectionMouse", "editFoldStyle",
     # editor_commands.cut/copy
     "editSmartCutCopyWithoutSelection",
+    # save_cleanup.py
+    "cleanLineEnds", "cleanLineEnds_ChangedLinesOnly", "cleanLineEnds_CleanCurrentLine", "ensureFinalEOL",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     # soft_chars.py
@@ -98,6 +101,101 @@ SUPPORTED_PREFS = {
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
+
+# XUL overlays on pref panels (an add-on's pref-*-overlay.xul): nodes put
+# into a panel's tree when it is built. Their prefs count as supported.
+_overlays = []  # [Overlay]
+
+
+class Overlay:
+    def __init__(self, owner, url, node, before=None, after=None, parent=None):
+        self.owner = owner
+        self.url = url
+        self.node = node
+        self.before = before
+        self.after = after
+        self.parent = parent
+
+    def prefs(self):
+        found = []
+
+        def visit(node):
+            if node.get("attrs", {}).get("pref") == "true":
+                found.extend(pref_ids(node))
+            for child in node.get("children", []):
+                visit(child)
+        visit(self.node)
+        return found
+
+
+def panel_url(panel):
+    """"editsmart" or "pref-editsmart.xul" -> the panel's chrome URL."""
+    if panel.startswith("chrome://"):
+        return panel
+    name = panel if panel.endswith(".xul") else f"pref-{panel}.xul"
+    return f"chrome://komodo/content/pref/{name}"
+
+
+def add_overlay(owner, panel, node, before=None, after=None, parent=None):
+    """Put `node` (a prefs_ui.json style {"tag", "attrs", "children"}
+    tree) into a panel: before or after the element with that id, else
+    last in `parent` (an id), else last in the panel's top box."""
+    overlay = Overlay(owner, panel_url(panel), node, before, after, parent)
+    _overlays.append(overlay)
+    return overlay
+
+
+def remove_overlays(owner):
+    _overlays[:] = [o for o in _overlays if o.owner is not owner]
+
+
+def overlay_prefs():
+    return {pref for overlay in _overlays for pref in overlay.prefs()}
+
+
+def _find_parent(node, element_id):
+    """(parent, index) of the element with that id."""
+    for index, child in enumerate(node.get("children", [])):
+        if child.get("attrs", {}).get("id") == element_id:
+            return node, index
+        found = _find_parent(child, element_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _find(node, element_id):
+    if node.get("attrs", {}).get("id") == element_id:
+        return node
+    for child in node.get("children", []):
+        found = _find(child, element_id)
+        if found is not None:
+            return found
+    return None
+
+
+def with_overlays(url, node):
+    overlays = [o for o in _overlays if o.url == url]
+    if not overlays:
+        return node
+    node = copy.deepcopy(node)
+    for overlay in overlays:
+        item = copy.deepcopy(overlay.node)
+        anchor = overlay.before or overlay.after
+        found = _find_parent(node, anchor) if anchor else None
+        if found is not None:
+            parent, index = found
+            parent.setdefault("children", []).insert(index + (1 if overlay.after else 0), item)
+            continue
+        target = _find(node, overlay.parent) if overlay.parent else None
+        if target is None:
+            # The window's first box, where pref-*.xul put their groupboxes.
+            target = node
+            boxes = [c for c in node.get("children", []) if c.get("tag") in ("vbox", "box")]
+            if len(boxes) == 1:
+                target = boxes[0]
+        target.setdefault("children", []).append(item)
+    return node
 
 _ui = None
 _defaults = None
@@ -227,7 +325,8 @@ class PrefBinding:
 
     @property
     def supported(self):
-        return any(i in SUPPORTED_PREFS for i in self.ids)
+        extra = overlay_prefs()
+        return any(i in SUPPORTED_PREFS or i in extra for i in self.ids)
 
     def load(self, prefs):
         self._set([to_string(prefs.get(i, komodo_defaults().get(i))) for i in self.ids])
@@ -299,6 +398,8 @@ class Panel(QWidget):
         self.current_language = None  # the current view's, set by the dialog
         transparent(self)
         node = load_ui()["panels"].get(url)
+        if node is not None:
+            node = with_overlays(url, node)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         if node is None:

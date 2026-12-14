@@ -1,0 +1,10 @@
+{
+  "id": "editorconfig@activestate.com",
+  "name": ".editorconfig Support",
+  "version": "1.0.1",
+  "description": "Adds .editorconfig support: a file's .editorconfig properties become its file preferences when it is opened.",
+  "creator": "Nathan Rijksen",
+  "homepage": "http://editorconfig.org/",
+  "api": 1,
+  "main": "main.py"
+}

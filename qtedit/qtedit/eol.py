@@ -46,6 +46,14 @@ def new_line_endings(text, pref="LF"):
     return detected
 
 
+def file_line_endings(text, prefs):
+    """koDocument._loadFromFile: the file's own endOfLine pref (Current
+    File Settings, .editorconfig) wins, else new_line_endings."""
+    if prefs.has_local("endOfLine") and prefs.get("endOfLine") in PREF_TO_EOL:
+        return PREF_TO_EOL[prefs.get("endOfLine")]
+    return new_line_endings(text, prefs.get("endOfLine"))
+
+
 def read_text(path):
     if remotefiles.is_remote(path):
         return remotefiles.read_text(path)

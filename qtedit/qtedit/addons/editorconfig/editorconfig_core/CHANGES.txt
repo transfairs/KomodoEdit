@@ -1,0 +1,8 @@
+EditorConfig Python Core 0.12.0, from Komodo's src/modules/editorconfig/pylib/editorconfig
+(PSF License, see LICENSE.txt). Changes made for qtedit:
+
+- The package is named editorconfig_core and imports its modules relatively.
+- main.py (the command line tool) and odict.py (an OrderedDict backport) are left out;
+  ini.py uses collections.OrderedDict and the built-in open().
+- fnmatch.py: regex flags go first and \d is a raw string (Python 3.11+), and numeric
+  range groups are tuples rather than map objects, which Python 3 exhausts after one match.
