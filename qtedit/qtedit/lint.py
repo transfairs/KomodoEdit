@@ -53,6 +53,9 @@ LINT_PREFS = {
     "scssLinterType": ["SCSS"], "scssDefaultInterpreter": ["SCSS"],
     "lessLinterType": ["Less"], "lessDefaultInterpreter": ["Less"],
     "lint_css_komodo_parser_enabled": ["CSS", "SCSS", "Less"],
+    "lintHTMLTidy": ["HTML", "XML", "HTML5"], "lintHTML5Lib": ["HTML5"],
+    "defaultHTMLDecl": ["HTML", "XML", "HTML5"], "tidy_errorlevel": ["HTML", "XML", "HTML5"],
+    "tidy_accessibility": ["HTML", "XML", "HTML5"], "tidy_configpath": ["HTML", "XML", "HTML5"],
 }
 
 
@@ -261,6 +264,9 @@ class LintRequest:
         self.expected_eol = expected_eol
         self.always = always
         self.cancelled = False
+        # [(start, end, sub-language)] of a UDL buffer, for the HTML
+        # aggregator (html_lint.language_segments).
+        self.segments = None
 
 
 def passes_generic_check(request):
@@ -379,6 +385,8 @@ class LintBuffer(QObject):
         cwd = os.path.dirname(path) if path else None
         request = LintRequest(next(self._ids), self.view.current_text(), language, path, cwd,
                               self._prefs(), eol_of(self.view), always)
+        from qtedit import html_lint
+        request.segments = html_lint.language_segments(self.view)
         self._pending = self._last_request = request
         service().add(request)
 

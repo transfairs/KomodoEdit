@@ -16,6 +16,8 @@ the view's lint error). They run on the lint worker thread.
   JSHint.
 - CSS, Less, SCSS and Sass (koCSSExLinter): Komodo's own CSS parser
   (codeintel2's css_linter), or lessc and sass when installed.
+- HTML and HTML5 (koHTMLLinter, html_lint.py): the style and script
+  parts with the CSS and JavaScript linters, the markup with HTML Tidy.
 """
 import json
 import os
@@ -728,7 +730,14 @@ _LINTERS = {
     "Less": lint_less,
     "SCSS": lint_scss,
     "Sass": lint_sass,
+    "HTML": lambda request: _html_lint().lint_html(request),
+    "HTML5": lambda request: _html_lint().lint_html(request),
 }
+
+
+def _html_lint():
+    from qtedit import html_lint
+    return html_lint
 
 
 def linter_for(language):

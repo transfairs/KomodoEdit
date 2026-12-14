@@ -99,6 +99,7 @@ SUPPORTED_PREFS = {
     "perl_lintOption", "perl_lintOption_disableBeginBlocks",
     "perl_lintOption_includeCurrentDirForLinter", "ruby_lintOption", "lintWithJSHint",
     "lint_css_komodo_parser_enabled", "lessLinterType", "sassLinterType", "scssLinterType",
+    "lintHTMLTidy", "lintHTML5Lib", "tidy_errorlevel", "tidy_accessibility", "tidy_configpath",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
