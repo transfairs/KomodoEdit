@@ -45,9 +45,13 @@ MASTER = "chrome://komodo/content/komodo.xul"
 # Context menus (menupopup ids in komodo.xul) qtedit builds from the snapshot.
 CONTEXT_MENUS = ["tabContextMenu"]
 LOCALE = "en-US"
-# Overlays komodo.p.xul wraps in #if BUILD_FLAVOUR == "dev": the developer
-# Test menu (menu_developer_test) of Mozilla tools and UI test calls.
-DEV_ONLY_OVERLAYS = {"chrome://komodo/content/test/overlay.xul"}
+# Overlays a release build leaves out: komodo.p.xul wraps the developer Test
+# menu (menu_developer_test) in #if BUILD_FLAVOUR == "dev".
+# Construct builds Casper (the test runner under Tools) only with --casper.
+DEV_ONLY_OVERLAYS = {
+    "chrome://komodo/content/test/overlay.xul",
+    "chrome://casper/content/komodoOverlay.xul",
+}
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 _ENTITY_DECL_RE = re.compile(
@@ -81,8 +85,16 @@ class Location:
                     return Location(inner, zipfile.ZipFile(io.BytesIO(data)))
                 return Location(inner, zipfile.ZipFile(os.path.join(self.path, jar)))
             except (KeyError, OSError):
-                # Broken package (the manifest names a jar that isn't
-                # shipped); Gecko can't load from it either.
+                # A dev build installs some packages unpacked while their
+                # manifest still names the jar (klint, the spellchecker,
+                # trackchanges); a release build ships the jar with the same
+                # files, so read them from the unpacked directory.
+                unpacked = self._join(inner.rstrip("/"))
+                if self.zip is not None:
+                    if any(n.startswith(unpacked.lstrip("/") + "/") for n in self.zip.namelist()):
+                        return Location(unpacked, self.zip)
+                elif os.path.isdir(unpacked):
+                    return Location(unpacked, None)
                 return Location(os.path.join(self.path or "", "<missing>", jar), None)
         return Location(self._join(rel), self.zip)
 
@@ -271,8 +283,12 @@ class Document:
             if key != "id":
                 target.set(key, value)
         for child in list(source):
+            # XULDocument::Merge goes deep only when the element with that
+            # id sits right under the target; otherwise the overlay's copy
+            # is inserted (the spellchecker puts menu_komodospellchecker
+            # into the editor context menu and the Tools menu).
             existing = self.ids.get(child.get("id") or "")
-            if existing is not None:
+            if existing is not None and self.parents.get(existing) is target:
                 self._merge(existing, child)
                 continue
             self._insert(target, child)

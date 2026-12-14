@@ -381,7 +381,9 @@ class Addon:
         command_id = name if name.startswith("cmd") else "cmd_" + name
         if not COMMAND_RE.match(command_id):
             raise AddonError(f"The command '{command_id}' is not formed properly (^[a-zA-Z0-9_\\-]+$)")
-        if self._manager.command_in_use(command_id):
+        # A system add-on is Komodo's own module, so it may take a command
+        # Komodo described but qtedit doesn't run yet (cmd_checkSpelling).
+        if self._manager.command_in_use(command_id, komodo_described_ok=self.package.system):
             raise AddonError(f"The command '{command_id}' is already in use")
         entry = _CommandEntry(command_id, run, label or command_id, enabled, checked)
         self._commands[command_id] = entry
@@ -869,13 +871,15 @@ class AddonManager:
         for key in [k for k in self._shortcuts if k[0] is window]:
             del self._shortcuts[key]
 
-    def command_in_use(self, command_id):
+    def command_in_use(self, command_id, komodo_described_ok=False):
         for addon in self.active_addons():
             if command_id in addon._commands:
                 return True
         for window in self._windows:
             if command_id in window._komodo_commands():
                 return True
+        if komodo_described_ok:
+            return False
         from qtedit import keybindings
         return command_id in keybindings.descriptions()
 

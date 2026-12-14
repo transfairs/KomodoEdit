@@ -1289,6 +1289,13 @@
      "id": "menu_colorSchemeEditor",
      "label": "Color Scheme Editor",
      "oncommand": "window.openDialog('chrome://komodo/content/dialogs/colorscheme.xul', 'Komodo:ColorSchemeEditor', 'chrome,resizable,close,centerscreen');"
+    },
+    {
+     "type": "menuitem",
+     "id": "menu_komodospellchecker",
+     "label": "Check Spelling...",
+     "accesskey": "S",
+     "command": "cmd_checkSpelling"
     }
    ],
    "popup_id": "popup_tools"
@@ -1973,6 +1980,7 @@
   "cmd_bufferNextMostRecent": "General: Most Recently Viewed File",
   "cmd_bufferPrevious": "General: Previous File",
   "cmd_cancel": "Editor: Cancel AutoComplete",
+  "cmd_checkSpelling": "Spell Check: Check Spelling...",
   "cmd_cleanLineEndings": "Code: Clean Line Endings",
   "cmd_closeAll": "Editor: Close All Buffers",
   "cmd_closeAllProjects": "General: Close All Projects",
@@ -2286,6 +2294,8 @@
   "cmd_toolboxExportPackage": "Toolbox: Export Package",
   "cmd_toolsRunCommand": "Tools: Run Command...",
   "cmd_toolsWatchFile": "Tools: Watch File...",
+  "cmd_trackchanges_nextChange": "Track Changes: Move to the Next Change in the Document",
+  "cmd_trackchanges_previousChange": "Track Changes: Move to the Previous Change in the Document",
   "cmd_transientMarkExchangeWithPoint": "Editor: Exchange Current Point and Mark",
   "cmd_transientMarkMoveBack": "Editor: Go to previous mark in mark ring",
   "cmd_transientMarkPop": "Editor: Pop Transient Mark",
