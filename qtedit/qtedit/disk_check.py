@@ -10,7 +10,7 @@ import difflib
 import hashlib
 import os
 
-from qtedit import eol
+from qtedit import eol, remotefiles
 
 # views.properties
 RELOAD_TITLE = "Reload Changed Files and Projects"
@@ -53,7 +53,8 @@ def classify(editors):
     it is saved or comes back)."""
     changed, removed, conflicted = [], [], []
     for editor in editors:
-        if not checkable(editor):
+        # Not checked for remote files (Komodo stat'ed them asynchronously).
+        if not checkable(editor) or remotefiles.is_remote(editor.filepath):
             continue
         last = getattr(editor, "disk_md5", None)
         if not os.path.exists(editor.filepath):

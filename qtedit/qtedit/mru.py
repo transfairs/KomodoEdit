@@ -10,6 +10,8 @@ import os
 
 from PySide6.QtWidgets import QMenu
 
+from qtedit import remotefiles
+
 FILE_LIST = "mruFileList"
 PROJECT_LIST = "mruProjectList"
 _SIZE_PREFS = {FILE_LIST: "mruFileSize", PROJECT_LIST: "mruProjectSize"}
@@ -56,7 +58,7 @@ def fill_menu(menu, prefs, pref_name, open_path, limit=0, manage=None, icon_for=
     (Recent Projects uses 5); missing files are dropped from the list.
     manage: (label, callback) for the "Manage the ... List" item, or None."""
     items = entries(prefs, pref_name)
-    existing = [p for p in items if os.path.exists(p)]
+    existing = [p for p in items if os.path.exists(p) or remotefiles.is_remote(p)]
     if existing != items:
         prefs.set(pref_name, existing)
     if not existing:

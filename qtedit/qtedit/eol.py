@@ -6,6 +6,7 @@ Scintilla EOL mode, used for new lines, follows the file like
 koDocument._loadFromFile: the detected EOL, or for mixed or no line
 endings the `endOfLine` pref.
 """
+from qtedit import remotefiles
 
 EOL_LF = 0
 EOL_CR = 1
@@ -46,10 +47,15 @@ def new_line_endings(text, pref="LF"):
 
 
 def read_text(path):
+    if remotefiles.is_remote(path):
+        return remotefiles.read_text(path)
     with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
         return f.read()
 
 
 def write_text(path, text):
+    if remotefiles.is_remote(path):
+        remotefiles.write_text(path, text)
+        return
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)

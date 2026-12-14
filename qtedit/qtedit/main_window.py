@@ -65,6 +65,7 @@ from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
 from qtedit import koextgen
 from qtedit import commando, commando_scopes
+from qtedit import remote_ui, remotefiles
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
 from qtedit.prefs import PrefSet, get_document_store, get_global_prefs
@@ -447,6 +448,8 @@ class MainWindow(QMainWindow):
         has_selection = lambda: editor() is not None and not editor().selectionEmpty()  # noqa: E731
         has_functions = lambda: editor() is not None and editor().language_name() in named_blocks.NAMED_BLOCKS  # noqa: E731
         has_file = lambda: editor() is not None and disk_check.checkable(editor())  # noqa: E731
+        # morekomodo: move and backup aren't supported on remote files.
+        has_local_file = lambda: has_file() and not remotefiles.is_remote(editor().filepath)  # noqa: E731
         can_fold = lambda: editor() is not None and editor().marginWidthN(FOLD_MARGIN) > 0  # noqa: E731
 
         def view_toggle(getter, setter):
@@ -468,6 +471,8 @@ class MainWindow(QMainWindow):
             "cmd_save": Command(self.save_current),
             "cmd_saveAs": Command(self.save_current_as),
             "cmd_saveAll": Command(self._save_all),
+            "cmd_open_remote": Command(self.open_remote_files),
+            "cmd_saveAs_remote": Command(self.save_current_as_remote, enabled=has_editor),
             "cmd_quit": Command(windows.quit_application),
             "cmd_newWindow": Command(lambda: open_window(restore=False)),
             "cmd_revert": Command(self._revert, enabled=lambda: (
@@ -477,8 +482,8 @@ class MainWindow(QMainWindow):
                 editor() is not None and disk_check.checkable(editor()) and bool(editor().modify()))),
             "cmd_refreshStatus": Command(self._refresh_status),
             # morekomodo (tab context menu)
-            "cmd_morekomodo_move": Command(self._move_file, enabled=has_file),
-            "cmd_morekomodo_makeBackup": Command(self._copy_file_to, enabled=has_file),
+            "cmd_morekomodo_move": Command(self._move_file, enabled=has_local_file),
+            "cmd_morekomodo_makeBackup": Command(self._copy_file_to, enabled=has_local_file),
             "cmd_morekomodo_rename": Command(self._rename_file, enabled=has_file),
             "cmd_morekomodo_delete": Command(self._delete_file, enabled=has_file),
             "cmd_morekomodo_copyFullPath": Command(
@@ -489,7 +494,7 @@ class MainWindow(QMainWindow):
                 lambda: self._copy_path(os.path.dirname), enabled=has_file),
             # places
             "cmd_placeView_showCurrent_TabInPlaces": Command(self._show_current_tab_in_places,
-                                                             enabled=has_file),
+                                                             enabled=has_local_file),
             "places_trackCurrentTab": Command(
                 self._toggle_track_current_tab,
                 checked=lambda: bool(get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False))),
@@ -1151,10 +1156,10 @@ class MainWindow(QMainWindow):
         the file if it was closed."""
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
-            if editor is loc.key or (editor.filepath and os.path.abspath(editor.filepath) == loc.key):
+            if editor is loc.key or (editor.filepath and remotefiles.abspath(editor.filepath) == loc.key):
                 self.tabs.setCurrentIndex(i)
                 return editor
-        if isinstance(loc.key, str) and os.path.isfile(loc.key):
+        if isinstance(loc.key, str) and (os.path.isfile(loc.key) or remotefiles.is_remote(loc.key)):
             self.open_file(loc.key)
             return self._editor()
         return None
@@ -1211,7 +1216,8 @@ class MainWindow(QMainWindow):
         except diff_view.DiffError as exc:
             self.status_bar.showMessage(f"could not jump to corresponding line: {exc}", 5000)
             return
-        cwd = os.path.dirname(editor.filepath) if editor.filepath else None
+        cwd = (os.path.dirname(editor.filepath)
+               if editor.filepath and not remotefiles.is_remote(editor.filepath) else None)
         resolved = diff_view.resolve_path(path, cwd)
         if resolved is None:
             self.status_bar.showMessage(
@@ -1282,7 +1288,8 @@ class MainWindow(QMainWindow):
         """ko.launch.watchLocalFile: a file picked (from the current
         file's directory) in a Watch File Viewer."""
         editor = self._editor()
-        start = os.path.dirname(editor.filepath) if editor is not None and editor.filepath else ""
+        start = (os.path.dirname(editor.filepath) if editor is not None and editor.filepath
+                 and not remotefiles.is_remote(editor.filepath) else "")
         path, _ = QFileDialog.getOpenFileName(self, "Open File", start)
         if path:
             tail.watch_file(path, self)
@@ -1540,7 +1547,7 @@ class MainWindow(QMainWindow):
         editor.toggle_breakpoint(editor.lineFromPosition(editor.currentPos()))
 
     def _save_breakpoints_for(self, editor):
-        if not editor.filepath:
+        if not editor.filepath or remotefiles.is_remote(editor.filepath):
             return
         abspath = os.path.abspath(editor.filepath)
         breakpoints = [
@@ -1945,7 +1952,7 @@ class MainWindow(QMainWindow):
         is_editor = isinstance(widget, CodeEditor)
         return {
             "title": getattr(widget, "tab_title", None) or self.tabs.tabText(self.tabs.indexOf(widget)),
-            "path": os.path.abspath(widget.filepath) if getattr(widget, "filepath", None) else "",
+            "path": remotefiles.abspath(widget.filepath) if getattr(widget, "filepath", None) else "",
             "language": widget.language_name() or "Text" if is_editor else "",
             "is_editor": is_editor,
             "dirty": bool(is_editor and widget.modify()),
@@ -1980,7 +1987,7 @@ class MainWindow(QMainWindow):
     def _copy_path(self, part):
         """morekomodo onCopyFullPath / onCopyFileName / onCopyDirectoryPath."""
         editor = self._editor()
-        QGuiApplication.clipboard().setText(part(os.path.abspath(editor.filepath)))
+        QGuiApplication.clipboard().setText(part(remotefiles.abspath(editor.filepath)))
         self._return_focus_to_editor()
 
     def _show_current_tab_in_places(self):
@@ -2001,7 +2008,7 @@ class MainWindow(QMainWindow):
             return True
         answer = yes_no_cancel(
             get_global_prefs(),
-            f"Press 'Yes' to save changes to file '{os.path.abspath(editor.filepath)}' before "
+            f"Press 'Yes' to save changes to file '{remotefiles.abspath(editor.filepath)}' before "
             "renaming, press 'No' to drop all changes.", "Cancel", parent=self)
         if answer == "Cancel":
             return False
@@ -2013,12 +2020,15 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         if not self._dirty_doc_check(editor):
             return
-        old_path = os.path.abspath(editor.filepath)
+        old_path = remotefiles.abspath(editor.filepath)
         old_name = os.path.basename(old_path)
         ext = old_name.rfind(".")
         new_name = prompt(old_name, old_name, "Rename file",
                           (0, ext if ext >= 0 else len(old_name)), parent=self)
         if not new_name or new_name == old_name:
+            return
+        if remotefiles.is_remote(old_path):
+            self._rename_remote_file(editor, old_path, new_name)
             return
         new_path = os.path.join(os.path.dirname(old_path), new_name)
         prefs = get_global_prefs()
@@ -2035,6 +2045,29 @@ class MainWindow(QMainWindow):
             alert(prefs, f"Error while renaming {exc}", parent=self)
             return
         self._file_moved(editor, old_path, new_path)
+
+    def _rename_remote_file(self, editor, uri, new_name):
+        """MoreKomodoCommon.renameFile for a remote file: an existing
+        file of that name is replaced after asking."""
+        prefs = get_global_prefs()
+        service = remote_ui.install_ui()
+        try:
+            connection, path, location = service.connection_for_uri(uri)
+            target = remotefiles.join(remotefiles.parent_path(path) or "/", new_name)
+            existing = connection.stat(target)
+            if existing is not None:
+                if existing.is_dir:
+                    alert(prefs, f"'{new_name}' already exists and isn't a file", parent=self)
+                    return
+                if yes_no(prefs, f"File '{new_name}' already exists, do you want to rename?",
+                          "No", parent=self) != "Yes":
+                    return
+                connection.remove(target)
+            connection.rename(path, target)
+        except remotefiles.RemoteError as exc:
+            alert(prefs, f"Error while renaming {exc}", parent=self)
+            return
+        self._file_moved(editor, uri, location.uri_for(target))
 
     def _move_file(self):
         """morekomodo onMoveFile. Deliberate deviation: the unsaved-changes
@@ -2072,14 +2105,17 @@ class MainWindow(QMainWindow):
         """morekomodo onDeleteFile: deletes the file (not to the trash) and
         closes its view."""
         editor = self._editor()
-        path = os.path.abspath(editor.filepath)
+        path = remotefiles.abspath(editor.filepath)
         prefs = get_global_prefs()
         if yes_no(prefs, "Are you sure you want to delete the selected file?", "No",
                   path, parent=self) != "Yes":
             return
         try:
-            os.remove(path)
-        except OSError as exc:
+            if remotefiles.is_remote(path):
+                remote_ui.install_ui().remove(path)
+            else:
+                os.remove(path)
+        except (OSError, remotefiles.RemoteError) as exc:
             alert(prefs, str(exc), parent=self)
             return
         self._close_tab(self.tabs.indexOf(editor), offer_to_save=False)
@@ -2093,7 +2129,7 @@ class MainWindow(QMainWindow):
         first_visible, x_offset = editor.firstVisibleLine(), editor.xOffset()
         try:
             text = eol.read_text(new_path)
-        except OSError:
+        except (OSError, remotefiles.RemoteError):
             text = editor.current_text()
         editor.filepath = new_path
         self._file_prefs_moved(editor, new_path)
@@ -3008,7 +3044,7 @@ class MainWindow(QMainWindow):
             if isinstance(widget, CodeEditor) and widget.filepath is None and not widget.current_text():
                 placeholder = widget
         for path in open_files:
-            if os.path.isfile(path):
+            if os.path.isfile(path) or remotefiles.is_remote(path):
                 self.open_file(path)
         if placeholder is not None and self.tabs.indexOf(placeholder) >= 0 and self.tabs.count() > 1:
             self._close_tab(self.tabs.indexOf(placeholder))
@@ -3149,13 +3185,13 @@ class MainWindow(QMainWindow):
         for i in range(self.tabs.count()):
             widget = self.tabs.widget(i)
             if isinstance(widget, CodeEditor) and widget.filepath:
-                files.append({"path": os.path.abspath(widget.filepath), "pos": widget.currentPos(),
+                files.append({"path": remotefiles.abspath(widget.filepath), "pos": widget.currentPos(),
                               "first_line": widget.firstVisibleLine()})
         current = self._editor()
         geometry = self.normalGeometry()
         state = {
             "files": files,
-            "current": os.path.abspath(current.filepath) if current is not None and current.filepath else None,
+            "current": remotefiles.abspath(current.filepath) if current is not None and current.filepath else None,
             "coordinates": {"screenX": geometry.x(), "screenY": geometry.y(),
                             "outerWidth": geometry.width(), "outerHeight": geometry.height(),
                             "maximized": self.isMaximized()},
@@ -3194,7 +3230,7 @@ class MainWindow(QMainWindow):
         """Reopen a stored window's files. Returns whether any was."""
         opened = False
         for entry in state.get("files", []):
-            if not os.path.isfile(entry["path"]):
+            if not (os.path.isfile(entry["path"]) or remotefiles.is_remote(entry["path"])):
                 continue
             self.open_file(entry["path"])
             editor = self._editor()
@@ -3300,11 +3336,12 @@ class MainWindow(QMainWindow):
             return
         try:
             diff = disk_check.unsaved_changes(editor.filepath, editor.current_text())
-        except OSError as exc:
+        except (OSError, remotefiles.RemoteError) as exc:
             QMessageBox.warning(self, "Show Unsaved Changes", f"Could not read {editor.filepath}:\n{exc}")
             return
         self.show_diff_window(diff, f"Unsaved changes for '{editor.filepath}'",
-                              cwd=os.path.dirname(editor.filepath))
+                              cwd=None if remotefiles.is_remote(editor.filepath)
+                              else os.path.dirname(editor.filepath))
 
     def _refresh_status(self):
         """ko.projects.refreshStatus: refresh the file status (git) and
@@ -3399,11 +3436,20 @@ class MainWindow(QMainWindow):
                 self.tabs.setCurrentIndex(i)
                 return
 
+        remote = remotefiles.is_remote(path)
+        if remote:
+            remote_ui.install_ui()
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             text = eol.read_text(path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Open File", f"Could not open {path}:\n{exc}")
+        except (OSError, remotefiles.RemoteError) as exc:
+            if remote:
+                QApplication.restoreOverrideCursor()
+            if str(exc) != "Login cancelled by user.":
+                QMessageBox.warning(self, "Open File", f"Could not open {path}:\n{exc}")
             return
+        if remote:
+            QApplication.restoreOverrideCursor()
 
         editor = CodeEditor(self)
         editor.setText(text)
@@ -3419,8 +3465,9 @@ class MainWindow(QMainWindow):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
         disk_check.note_disk_state(editor)
-        abspath = os.path.abspath(path)
-        editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
+        if not remote:
+            abspath = os.path.abspath(path)
+            editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
         editor.breakpointsChanged.connect(lambda ed=editor: self._save_breakpoints_for(ed))
 
         index = self._add_editor_tab(editor, os.path.basename(path))
@@ -3453,8 +3500,51 @@ class MainWindow(QMainWindow):
     def _save_editor_as(self, editor):
         # views-editor.p.xml saveAs(): proposes koDoc.displayPath, which
         # is just the name ("Text-1.txt") for an untitled buffer.
-        path, _ = QFileDialog.getSaveFileName(
-            self, f"Save '{editor.tab_title}' As...", editor.filepath or editor.tab_title)
+        start = editor.filepath if editor.filepath and not remotefiles.is_remote(editor.filepath) \
+            else editor.tab_title
+        path, _ = QFileDialog.getSaveFileName(self, f"Save '{editor.tab_title}' As...", start)
+        return self._save_editor_to(editor, path)
+
+    def _save_editor_as_remote(self, editor):
+        """views-editor.p.xml saveAsRemote(): pick a remote file name,
+        starting from the file's own remote location."""
+        default = editor.filepath if remotefiles.is_remote(editor.filepath) else ""
+        uris = remote_ui.browse(self, remote_ui.MODE_SAVE, default, editor.tab_title,
+                                title="Save File As", open_server_prefs=self._open_server_prefs,
+                                open_help=self._open_remote_help)
+        return self._save_editor_to(editor, uris[0] if uris else None)
+
+    def save_current_as_remote(self):
+        editor = self._editor()
+        if editor is not None:
+            self._save_editor_as_remote(editor)
+
+    def open_remote_files(self):
+        """ko.filepicker.openRemoteFiles."""
+        default = ""
+        editor = self._editor()
+        if editor is not None and remotefiles.is_remote(editor.filepath):
+            default = editor.filepath
+        for uri in remote_ui.browse(self, remote_ui.MODE_OPEN, default, title="Open Files",
+                                    open_server_prefs=self._open_server_prefs,
+                                    open_help=self._open_remote_help):
+            self.open_file(uri)
+
+    def _open_server_prefs(self, parent):
+        """filebrowser.js goServerPrefs: the Servers panel, over the
+        remote file dialog."""
+        dialog = PreferencesDialog(parent)
+        dialog.show_panel("serversItem")
+        dialog.exec()
+        dialog.deleteLater()
+
+    @staticmethod
+    def _open_remote_help(_topic=None):
+        help_menu.open_help("files.html")
+
+    def _save_editor_to(self, editor, path):
+        """The second half of Save As: write, then the view follows
+        the file to its new name."""
         if not path or not self._write(editor, path):
             return False
         editor.filepath = path
@@ -3471,11 +3561,19 @@ class MainWindow(QMainWindow):
         return True
 
     def _write(self, editor, path):
+        remote = remotefiles.is_remote(path)
+        if remote:
+            remote_ui.install_ui()
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             eol.write_text(path, editor.current_text())
-        except OSError as exc:
+        except (OSError, remotefiles.RemoteError) as exc:
+            if remote:
+                QApplication.restoreOverrideCursor()
             QMessageBox.warning(self, "Save File", f"Could not save {path}:\n{exc}")
             return False
+        if remote:
+            QApplication.restoreOverrideCursor()
         editor.setSavePoint()
         if editor.filepath == path:
             disk_check.note_disk_state(editor)
@@ -3650,7 +3748,7 @@ class MainWindow(QMainWindow):
         if widget.filepath:
             # views-editor.p.xml closeUnconditionally: files enter the MRU
             # when their view closes.
-            mru.add(get_global_prefs(), mru.FILE_LIST, os.path.abspath(widget.filepath))
+            mru.add(get_global_prefs(), mru.FILE_LIST, remotefiles.abspath(widget.filepath))
             self._closed_tabs.note(widget.filepath)
         self.tabs.removeTab(index)
         widget.deleteLater()
