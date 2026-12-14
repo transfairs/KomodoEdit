@@ -80,7 +80,7 @@ class RegistrationTestCase(unittest.TestCase):
         # the document linter (which would aggregate again).
         self.assertIs(html_lint.sub_linter("Mason"), template_lint.mason_text)
         self.assertIsNone(html_lint.sub_linter("EJS"))
-        self.assertIs(html_lint.sub_linter("Perl"), linters.lint_perl)
+        self.assertIs(html_lint.sub_linter("Perl"), linters.linter_for("Perl"))
 
     def test_xul_and_mxml_are_xml(self):
         self.assertIs(linters.linter_for("XUL"), linters.lint_xml)

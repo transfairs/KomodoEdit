@@ -117,9 +117,10 @@ class SyntaxCheckingPanelTestCase(unittest.TestCase):
         self.assertEqual(dialog.changes().get("genericLinter:Bash"), False)
         dialog.apply()
         self.assertIs(prefs.get("genericLinter:Bash"), False)
-        # Komodo checks Go, qtedit doesn't.
+        # Go (gofmt) has the generic page too.
         panel.elements["languageList"]._choose("Go")
-        self.assertFalse(check.isEnabled())
+        self.assertTrue(check.isEnabled())
+        self.assertEqual(check.text(), "Check syntax for Go")
         self.assertNotIn("genericLinter:Go", dialog.changes())
 
     def test_supported_linter_options_are_enabled(self):
@@ -143,6 +144,46 @@ class SyntaxCheckingPanelTestCase(unittest.TestCase):
         self.assertFalse(pylint.isChecked())
         self.assertIn("doesn't have pylint installed", e["pylint_failure"].text())
         self.assertTrue(e["pylint_checking_vbox_rcfile"].isHidden())
+
+    def test_browse_buttons_fill_their_box(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QFileDialog, QLineEdit, QPushButton
+        from qtedit.prefs_panels import NOT_SUPPORTED_TIP
+        panel, page = self.page("HTML")
+        self.assertEqual(page, "langSyntaxCheck-HTML")
+        box = panel.elements["tidy_configpath"]
+        button = next(b for b in box.parentWidget().findChildren(QPushButton)
+                      if b.text().replace("&", "").startswith("Browse")
+                      and box in [w for w in b.parentWidget().findChildren(QLineEdit)])
+        self.assertTrue(button.isEnabled())
+        self.assertNotEqual(button.toolTip(), NOT_SUPPORTED_TIP)
+        with mock.patch.object(QFileDialog, "getOpenFileName", return_value=("/w/tidy.conf", "")):
+            button.click()
+        self.assertEqual(box.text(), "/w/tidy.conf")
+        self.assertTrue(panel.elements["eslint_linter_browse"].isEnabled())
+        self.assertTrue(panel.elements["tslintConfigFileBrowse"].isEnabled())
+
+    def test_tools_missing(self):
+        from unittest import mock
+        from qtedit import linters
+        linters._perl_critic_status.clear()
+        self.addCleanup(linters._perl_critic_status.clear)
+        with mock.patch.object(linters, "_which", return_value=None):
+            panel, page = self.page("CoffeeScript")
+            self.assertEqual(page, "langSyntaxCheck-CoffeeScript")
+            e = panel.elements
+            self.assertFalse(e["lint_coffee_script"].isEnabled())
+            self.assertFalse(e["lint_coffee_script"].isChecked())
+            self.assertFalse(e["lint_coffee_failure"].isHidden())
+            e["languageList"]._choose("TypeScript")
+            self.assertFalse(e["lint_typescript"].isEnabled())
+            self.assertTrue(e["tslintPrefsVbox"].isHidden())
+        with mock.patch.object(linters, "_executable", return_value="/usr/bin/perl"), \
+                mock.patch.object(linters, "_run", return_value=(2, "", "Can't locate")):
+            panel, _page = self.page("Perl")
+        self.assertFalse(panel.elements["perl_lintOption_perlCriticLevel"].isEnabled())
+        self.assertFalse(panel.elements["perl_lintOption_perlCriticEnableNote"].isHidden())
+        self.assertTrue(panel.elements["perlcritic_vbox_rcfile"].isHidden())
 
 
 if __name__ == "__main__":

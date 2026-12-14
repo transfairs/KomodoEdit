@@ -18,6 +18,11 @@ the view's lint error). They run on the lint worker thread.
   (codeintel2's css_linter), or lessc and sass when installed.
 - HTML and HTML5 (koHTMLLinter, html_lint.py): the style and script
   parts with the CSS and JavaScript linters, the markup with HTML Tidy.
+- PHP and the templating languages (template_lint.py): the same
+  aggregator, with each template language's own check.
+- CoffeeScript, TypeScript, JSX, ESLint and Komodo snippets
+  (js_linters.py); Go (gofmt -e), ActionScript (MTASC) and Perl::Critic
+  (here).
 """
 import json
 import os
@@ -51,15 +56,18 @@ def _which(name, prefs):
         return None
 
 
-def _run(argv, cwd=None, env=None):
-    """(returncode, stdout, stderr) as text. Messages in English, which
-    the parsers expect (bash says "Zeile 3" in a German locale)."""
+def _run(argv, cwd=None, env=None, stdin=None):
+    """(returncode, stdout, stderr) as text; `stdin` (text) is the
+    tool's input. Messages in English, which the parsers expect (bash
+    says "Zeile 3" in a German locale)."""
     env = dict(env if env is not None else os.environ)
     env.pop("LANGUAGE", None)
     env["LC_ALL" if env.get("LC_ALL") else "LC_MESSAGES"] = "C.UTF-8"
+    stdin_args = ({"input": stdin.encode("utf-8")} if stdin is not None
+                  else {"stdin": subprocess.DEVNULL})
     try:
         proc = subprocess.run(argv, cwd=cwd if cwd and os.path.isdir(cwd) else None, env=env,
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT)
+                              capture_output=True, timeout=TIMEOUT, **stdin_args)
     except (OSError, subprocess.SubprocessError) as exc:
         raise LintError(f"Error running {os.path.basename(argv[0])}: {exc}") from exc
     return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
@@ -467,6 +475,86 @@ def lint_perl(request):
     return perl_warnings_to_results(err, path, display, text)
 
 
+# Perl::Critic (KoPerlCriticLinter) ----------------------------------------------
+
+_perl_critic_status = {}  # perl -> (installed, version)
+
+
+def perl_critic_status(perl):
+    """koPerlInfoEx.isPerlCriticInstalled / getPerlCriticVersion:
+    (criticism and Perl::Critic both there, Perl::Critic's version)."""
+    if perl not in _perl_critic_status:
+        installed, version = False, None
+        try:
+            code, out, _err = _run([perl, "-Mcriticism", "-MPerl::Critic", "-e",
+                                    "print $Perl::Critic::VERSION"])
+            installed = code == 0
+            m = re.match(r"^(\d+(?:\.\d*)?)", out)
+            version = float(m.group(1)) if m else None
+        except LintError:
+            pass
+        _perl_critic_status[perl] = (installed, version)
+    return _perl_critic_status[perl]
+
+
+def _perl_critic_filename_inhibitor(m):
+    d = m.groupdict()
+    return "%s%s%s ##no critic(RequireFilenameMatchesPackage)%s" % (
+        d["package1"], d["baseFileName"], d["space1"], d["space2"])
+
+
+def lint_perl_critic(request):
+    """KoPerlCriticLinter: perl -M"criticism (...)" at the
+    perl_lintOption_perlCriticLevel severity, with the
+    perlcritic_checking_rcfile profile."""
+    prefs = request.prefs
+    level = prefs.get("perl_lintOption_perlCriticLevel") or "off"
+    if level == "off":
+        return []
+    perl = _executable(prefs, "perlDefaultInterpreter", "perl")
+    if not perl:
+        raise LintError("No Perl interpreter could be found for syntax checking.")
+    installed, version = perl_critic_status(perl)
+    if not installed:
+        return []
+    version = version or 0
+    text = request.text
+    base_name = None
+    if request.path:
+        base = os.path.basename(request.path)
+        base_name = os.path.splitext(base)[0]
+        if version < 1.5:
+            # The copy's name doesn't match the package: tell Perl::Critic.
+            munger = re.compile(r"""^\s*(?P<package1>package \s+ (?:[\w\d_]+::)*)
+                                     (?P<baseFileName>%s)
+                                     (?P<space1>\s*;)
+                                     (?P<space2>\s*)
+                                     (?P<rest>(?:\#.*)?)$""" % re.escape(base_name),
+                                re.MULTILINE | re.VERBOSE)
+            text = munger.sub(_perl_critic_filename_inhibitor, text)
+        else:
+            text = "#line 1 " + base + "\n" + text
+    options = prefs.get("perl_lintOption") or "cw"
+    if version <= 1.1 or not base_name:
+        critic = "-Mcriticism=" + level
+    else:
+        settings = {"-severity": level, "as-filename": base_name}
+        rcfile = prefs.get("perlcritic_checking_rcfile") or ""
+        if rcfile and os.path.exists(rcfile):
+            settings["-profile"] = rcfile
+        critic = "-Mcriticism (" + ", ".join("'%s' => '%s'" % item for item in settings.items()) + ")"
+    argv = [perl]
+    for path in _extra_paths(prefs, "perlExtraPaths"):
+        argv += ["-I", path]
+    if "T" in options and prefs.get("perl_lintOption_includeCurrentDirForLinter"):
+        argv += ["-I", "."]
+    argv += ["-" + options, critic]
+    with _TempFile(text, ".pl") as path:
+        _code, _out, err = _run(argv + [path], cwd=request.cwd, env=_user_env(prefs))
+    display = os.path.basename(request.path) if request.path else "-"
+    return perl_warnings_to_results(err, path, display, text)
+
+
 def lint_ruby(request):
     """KoRubyCompileLinter: ruby -<ruby_lintOption> (-cwT); results on
     whole lines (Komodo narrowed some to the token under ruby's caret)."""
@@ -710,6 +798,121 @@ def lint_sass(request):
     return _lint_sass(request, "sass", "Sass")
 
 
+# Go (KoGolangLinter) -----------------------------------------------------------
+
+_GO_ERROR = re.compile(r"^(.*?):(\d+):(\d+):\s*(.*)")
+_GO_PROBLEM_TOKEN = re.compile(r"found\s+'.*?'\s+((?:\".*?\")|\S+)")
+
+
+def gofmt_executable(prefs):
+    """The gofmt next to the go of golangDefaultLocation (else on PATH)."""
+    go = _executable(prefs, "golangDefaultLocation", "go")
+    if not go:
+        return None
+    gofmt = go[:-4] + "fmt.exe" if go.lower().endswith(".exe") else go + "fmt"
+    return gofmt if os.path.exists(gofmt) else None
+
+
+def gofmt_results(err, tmp_name):
+    results = LintResults()
+    for line in err.splitlines():
+        m = _GO_ERROR.match(line)
+        if not m or tmp_name not in m.group(1):
+            continue
+        line_no, column = int(m.group(2)), int(m.group(3))
+        description = m.group(4)
+        token = _GO_PROBLEM_TOKEN.search(description)
+        column_end = column + (len(token.group(1)) if token else 1)
+        results.add(LintResult(description, SEV_ERROR, line_no, column, line_no, column_end))
+    return results
+
+
+def lint_go(request):
+    """KoGolangLinter: gofmt -e's syntax errors."""
+    gofmt = gofmt_executable(request.prefs)
+    if not gofmt:
+        return []
+    with _TempFile(request.text, ".go") as path:
+        _code, _out, err = _run([gofmt, "-e", path], cwd=request.cwd, env=_user_env(request.prefs))
+    return gofmt_results(err, path) if err else []
+
+
+# ActionScript (koActionScriptLinter) ----------------------------------------------
+
+_AS_WARNING = re.compile(r"(?P<fileName>.*?):(?P<lineNum>\d+): (?:characters (?P<rangeStart>\d+)"
+                         r"-(?P<rangeEnd>\d+))\s*:\s*(?P<message>.*)")
+
+
+def actionscript_results(output, filename, text, status):
+    """ActionScriptWarnsToLintResults: MTASC's messages about the file,
+    warnings when it compiled, else errors."""
+    severity = SEV_WARNING if status == 0 else SEV_ERROR
+    lines = text.splitlines()
+    results = LintResults()
+    for warn in output.splitlines():
+        m = _AS_WARNING.search(warn)
+        if not m or m.group("fileName") != filename:
+            continue
+        line_no = int(m.group("lineNum"))
+        if m.group("rangeStart") and m.group("rangeEnd"):
+            start, end = int(m.group("rangeStart")) + 1, int(m.group("rangeEnd")) + 1
+        else:
+            start = 1
+            end = len(lines[line_no - 1]) + 1 if 0 < line_no <= len(lines) else 2
+        results.add(LintResult(m.group("message"), severity, line_no, start, line_no, end))
+    return results
+
+
+def lint_actionscript(request):
+    """koActionScriptLinter: mtasc -strict (actionScriptDefaultInterpreter)
+    on a copy in the file's directory, so its classes resolve."""
+    text = request.text
+    mtasc = request.prefs.get("actionScriptDefaultInterpreter") or ""
+    if not mtasc:
+        first = text.splitlines()[0] if text.splitlines() else ""
+        return [LintResult("Can't find an ActionScript interpreter", SEV_WARNING,
+                           1, 1, 1, 1 + len(first))]
+    cwd = request.cwd
+    tmp_path = None
+    if cwd:
+        tmp_path = os.path.join(cwd, "tmp_ko_aslint_qtedit.as")
+        try:
+            with open(tmp_path, "wb") as f:
+                f.write(text.encode("utf-8"))
+        except OSError:
+            tmp_path = None
+    if tmp_path is None:
+        fd, tmp_path = tempfile.mkstemp(suffix=".as")
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode("utf-8"))
+        cwd = os.path.dirname(tmp_path)
+    try:
+        name = os.path.basename(tmp_path)
+        code, _out, err = _run([mtasc, "-strict", name], cwd=cwd, env=_user_env(request.prefs))
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+    return actionscript_results(err, name, text, code)
+
+
+def _js_linters():
+    from qtedit import js_linters
+    return js_linters
+
+
+def _all_of(*linters):
+    """The terminal linters of one language, merged (koLintService's
+    aggregation of a language's "&type=" linters)."""
+    def lint(request):
+        results = LintResults()
+        for linter in linters:
+            results.extend(linter(request) or [])
+        return results
+    return lint
+
+
 _LINTERS = {
     "Python": PythonLinter("Python"),
     "Python3": PythonLinter("Python3"),
@@ -718,13 +921,19 @@ _LINTERS = {
     "XSLT": lint_xml,
     "XUL": lint_xml,
     "MXML": lint_xml,
-    "Perl": lint_perl,
+    "Perl": _all_of(lint_perl, lint_perl_critic),
     "Ruby": lint_ruby,
     "PHP": lambda request: _template_lint().lint_php(request),
     "Bash": lint_bash,
     "Lua": lint_lua,
-    "JavaScript": lint_javascript,
-    "Node.js": lint_javascript,
+    "JavaScript": _all_of(lint_javascript, lambda r: _js_linters().lint_eslint(r)),
+    "Node.js": _all_of(lint_javascript, lambda r: _js_linters().lint_eslint(r)),
+    "JSX": _all_of(lambda r: _js_linters().lint_jsxhint(r), lambda r: _js_linters().lint_eslint(r)),
+    "CoffeeScript": lambda r: _js_linters().lint_coffeescript(r),
+    "TypeScript": lambda r: _js_linters().lint_typescript(r),
+    "Komodo Snippet": lambda r: _js_linters().lint_snippet(r),
+    "Go": lint_go,
+    "ActionScript": lint_actionscript,
     "CSS": lint_css,
     "Less": lint_less,
     "SCSS": lint_scss,

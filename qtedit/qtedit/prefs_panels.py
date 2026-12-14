@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QListWidget,
     QInputDialog,
@@ -100,6 +101,12 @@ SUPPORTED_PREFS = {
     "perl_lintOption_includeCurrentDirForLinter", "ruby_lintOption", "lintWithJSHint",
     "lint_css_komodo_parser_enabled", "lessLinterType", "sassLinterType", "scssLinterType",
     "lintHTMLTidy", "lintHTML5Lib", "tidy_errorlevel", "tidy_accessibility", "tidy_configpath",
+    "lessDefaultInterpreter", "sassDefaultInterpreter", "scssDefaultInterpreter",
+    # js_linters.py
+    "lint_coffee_script", "lint_typescript", "tslintConfigFile",
+    "lint_eslint_enabled", "eslint_binary", "eslint_config",
+    "perl_lintOption_perlCriticLevel", "perlcritic_checking_rcfile",
+    "golangDefaultLocation",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -423,13 +430,18 @@ class Panel(QWidget):
     def _build_children(self, node, layout, vertical):
         for child in node.get("children", []):
             attrs = child.get("attrs", {})
-            if attrs.get("hidden") == "true" or attrs.get("collapsed") == "true":
+            if attrs.get("hidden") == "true":
                 continue
             if not self._shown_in_context(attrs):
                 continue
+            collapsed = attrs.get("collapsed") == "true"
+            if collapsed and not attrs.get("id"):
+                continue  # nothing a panel script could show again
             item = self._build(child)
             if item is None:
                 continue
+            if collapsed and isinstance(item, QWidget):
+                item.setVisible(False)  # XUL collapsed: there, not shown
             flex = int(re.match(r"\d*", attrs.get("flex", "")).group(0) or 0)
             if isinstance(item, int):  # spacing
                 layout.addSpacing(item) if item >= 0 else layout.addStretch(flex or 1)
@@ -1011,6 +1023,7 @@ class SyntaxCheckingPanelScript(QObject):
             use.toggled.connect(self.update_enabling)
 
     def loaded(self):
+        self.hook_browse_buttons()
         language = self.panel.current_language
         if self.langlist is not None and language:
             self.langlist.setValue(language)
@@ -1025,6 +1038,89 @@ class SyntaxCheckingPanelScript(QObject):
             binding = next((b for b in self.panel.bindings if b.widget is widget), None)
             if widget is not None and (binding is None or binding.supported):
                 widget.setEnabled(on)
+
+    def hook_browse_buttons(self):
+        """The Browse buttons (loadPylintRcfile, browseForESLinter,
+        loadTidyConfigFile, ...): a file picker for the text box next to
+        them, when qtedit uses that box's pref."""
+        if self.deck is None:
+            return
+        boxes = {b.widget: b for b in self.panel.bindings
+                 if isinstance(b.widget, QLineEdit) and b.supported}
+        for layout in self.deck.findChildren(QLayout):
+            items = [layout.itemAt(i).widget() for i in range(layout.count())]
+            edits = [w for w in items if w in boxes]
+            if len(edits) != 1:
+                continue
+            for button in items:
+                if (isinstance(button, QPushButton) and not button.isEnabled()
+                        and button.toolTip() == NOT_SUPPORTED_TIP):
+                    button.setEnabled(True)
+                    button.setToolTip("")
+                    button.clicked.connect(lambda _=False, edit=edits[0]: self.browse_into(edit))
+
+    def browse_into(self, edit):
+        """ko.filepicker.browseForFile from the box's current directory."""
+        current = edit.text()
+        start = os.path.dirname(current) if current else ""
+        path, _ = QFileDialog.getOpenFileName(self.panel, "Browse", start)
+        if path:
+            edit.setText(path)
+
+    def tool_setup(self, check_id, failure_id, tool, message):
+        """CoffeeScriptInfo / TypeScriptInfo.updateUI: the checkbox is
+        unchecked and disabled, with the failure note, when the tool
+        isn't on PATH."""
+        from qtedit import linters
+        check = self.panel.elements.get(check_id)
+        if check is None:
+            return
+        have = bool(linters._which(tool, self.panel.prefs)) if self.panel.prefs else False
+        failure = self.panel.elements.get(failure_id)
+        if not have:
+            check.setChecked(False)
+            check.setEnabled(False)
+        if failure is not None:
+            failure.setVisible(not have)
+            if not have and hasattr(failure, "setText"):
+                failure.setText(message)
+
+    def typescript_setup(self):
+        self.tool_setup("lint_typescript", "lint_typescript_failure", "tslint",
+                        "Can't find tslint, update the PATH to include it, and restart Komodo")
+        check = self.panel.elements.get("lint_typescript")
+        box = self.panel.elements.get("tslintPrefsVbox")
+        if check is not None and box is not None:
+            if not hasattr(check, "_ko_ts_hooked"):
+                check._ko_ts_hooked = True
+                check.toggled.connect(lambda on: box.setVisible(on))
+            box.setVisible(check.isChecked())
+
+    def perl_setup(self):
+        """perlInfo.setPerlCriticSection: the level and its rcfile only
+        with Perl::Critic and criticism installed."""
+        from qtedit import linters
+        e = self.panel.elements
+        prefs = self.panel.prefs
+        perl = linters._executable(prefs, "perlDefaultInterpreter", "perl") if prefs else None
+        have = bool(perl) and linters.perl_critic_status(perl)[0]
+        for name in ("perl_lintOptions_perlCriticBox_label", "perl_lintOption_perlCriticLevel"):
+            widget = e.get(name)
+            if widget is not None:
+                widget.setEnabled(have)
+        note = e.get("perl_lintOption_perlCriticEnableNote")
+        if note is not None:
+            note.setVisible(not have)
+        level = e.get("perl_lintOption_perlCriticLevel")
+        box = e.get("perlcritic_vbox_rcfile")
+        if box is not None:
+            def update(*_args):
+                value = level.currentData() if hasattr(level, "currentData") else None
+                box.setVisible(have and value not in (None, "off"))
+            if level is not None and not hasattr(level, "_ko_critic_hooked"):
+                level._ko_critic_hooked = True
+                level.currentIndexChanged.connect(update)
+            update()
 
     # pythonInfo's pylintStatusByExecutable and friends: (exe, module) -> bool.
     _module_status = {}
@@ -1091,6 +1187,13 @@ class SyntaxCheckingPanelScript(QObject):
         pages = self.deck.pages
         if language in ("Python", "Python3"):
             self.python_setup(language)
+        elif language == "CoffeeScript":
+            self.tool_setup("lint_coffee_script", "lint_coffee_failure", "coffee",
+                            "Can't find CoffeeScript, update the PATH to include it, and restart Komodo")
+        elif language == "TypeScript":
+            self.typescript_setup()
+        elif language == "Perl":
+            self.perl_setup()
         for name in (language, self.MAPPED_NAMES.get(language)):
             if name and f"langSyntaxCheck-{name}" in pages:
                 self.deck.setCurrentWidget(pages[f"langSyntaxCheck-{name}"])

@@ -34,6 +34,11 @@ DEFAULT_PREFS = {
     # (lint_css_mozilla_parser_enabled), which qtedit doesn't have; its own
     # parser, off by default there, stands in (linters.lint_css).
     "lint_css_komodo_parser_enabled": True,
+    # ESLint's prefs, which Komodo's prefs.p.xml didn't declare (the add-on
+    # it came from read them with defaults: koESLintLinter.py).
+    "lint_eslint_enabled": False,
+    "eslint_binary": "",
+    "eslint_config": "",
 }
 
 # Defaults add-ons declare (prefs.xml / install.rdf's default prefs),

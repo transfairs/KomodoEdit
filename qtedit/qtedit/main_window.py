@@ -1838,6 +1838,13 @@ class MainWindow(QMainWindow):
             f"{os.path.basename(path)}: Debuggee exited with code {exit_code}", 5000
         )
 
+    def current_project_dir(self):
+        """koProject.liveDirectory: the current project's base directory
+        (its import directory), or None."""
+        if self._project is None:
+            return None
+        return project_model.import_dir(self._project)
+
     def _default_search_dir(self):
         if self._project is not None:
             return self._project.base_dir

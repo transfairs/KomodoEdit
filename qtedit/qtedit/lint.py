@@ -53,6 +53,12 @@ LINT_PREFS = {
     "scssLinterType": ["SCSS"], "scssDefaultInterpreter": ["SCSS"],
     "lessLinterType": ["Less"], "lessDefaultInterpreter": ["Less"],
     "lint_css_komodo_parser_enabled": ["CSS", "SCSS", "Less"],
+    "lint_coffee_script": ["CoffeeScript"], "lint_typescript": ["TypeScript"],
+    "tslintConfigFile": ["TypeScript"], "lint_jsx": ["JSX"],
+    "lint_eslint_enabled": ["JavaScript", "Node.js", "JSX"],
+    "eslint_binary": ["JavaScript", "Node.js", "JSX"], "eslint_config": ["JavaScript", "Node.js", "JSX"],
+    "golangDefaultLocation": ["Go"], "actionScriptDefaultInterpreter": ["ActionScript"],
+    "perl_lintOption_perlCriticLevel": ["Perl"], "perlcritic_checking_rcfile": ["Perl"],
     "lintHTMLTidy": ["HTML", "XML", "HTML5"], "lintHTML5Lib": ["HTML5"],
     "defaultHTMLDecl": ["HTML", "XML", "HTML5"], "tidy_errorlevel": ["HTML", "XML", "HTML5"],
     "tidy_accessibility": ["HTML", "XML", "HTML5"], "tidy_configpath": ["HTML", "XML", "HTML5"],
@@ -267,6 +273,8 @@ class LintRequest:
         # [(start, end, sub-language)] of a UDL buffer, for the HTML
         # aggregator (html_lint.language_segments).
         self.segments = None
+        # The current project's base directory (ESLint runs there).
+        self.project_dir = None
 
 
 def passes_generic_check(request):
@@ -387,6 +395,9 @@ class LintBuffer(QObject):
                               self._prefs(), eol_of(self.view), always)
         from qtedit import html_lint
         request.segments = html_lint.language_segments(self.view)
+        window = self.view.window()
+        project_dir = getattr(window, "current_project_dir", None)
+        request.project_dir = project_dir() if callable(project_dir) else None
         self._pending = self._last_request = request
         service().add(request)
 
