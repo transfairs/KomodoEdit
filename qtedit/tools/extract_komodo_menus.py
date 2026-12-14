@@ -14,7 +14,9 @@ menubar:
   lines, merged by id with insertbefore/insertafter/position, recursively
 
 The installed files are already preprocessed for Linux, so no #if handling
-is needed. Shortcuts come from the keybinding scheme (Legacy.kkf by
+is needed, except that a self-built Komodo is a dev build: DEV_ONLY_OVERLAYS
+lists the overlays only BUILD_FLAVOUR == "dev" includes, which a released
+Komodo never shows. Shortcuts come from the keybinding scheme (Legacy.kkf by
 default, matching the keybinding-scheme pref), keyed by command id, the way
 ko.keybindings adds accelerator text to menu items at runtime.
 
@@ -43,6 +45,9 @@ MASTER = "chrome://komodo/content/komodo.xul"
 # Context menus (menupopup ids in komodo.xul) qtedit builds from the snapshot.
 CONTEXT_MENUS = ["tabContextMenu"]
 LOCALE = "en-US"
+# Overlays komodo.p.xul wraps in #if BUILD_FLAVOUR == "dev": the developer
+# Test menu (menu_developer_test) of Mozilla tools and UI test calls.
+DEV_ONLY_OVERLAYS = {"chrome://komodo/content/test/overlay.xul"}
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 _ENTITY_DECL_RE = re.compile(
@@ -242,7 +247,7 @@ class Document:
 
     def _apply_overlays(self, url, pi_hrefs):
         for href in list(pi_hrefs) + self.registry.overlays.get(url, []):
-            if href in self._applied:
+            if href in self._applied or href in DEV_ONLY_OVERLAYS:
                 continue
             self._applied.add(href)
             try:

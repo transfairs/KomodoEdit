@@ -72,7 +72,7 @@ class SnapshotTestCase(unittest.TestCase):
         labels = [m["label"] for m in load_menus() if not m.get("hidden")]
         self.assertEqual(
             labels,
-            ["File", "Edit", "Code", "Navigation", "View", "Project", "Tools", "Help", "Test"],
+            ["File", "Edit", "Code", "Navigation", "View", "Project", "Tools", "Help"],
         )
 
     def test_tab_context_menu_order(self):
