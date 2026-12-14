@@ -106,7 +106,6 @@ SUPPORTED_PREFS = {
     "lint_coffee_script", "lint_typescript", "tslintConfigFile",
     "lint_eslint_enabled", "eslint_binary", "eslint_config",
     "perl_lintOption_perlCriticLevel", "perlcritic_checking_rcfile",
-    "golangDefaultLocation",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
