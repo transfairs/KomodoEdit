@@ -63,6 +63,7 @@ from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
+from qtedit import commando, commando_scopes
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
 from qtedit import find_in_files
 from qtedit.prefs import PrefSet, get_document_store, get_global_prefs
@@ -105,6 +106,8 @@ MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
 OPEN_FILES_PREF = windows.PREF
 # ko.widgets.unload's layout: {pane id: [widget ids]}.
+COMMANDO_SCOPES = ("scope-combined", "scope-combined-toolscmds", "scope-files",
+                   "scope-openfiles", "scope-commands")
 PANE_LAYOUT_PREF = "ui.paneLayout"
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},
@@ -357,7 +360,8 @@ class MainWindow(QMainWindow):
         # Keybindings of commands that have no menu item.
         self._window_shortcuts = {}
         for command_id in ("cmd_findPrevious", "cmd_viewBottomPane", "cmd_focusEditor",
-                           "cmd_reopenLastClosedTab"):
+                           "cmd_reopenLastClosedTab", "cmd_focusQuickCommando",
+                           *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
         self._apply_keybindings()
@@ -599,6 +603,14 @@ class MainWindow(QMainWindow):
             "cmd_focusEditor": Command(self._return_focus_to_editor),
             # View
             "cmd_CustomizeToolbars": Command(self.customize),
+            # Commando
+            "cmd_showCommando": Command(lambda: self.commando().toggle()),
+            "menu_show_commando": Command(lambda: self.commando().toggle()),
+            "cmd_focusQuickCommando": Command(lambda: self.commando().show_commando(quick=True)),
+            "cmd_commandoClearCache": Command(lambda: self.commando().clear_cache()),
+            "cmd_commandoPrefs": Command(lambda: self.open_preferences("commandoItem")),
+            **{f"cmd_{scope_id}": Command(lambda scope_id=scope_id: self.commando().toggle(scope_id))
+               for scope_id in COMMANDO_SCOPES},
             "cmd_toggleToolbars": Command(
                 lambda: self._toolbar.setVisible(not self._toolbar.isVisible()),
                 checked=lambda: self._toolbar.isVisible()),
@@ -817,6 +829,17 @@ class MainWindow(QMainWindow):
         debug_menu.addAction(self._stop_debug_action)
         return debug_menu
 
+    def commando(self):
+        """This window's Commando panel, made on first use."""
+        if getattr(self, "_commando", None) is None:
+            self._commando = commando.Commando(self, get_global_prefs(), commando_scopes.default_scopes())
+        return self._commando
+
+    def command_keys(self, command_id):
+        """The command's first keybinding, as a QKeySequence string."""
+        labels = keybindings.current().active_keys(command_id)
+        return keybindings.to_qt(labels[0]).toString() if labels else ""
+
     def _build_toolbar(self):
         """#main-toolboxrow: Komodo's standard toolbar buttons and the
         workspace pane toggles, each with the glyph its CSS class or id
@@ -832,6 +855,8 @@ class MainWindow(QMainWindow):
         }, parent=self)
         self._toolbar = toolbar
         self.status_bar.messageChanged.connect(toolbar.notification_box.show_message)
+        toolbar.notification_box.set_default_text("Go to Anything")
+        toolbar.notification_box.clicked.connect(lambda: self.commando().show_commando(quick=True))
         # #unifiedMenuButton: the menus in one popup while the menubar is hidden.
         self._unified_menu = QMenu(self)
         self._unified_menu.aboutToShow.connect(self._fill_unified_menu)

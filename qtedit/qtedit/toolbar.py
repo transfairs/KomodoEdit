@@ -162,15 +162,38 @@ class NotificationBox(QFrame):
         self.setFixedHeight(32)
         self.setMinimumWidth(120)
         textbox = "#notification-widget #notification-widget-textbox"
-        label = f'{textbox} label[anonid="notification-widget-text"]'
+        label = f'#komodo_main {textbox} label[anonid="notification-widget-text"]'
+        from qtedit.skin import qss
+        font_size = _css(label, "font-size", "1.2rem")
+        font_px = round(float(font_size[:-3]) * qss.rem_px()) if font_size.endswith("rem") else 14
         self.setStyleSheet(
             f"QFrame#notification-widget-textbox {{ background: {_css(textbox, 'background', '#ffffff')};"
             f" border-radius: {_css(textbox, 'border-radius', '2px')}; }}"
-            f" QLabel {{ color: {_css(label, 'color', '#28282e')}; background: transparent; }}")
+            f" QLabel {{ color: {_css(label, 'color', '#28282e')}; background: transparent;"
+            f" font-size: {font_px}px; }}")
+
+    clicked = Signal()
+
+    _default_text = ""
+
+    def set_default_text(self, text):
+        """#notification-widget-default-text: shown while there is no
+        message (Commando sets "Go to Anything")."""
+        self._default_text = text
+        if not self.label.text():
+            self.label.setText(text)
+        self.label.setCursor(Qt.CursorShape.IBeamCursor)
 
     def show_message(self, text):
-        self.label.setText(text)
+        self.label.setText(text or self._default_text)
         self.label.setToolTip(text)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
 
 class KomodoToolbar(QToolBar):

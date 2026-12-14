@@ -134,3 +134,71 @@ def svg_icon(filename):
     needed here)."""
     path = os.path.join(TOOLBOX_SVG_DIR, filename)
     return QIcon(path) if os.path.isfile(path) else QIcon()
+
+
+FONTAWESOME_DIR = os.path.join(KOMODO_ROOT, "src", "modules", "fontawesome", "content")
+ICOMOON_JAR = os.path.join(KOMODO_ROOT, "src", "modules", "icomoon", "content", "icons.jar")
+FUGUE_XPI = os.path.join(KOMODO_ROOT, "src", "images", "fugue", "fugue.xpi")
+_svg_cache = {}
+
+
+def _svg_source(kind, name):
+    """The SVG text of a koicon://ko-svg/chrome/<kind>/skin/<name>.svg."""
+    import zipfile
+    try:
+        if kind == "fontawesome":
+            with open(os.path.join(FONTAWESOME_DIR, f"{name}.svg"), encoding="utf-8") as f:
+                return f.read()
+        with zipfile.ZipFile(ICOMOON_JAR) as jar:
+            return jar.read(f"skin/{name}.svg").decode("utf-8")
+    except (OSError, KeyError):
+        return None
+
+
+def ko_svg(kind, name, size=16, color=None):
+    """sdk/icons.js ko-svg handler: a fontawesome or icomoon SVG at size,
+    filled with color (the ?scheme-color= of the URI)."""
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtSvg import QSvgRenderer
+    color = QColor(color or "#ffffff")
+    key = (kind, name, size, color.name(QColor.NameFormat.HexArgb))
+    if key in _svg_cache:
+        return _svg_cache[key]
+    text = _svg_source(kind, name)
+    if text is None:
+        return QIcon()
+    if 'fill="#000000"' in text:
+        text = text.replace('fill="#000000"', f'fill="{color.name()}"')
+    else:
+        text = re.sub(r"<svg\b", f'<svg fill="{color.name()}"', text, count=1)
+    ratio = max(1.0, QGuiApplication.primaryScreen().devicePixelRatio()) if QGuiApplication.primaryScreen() else 1.0
+    pixmap = QPixmap(int(size * ratio), int(size * ratio))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(QByteArray(text.encode("utf-8"))).render(painter, QRectF(0, 0, pixmap.width(), pixmap.height()))
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    icon = QIcon(pixmap)
+    _svg_cache[key] = icon
+    return icon
+
+
+def fugue(name):
+    """chrome://fugue/skin/icons/<name>.png (fugue.jar inside fugue.xpi)."""
+    import io
+    import zipfile
+    key = ("fugue", name)
+    if key in _svg_cache:
+        return _svg_cache[key]
+    icon = QIcon()
+    try:
+        with zipfile.ZipFile(FUGUE_XPI) as xpi:
+            with zipfile.ZipFile(io.BytesIO(xpi.read("fugue.jar"))) as jar:
+                pixmap = QPixmap()
+                pixmap.loadFromData(jar.read(f"skin/icons/{name}.png"))
+                icon = QIcon(pixmap)
+    except (OSError, KeyError, zipfile.BadZipFile):
+        pass
+    _svg_cache[key] = icon
+    return icon

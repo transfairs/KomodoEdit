@@ -1,0 +1,272 @@
+import os
+import tempfile
+import time
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEventLoop, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtCore import QEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QTabWidget, QWidget  # noqa: E402
+
+from qtedit import commando, commando_scopes  # noqa: E402
+from qtedit.commando import Result  # noqa: E402
+from qtedit.menus import Command  # noqa: E402
+from qtedit.prefs import PrefSet  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+
+def spin(ms):
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def wait_for(condition, timeout=3000):
+    deadline = time.monotonic() + timeout / 1000
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        spin(20)
+    return condition()
+
+
+class FakePlaces:
+    def __init__(self, path):
+        self.path = path
+
+    def place(self):
+        return self.path
+
+
+class FakeTab(QWidget):
+    def __init__(self, title, path):
+        super().__init__()
+        self.tab_title = title
+        self.filepath = path
+
+
+class FakeWindow(QWidget):
+    def __init__(self, root):
+        super().__init__()
+        self._project = None
+        self._places = FakePlaces(root)
+        self.tabs = QTabWidget(self)
+        self.ran = []
+        self.opened = []
+        self._commands = {
+            "cmd_save": Command(lambda: self.ran.append("cmd_save")),
+            "cmd_saveAll": Command(lambda: self.ran.append("cmd_saveAll")),
+        }
+
+    def _komodo_commands(self):
+        return self._commands
+
+    def _run_command_id(self, command_id):
+        self._commands[command_id].run()
+
+    def _editor(self):
+        return None
+
+    def open_file(self, path):
+        self.opened.append(path)
+
+
+class HelpersTestCase(unittest.TestCase):
+    def test_match_score_needs_every_word(self):
+        self.assertEqual(commando_scopes.match_score("/p/src/main.py", "/src/main.py", ["main", "zzz"], 75), 0)
+        self.assertGreater(commando_scopes.match_score("/p/src/main.py", "/src/main.py", ["main"], 75), 0)
+
+    def test_match_score_prefers_basename_start(self):
+        a = commando_scopes.match_score("/p/src/main.py", "/src/main.py", ["main"], 75)
+        b = commando_scopes.match_score("/p/src/domain.py", "/src/domain.py", ["main"], 75)
+        self.assertGreater(a, b)
+        self.assertLessEqual(a, 75)
+
+    def test_openfiles_weight(self):
+        self.assertIsNone(commando_scopes.openfiles_weight("/src/a.py", "a.py", ["zz"]))
+        filename_hit = commando_scopes.openfiles_weight("/src/main.py", "main.py", ["main"])
+        dir_hit = commando_scopes.openfiles_weight("/main/x.py", "x.py", ["main"])
+        self.assertEqual(filename_hit, 80)
+        self.assertAlmostEqual(dir_hit, 72)
+        self.assertEqual(commando_scopes.openfiles_weight("/a", "a", [""]), 72)  # indexOf("") is 0, not after the slash
+
+    def test_highlight_runs(self):
+        self.assertEqual(commando.highlight_runs("General: Save All", ["save"]),
+                         [("General: ", False), ("Save", True), (" All", False)])
+        self.assertEqual(commando.highlight_runs("abc", []), [("abc", False)])
+
+    def test_filter_and_sort(self):
+        results = [Result(id=1, name="Open", weight=50), Result(id=2, name="Favourite", weight=40),
+                   Result(id=3, name="beta"), Result(id=4, name="alpha", favourite=True)]
+        self.assertEqual([r.id for r in commando.filter_results(results, "fav")], [2])
+        self.assertEqual([r.id for r in commando.sort_results(results)], [4, 1, 2, 3])
+        self.assertEqual([r.name for r in commando.sort_results(results[2:3] + results[:0] +
+                                                                [Result(id=5, name="Alpha")], True)],
+                         ["Alpha", "beta"])
+
+
+class FileSearchTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        os.makedirs(os.path.join(root, "src", "sub"))
+        os.makedirs(os.path.join(root, ".git"))
+        for rel in ("src/main.py", "src/sub/helper.py", "README.md", "src/main.pyc", ".git/main"):
+            with open(os.path.join(root, rel), "w") as f:
+                f.write("x")
+        self.root = root
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_search(self, query, **opts):
+        rows = []
+        done = []
+        options = {"maxresults": 50, "excludes": ["*.pyc", ".git"], "includes": [], "recursive": True}
+        options.update(opts)
+        search = commando_scopes.FileSearch(commando_scopes._DirCache(), query, [self.root], options,
+                                            rows.extend, lambda: done.append(True))
+        search.run()
+        self.assertTrue(done)
+        return rows
+
+    def test_finds_by_words_and_skips_excludes(self):
+        names = [row[0] for row in self.run_search("main")]
+        self.assertEqual(names, ["main.py"])
+        name, path, kind, prefix, description, weight = self.run_search("main")[0]
+        self.assertEqual(path, os.path.join(os.path.realpath(self.root), "src", "main.py"))
+        self.assertEqual(kind, "file")
+        self.assertEqual(prefix, os.path.basename(self.root))
+        self.assertEqual(description, "/src/main.py")
+
+    def test_empty_query_lists_one_level(self):
+        rows = self.run_search("", recursive=False)
+        self.assertEqual(sorted((r[0], r[2]) for r in rows), [("README.md", "file"), ("src", "dir")])
+
+    def test_max_results(self):
+        self.assertEqual(len(self.run_search("", maxresults=1)), 1)
+
+
+class CommandoTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        os.makedirs(os.path.join(root, "src"))
+        with open(os.path.join(root, "src", "main.py"), "w") as f:
+            f.write("x")
+        self.root = root
+        self.prefs = PrefSet()
+        self.window = FakeWindow(root)
+        self.window.tabs.addTab(FakeTab("main.py", os.path.join(root, "src", "main.py")), "main.py")
+        self.window.tabs.addTab(FakeTab("other.txt", "/elsewhere/other.txt"), "other.txt")
+        self.c = commando.Commando(self.window, self.prefs, commando_scopes.default_scopes())
+
+    def tearDown(self):
+        self.c.hide()
+        self.c.deleteLater()
+        self.window.deleteLater()
+        self.tmp.cleanup()
+
+    def names(self):
+        return [r.name for r in self.c._rendered]
+
+    def key(self, key, mods=Qt.KeyboardModifier.NoModifier, text=""):
+        event = QKeyEvent(QEvent.Type.KeyPress, key, mods, text)
+        return self.c._on_key_nav(event)
+
+    def test_everything_lists_scopes(self):
+        self.assertEqual(self.c.scope.id, "scope-combined")
+        self.c.show_commando()
+        self.assertTrue(wait_for(lambda: self.names() == ["Commands", "Files", "Open Files"]))
+        self.assertEqual([r.accesskey for r in self.c._rendered], ["C", "F", "O"])
+
+    def test_selecting_a_scope_result_selects_the_scope(self):
+        self.c.show_commando()
+        wait_for(lambda: self.c._rendered)
+        self.c.results.setCurrentRow(1)
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(self.c.scope.id, "scope-files")
+        # Escape goes back to the quick scope.
+        self.key(Qt.Key.Key_Escape)
+        self.assertEqual(self.c.scope.id, "scope-combined")
+
+    def test_commands_scope_runs_the_command(self):
+        self.c.show_commando("scope-commands")
+        self.c.search("save all")
+        self.assertTrue(wait_for(lambda: self.names() == ["General: Save All"]))
+        self.key(Qt.Key.Key_Return)
+        self.assertFalse(self.c.isVisible())
+        self.assertTrue(wait_for(lambda: self.window.ran == ["cmd_saveAll"]))
+
+    def test_open_files_scope(self):
+        self.c.show_commando("scope-openfiles")
+        self.assertTrue(wait_for(lambda: sorted(self.names()) == ["main.py", "other.txt"]))
+        self.c.search("main")
+        self.assertTrue(wait_for(lambda: self.names() == ["main.py"]))
+        result = self.c._rendered[0]
+        self.assertEqual(result.description, "/src/main.py")
+        self.assertEqual(result.description_prefix, os.path.basename(self.root))
+        self.window.tabs.setCurrentIndex(1)
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(self.window.tabs.currentIndex(), 0)
+
+    def test_files_scope_subscope_and_open(self):
+        self.c.show_commando("scope-files")
+        self.assertTrue(wait_for(lambda: self.names() == ["src"]))
+        self.key(Qt.Key.Key_Return)  # a directory: search inside it
+        self.assertEqual(self.c.subscope.name, "src")
+        self.assertTrue(wait_for(lambda: self.names() == ["main.py"]))
+        self.assertEqual(self.c._rendered[0].description_prefix, "src")
+        self.key(Qt.Key.Key_Left)  # back out
+        self.assertIsNone(self.c.subscope)
+        self.c.search("main")
+        self.assertTrue(wait_for(lambda: self.names() == ["main.py"]))
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(self.window.opened, [os.path.join(os.path.realpath(self.root), "src", "main.py")])
+
+    def test_everything_searches_all_scopes(self):
+        self.c.show_commando()
+        self.c.search("main")
+        self.assertTrue(wait_for(lambda: sorted((r.scope, r.name) for r in self.c._rendered) ==
+                                 [("scope-files", "main.py"), ("scope-openfiles", "main.py")]))
+        self.assertTrue(self.c.scope_filter.isVisibleTo(self.c))
+
+    def test_no_results(self):
+        self.c.show_commando("scope-commands")
+        self.c.search("zzzz")
+        self.assertTrue(wait_for(lambda: self.names() == ["No Results"]))
+        self.assertIsNone(self.c.selected_result())
+
+    def test_expand_and_favourite(self):
+        self.c.show_commando("scope-commands")
+        self.c.search("save all")
+        wait_for(lambda: self.names() == ["General: Save All"])
+        self.key(Qt.Key.Key_Right)
+        self.assertTrue(self.c.subscope.is_expanded)
+        self.assertTrue(wait_for(lambda: self.names() == ["Open", "Favourite"]))
+        self.c.results.setCurrentRow(1)
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(self.prefs.get(commando.FAVOURITES_PREF), ["cmd_saveAll"])
+        self.assertTrue(wait_for(lambda: self.names() == ["Open", "Un-Favourite"]))
+
+    def test_navigation_wraps(self):
+        self.c.show_commando()
+        wait_for(lambda: len(self.c._rendered) == 3)
+        self.key(Qt.Key.Key_Up)
+        self.assertEqual(self.c.results.currentRow(), 2)
+        self.key(Qt.Key.Key_Down)
+        self.assertEqual(self.c.results.currentRow(), 0)
+        self.assertEqual(self.c.tip_label.text(), "Commands - Run commands or invoke menu's")
+
+    def test_toggle_hides(self):
+        self.c.toggle()
+        self.assertTrue(self.c.isVisible())
+        self.c.toggle()
+        self.assertFalse(self.c.isVisible())
+
+
+if __name__ == "__main__":
+    unittest.main()
