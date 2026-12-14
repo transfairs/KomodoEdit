@@ -98,6 +98,7 @@ SUPPORTED_PREFS = {
     "lint_python3_with_pyflakes3", "pylint3_checking_rcfile", "pep83_checking_rcfile",
     "perl_lintOption", "perl_lintOption_disableBeginBlocks",
     "perl_lintOption_includeCurrentDirForLinter", "ruby_lintOption", "lintWithJSHint",
+    "lint_css_komodo_parser_enabled", "lessLinterType", "sassLinterType", "scssLinterType",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

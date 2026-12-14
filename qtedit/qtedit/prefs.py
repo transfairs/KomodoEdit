@@ -30,6 +30,10 @@ DEFAULT_PREFS = {
     "printHeaderFilepath": True,
     "printFooterPageNumber": True,
     "printFooterTimeStamp": True,
+    # Komodo checked CSS with Gecko's parser by default
+    # (lint_css_mozilla_parser_enabled), which qtedit doesn't have; its own
+    # parser, off by default there, stands in (linters.lint_css).
+    "lint_css_komodo_parser_enabled": True,
 }
 
 # Defaults add-ons declare (prefs.xml / install.rdf's default prefs),

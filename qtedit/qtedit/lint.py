@@ -49,6 +49,10 @@ LINT_PREFS = {
     "rubyDefaultInterpreter": ["Ruby"], "ruby_lintOption": ["Ruby"],
     "pythonExtraPaths": ["Python", "Django"], "python3ExtraPaths": ["Python3"],
     "perlExtraPaths": ["Perl"], "rubyExtraPaths": ["Ruby"], "phpExtraPaths": ["PHP"],
+    "sassLinterType": ["Sass"], "sassDefaultInterpreter": ["Sass"],
+    "scssLinterType": ["SCSS"], "scssDefaultInterpreter": ["SCSS"],
+    "lessLinterType": ["Less"], "lessDefaultInterpreter": ["Less"],
+    "lint_css_komodo_parser_enabled": ["CSS", "SCSS", "Less"],
 }
 
 

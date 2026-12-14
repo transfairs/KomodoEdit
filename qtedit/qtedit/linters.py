@@ -14,6 +14,8 @@ the view's lint error). They run on the lint worker thread.
   (luac -p): the interpreters' own checks.
 - JavaScript / Node.js: node --check, standing in for Komodo's bundled
   JSHint.
+- CSS, Less, SCSS and Sass (koCSSExLinter): Komodo's own CSS parser
+  (codeintel2's css_linter), or lessc and sass when installed.
 """
 import json
 import os
@@ -566,6 +568,147 @@ def lint_javascript(request):
     return results
 
 
+
+
+def css_parser_results(text, language):
+    """KoCommonCSSLintCode.lint_with_text: codeintel2's css_linter
+    (codeintel3/css_linter.py) on the text."""
+    from qtedit.codeintel3.css_linter import CSSLinter
+    lines = text.splitlines()
+    results = LintResults()
+    for r in CSSLinter().lint(text, language):
+        if r.line_start is None:
+            create_add_result(results, lines, r.status + 1, len(lines) - 1, r.message)
+        else:
+            results.add(LintResult(r.message, r.status + 1, r.line_start, r.col_start + 1,
+                                   r.line_end, r.col_end + 1))
+    return results
+
+
+def lint_css(request):
+    """KoCSSLinter (Komodo's parser, lint_css_komodo_parser_enabled). The
+    Mozilla parser Komodo also offered (lint_css_mozilla_parser_enabled,
+    on by default) is Gecko's, which qtedit doesn't have; qtedit turns
+    Komodo's parser on by default instead (prefs.DEFAULT_PREFS)."""
+    if not request.prefs.get("lint_css_komodo_parser_enabled", False):
+        return []
+    return css_parser_results(request.text, request.language)
+
+
+_LESS_ERROR = re.compile(r"^.*?Error:\s*(.*?)\s+in\s+.*?\s+on\s+line\s+(\d+),\s+column\s+(\d+)")
+_LESS_ERROR_OLD = re.compile(r"^.*?Error:\s*(.*?)\s+on\s+line\s+(\d+)\s+in\s")  # older versions
+
+
+def lint_less(request):
+    """KoLessLinter: lessLinterType none, builtin (Komodo's CSS parser)
+    or path: lessc (lessDefaultInterpreter, else on the PATH) under node,
+    else the parser. Komodo then switched the pref to builtin; qtedit
+    leaves the pref alone."""
+    prefs = request.prefs
+    kind = prefs.get("lessLinterType", "path")
+    if kind == "none":
+        return []
+    lessc = _executable(prefs, "lessDefaultInterpreter", "lessc") if kind != "builtin" else None
+    node = _executable(prefs, "nodejsDefaultInterpreter", "node", "nodejs") if lessc else None
+    if not (lessc and node):
+        return css_parser_results(request.text, "Less")
+    with _TempFile(request.text, ".less") as path:
+        _code, _out, err = _run([node, lessc, "--no-color", path], cwd=request.cwd,
+                                env=_user_env(prefs))
+    return less_output_results(err, request.text)
+
+
+def less_output_results(output, text):
+    lines = text.splitlines()
+    results = LintResults()
+    for line in output.splitlines():
+        m = _LESS_ERROR.match(line)
+        if m:
+            create_add_result(results, lines, SEV_ERROR, int(m.group(2)), m.group(1),
+                              column_start=int(m.group(3)))
+            continue
+        m = _LESS_ERROR_OLD.match(line)
+        if m:
+            create_add_result(results, lines, SEV_ERROR, int(m.group(2)), m.group(1))
+    return results
+
+
+_SASS_RUBY_LINE = re.compile(r"^\s*on line (\d+) of (.*)$")
+_SASS_RUBY_ERROR = re.compile(r"^(?:Syntax )?[eE]rror:\s*(.*)$")
+_SASS_RUBY_WARNING = re.compile(r"^WARNING on line (\d+) of (.*)$")
+# Dart Sass, today's sass: "Error: <message>" ... "  <file> <line>:<col>  root stylesheet"
+_SASS_DART_LOCATION = re.compile(r"^\s+\S.*?\s(\d+):(\d+)\s+\S")
+
+
+def sass_output_results(output, text, cmd):
+    """KoSCSSCommonLinter's parsing of Ruby Sass's messages, and Dart
+    Sass's (Error:/Warning: with a "<file> <line>:<column>" line after
+    the code excerpt)."""
+    lines = text.splitlines()
+    results = LintResults()
+    out_lines = output.splitlines()
+    prev = ""
+    pending = None  # Dart Sass: (severity, message) until its location line
+    for i, line in enumerate(out_lines):
+        w = _SASS_RUBY_WARNING.match(line)
+        if w:
+            message = out_lines[i + 1].strip() if i + 1 < len(out_lines) else ""
+            create_add_result(results, lines, SEV_WARNING, int(w.group(1)), f"{cmd}: {message}")
+        m = _SASS_RUBY_LINE.match(line)
+        if m:
+            m2 = _SASS_RUBY_ERROR.match(prev)
+            severity, message = (SEV_ERROR, m2.group(1)) if m2 else (SEV_WARNING, prev)
+            create_add_result(results, lines, severity, int(m.group(1)), f"{cmd}: {message}")
+            pending = None
+            continue
+        if line.startswith("Error: "):
+            pending = (SEV_ERROR, line[len("Error: "):])
+        elif line.startswith("Warning: ") or line.startswith("Deprecation Warning"):
+            pending = (SEV_WARNING, line.split(": ", 1)[-1])
+        elif pending is not None:
+            d = _SASS_DART_LOCATION.match(line)
+            if d:
+                create_add_result(results, lines, pending[0], int(d.group(1)), f"{cmd}: {pending[1]}",
+                                  column_start=int(d.group(2)))
+                pending = None
+        if not w:
+            prev = line
+    return results
+
+
+def _lint_sass(request, cmd, language):
+    """KoSCSSLinter / KoSassLinter: <cmd>LinterType none, builtin
+    (Komodo's CSS parser) or path: the sass command (Ruby Sass's scss
+    and sass -c, or Dart Sass's sass), else the parser."""
+    prefs = request.prefs
+    kind = prefs.get(f"{cmd}LinterType", "path")
+    if kind == "none":
+        return []
+    exe = None
+    if kind != "builtin":
+        exe = _executable(prefs, f"{cmd}DefaultInterpreter", cmd, "sass")
+    if not exe:
+        return css_parser_results(request.text, language)
+    _code, out, _err = _run([exe, "--version"], env=_user_env(prefs))
+    dart = bool(re.match(r"^\d+\.\d+", out.strip())) and "Ruby" not in out
+    suffix = ".sass" if language == "Sass" else ".scss"
+    with _TempFile(request.text, suffix) as path:
+        if dart:
+            argv = [exe, "--no-source-map", "--no-unicode", "--load-path", request.cwd or ".", path]
+        else:
+            argv = [exe, "-I", request.cwd or ".", "-c", path]
+        _code, _out, err = _run(argv, cwd=request.cwd, env=_user_env(prefs))
+    return sass_output_results(err, request.text, cmd)
+
+
+def lint_scss(request):
+    return _lint_sass(request, "scss", "SCSS")
+
+
+def lint_sass(request):
+    return _lint_sass(request, "sass", "Sass")
+
+
 _LINTERS = {
     "Python": PythonLinter("Python"),
     "Python3": PythonLinter("Python3"),
@@ -581,6 +724,10 @@ _LINTERS = {
     "Lua": lint_lua,
     "JavaScript": lint_javascript,
     "Node.js": lint_javascript,
+    "CSS": lint_css,
+    "Less": lint_less,
+    "SCSS": lint_scss,
+    "Sass": lint_sass,
 }
 
 

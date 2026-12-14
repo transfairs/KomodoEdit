@@ -209,3 +209,48 @@ class LintBufferTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CSSLintersTestCase(unittest.TestCase):
+    """koCSSExLinter: Komodo's CSS parser (codeintel2's css_linter, see
+    test_csslint.py) for CSS, and as the fallback for Less, SCSS and Sass
+    without lessc or sass."""
+
+    def test_css_with_komodo_parser_by_default(self):
+        results, error = run("CSS", "a { color: red; }\n.b { width: 10qq; }\n")
+        self.assertIsNone(error)
+        self.assertEqual(summary(results), [
+            ("got an unsupported or unrecognized numeric unit: 'qq'", lint.SEV_ERROR, 2, 15, 2, 17)])
+
+    def test_css_parser_off(self):
+        results, _error = run("CSS", "a { color: red; ", prefs(lint_css_komodo_parser_enabled=False))
+        self.assertEqual(summary(results), [])
+
+    def test_error_at_end_of_file(self):
+        results, _error = run("CSS", "a {\n  color: red;\n\n")
+        self.assertEqual([(r.description, r.line_start) for r in results],
+                         [("expecting '}', hit end of file, reached end of file", 2)])  # Komodo's wording
+
+    def test_less_and_scss_fall_back_to_the_parser(self):
+        p = prefs(lessLinterType="builtin", scssLinterType="builtin")
+        for language in ("Less", "SCSS"):
+            results, _error = run(language, ".a { width: 10qq; }\n", p)
+            self.assertEqual([r.line_start for r in results], [1], language)
+        results, _error = run("Less", ".a { width: 10qq; }\n", prefs(lessLinterType="none"))
+        self.assertEqual(summary(results), [])
+
+    def test_less_output(self):
+        text = "a {\n  b: c\n}\n"
+        output = "ParseError: Unrecognised input in /tmp/x.less on line 2, column 3:\n1 a {\n"
+        self.assertEqual(summary(linters.less_output_results(output, text)),
+                         [("Unrecognised input", lint.SEV_ERROR, 2, 3, 2, 7)])
+
+    def test_sass_output(self):
+        text = "a {\n  b: c\n  d: e;\n}\n"
+        ruby = "Syntax error: Invalid CSS after \"c\": expected \";\"\n        on line 2 of /tmp/x.scss\n"
+        self.assertEqual(summary(linters.sass_output_results(ruby, text, "scss")),
+                         [("scss: Invalid CSS after \"c\": expected \";\"", lint.SEV_ERROR, 2, 1, 2, 7)])
+        dart = ("Error: expected \";\".\n  ,\n2 |   b: c\n  |       ^\n  '\n"
+                "  /tmp/x.scss 2:7  root stylesheet\n")
+        self.assertEqual(summary(linters.sass_output_results(dart, text, "scss")),
+                         [("scss: expected \";\".", lint.SEV_ERROR, 2, 7, 2, 7)])

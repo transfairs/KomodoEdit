@@ -40,6 +40,9 @@ class PropertySet:
     def __getitem__(self, name):
         return self._props.get(name, "")
 
+    def __setitem__(self, name, value):
+        self._props[name] = value
+
 
 class WordList:
     """Real SilverCity.WordList also accepts a .lexres file path (for UDL
@@ -57,7 +60,11 @@ def find_lexer_module_by_id(lexer_id):
     if lexer_id == ScintillaConstants.SCLEX_PYTHON:
         from .python_lexer import PygmentsPythonLexerModule
         return PygmentsPythonLexerModule()
+    if lexer_id == ScintillaConstants.SCLEX_CSS:
+        # LexCSS.cxx in Python, for codeintel2's css_linter.
+        from .css_lexer import CSSLexerModule
+        return CSSLexerModule()
     raise NotImplementedError(
-        "SilverCity shim only implements SCLEX_PYTHON (lexer id %r requested) "
+        "SilverCity shim only implements SCLEX_PYTHON and SCLEX_CSS (lexer id %r requested) "
         "-- see the codeintel Python-3 port's scope in the plan doc" % (lexer_id,)
     )
