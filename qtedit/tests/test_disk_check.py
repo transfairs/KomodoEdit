@@ -87,6 +87,58 @@ class ClassifyTestCase(unittest.TestCase):
         self.assertFalse(editor.modify())
 
 
+class RemoteClassifyTestCase(unittest.TestCase):
+    """checkNetworkDiskFile: remote files are compared by their stats."""
+
+    def setUp(self):
+        from unittest import mock
+        from qtedit import remotefiles
+        self.stats = {}
+
+        class Service:
+            def stat(_self, uri):
+                value = self.stats[uri]
+                if isinstance(value, Exception):
+                    raise value
+                return value
+        patcher = mock.patch.object(remotefiles, "service", lambda: Service())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.editor = CodeEditor()
+        self.addCleanup(self.editor.deleteLater)
+        self.editor.filepath = "sftp://host/x.txt"
+
+    def info(self, mtime, size=3):
+        from qtedit.remotefiles import RemoteInfo
+        return RemoteInfo(name="x.txt", path="/x.txt", mtime=mtime, size=size)
+
+    def test_off_by_default(self):
+        self.stats["sftp://host/x.txt"] = self.info(1)
+        disk_check.note_disk_state(self.editor)
+        self.assertIsNone(self.editor.disk_md5)
+        self.stats["sftp://host/x.txt"] = self.info(2)
+        self.assertEqual(disk_check.classify([self.editor]), ([], [], []))
+
+    def test_changed_and_removed(self):
+        self.stats["sftp://host/x.txt"] = self.info(1)
+        disk_check.note_disk_state(self.editor, True)
+        self.assertEqual(disk_check.classify([self.editor], True), ([], [], []))
+        self.stats["sftp://host/x.txt"] = self.info(2)
+        self.assertEqual(disk_check.classify([self.editor], True), ([self.editor], [], []))
+        self.assertEqual(disk_check.classify([self.editor], True), ([], [], []))
+        self.stats["sftp://host/x.txt"] = OSError("offline")
+        self.assertEqual(disk_check.classify([self.editor], True), ([], [], []))
+        self.stats["sftp://host/x.txt"] = None
+        self.assertEqual(disk_check.classify([self.editor], True), ([], [self.editor], []))
+
+    def test_first_look_after_turning_it_on(self):
+        disk_check.note_disk_state(self.editor)
+        self.stats["sftp://host/x.txt"] = self.info(5)
+        self.assertEqual(disk_check.classify([self.editor], True), ([], [], []))
+        self.stats["sftp://host/x.txt"] = self.info(5, size=4)
+        self.assertEqual(disk_check.classify([self.editor], True), ([self.editor], [], []))
+
+
 class DialogsTestCase(unittest.TestCase):
     def test_select_from_list_buttons(self):
         dialog = SelectFromListDialog("T", "P", ["a", "b", "c"])

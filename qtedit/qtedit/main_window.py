@@ -1999,7 +1999,7 @@ class MainWindow(QMainWindow):
                     text, editor.encoding, editor.use_bom = eol.read_document(editor.filepath, editor.prefs)
                     editor.setText(text)
                     editor.setSavePoint()  # matches disk again
-                    disk_check.note_disk_state(editor)
+                    self._note_disk_state(editor)
                 except OSError:
                     continue
         self.status_bar.showMessage(
@@ -2304,7 +2304,7 @@ class MainWindow(QMainWindow):
         editor.setFirstVisibleLine(first_visible)
         editor.setXOffset(x_offset)
         editor.setSavePoint()
-        disk_check.note_disk_state(editor)
+        self._note_disk_state(editor)
         editor.set_lexer_for_filename(new_path, text)
         editor.guess_indentation()
         editor.relint("language changed")
@@ -3783,7 +3783,7 @@ class MainWindow(QMainWindow):
         editor.setFirstVisibleLine(first_visible)
         editor.setXOffset(x_offset)
         editor.setSavePoint()
-        disk_check.note_disk_state(editor)
+        self._note_disk_state(editor)
 
     def _on_application_state(self, state):
         if state == Qt.ApplicationState.ApplicationActive:
@@ -3797,6 +3797,10 @@ class MainWindow(QMainWindow):
         self._in_check_disk_files = True
         QTimer.singleShot(0, self._check_disk_files)
 
+    @staticmethod
+    def _note_disk_state(editor):
+        disk_check.note_disk_state(editor, bool(get_global_prefs().get("checkNetworkDiskFile")))
+
     def _check_disk_files(self):
         """_view_checkDiskFiles: offer to reload changed files, to close
         deleted ones, and warn about changed files with unsaved changes.
@@ -3806,7 +3810,8 @@ class MainWindow(QMainWindow):
             for editor in editors:
                 self.update_file_status(editor)
             changed, removed, conflicted = disk_check.classify(
-                [e for e in editors if isinstance(e, CodeEditor)])
+                [e for e in editors if isinstance(e, CodeEditor)],
+                bool(get_global_prefs().get("checkNetworkDiskFile")))
             for editor in changed + removed + conflicted:
                 editor.mark_dirty()
             prefs = get_global_prefs()
@@ -4085,7 +4090,7 @@ class MainWindow(QMainWindow):
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
-        disk_check.note_disk_state(editor)
+        self._note_disk_state(editor)
         points = editor.prefs.get("foldPoints")
         if editor.prefs.get("editRestoreFoldPoints") and points:
             folding.restore_fold_points(editor, points)
@@ -4260,7 +4265,7 @@ class MainWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         editor.setSavePoint()
         if editor.filepath == path:
-            disk_check.note_disk_state(editor)
+            self._note_disk_state(editor)
         else:
             editor.disk_md5 = disk_check.file_md5(path)  # Save As sets filepath next
         if self._ui_started():

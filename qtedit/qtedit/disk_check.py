@@ -33,8 +33,27 @@ def file_md5(path):
         return None
 
 
-def note_disk_state(editor):
-    """koDocument._lastmd5 after a load or save."""
+_MISSING = object()
+
+
+def remote_state(uri):
+    """A remote file's (mtime, size) as koRemoteFileInfo has them (Komodo
+    compares those for remote files rather than reading them again), None
+    for no file there, _MISSING when the server can't be asked."""
+    try:
+        info = remotefiles.service().stat(uri)
+    except (OSError, remotefiles.RemoteError):
+        return _MISSING
+    return None if info is None else ("remote", info.mtime, info.size)
+
+
+def note_disk_state(editor, check_network=False):
+    """koDocument._lastmd5 after a load or save; for a remote file, its
+    stats, when checkNetworkDiskFile (`check_network`) is on."""
+    if editor.filepath and remotefiles.is_remote(editor.filepath):
+        state = remote_state(editor.filepath) if check_network else None
+        editor.disk_md5 = None if state is _MISSING else state
+        return
     editor.disk_md5 = file_md5(editor.filepath) if editor.filepath else None
 
 
@@ -44,25 +63,41 @@ def checkable(editor):
     return bool(getattr(editor, "filepath", None)) and getattr(editor, "toolbox_item", None) is None
 
 
-def classify(editors):
+def classify(editors, check_network=False):
     """_view_checkDiskFiles: (changed, removed, conflicted) editors.
-    Changed files have no unsaved changes, conflicted ones do.
+    Changed files have no unsaved changes, conflicted ones do. Remote
+    files only with checkNetworkDiskFile (`check_network`); unlike
+    Komodo, they are stat'ed here and now, not in the background.
 
     Deliberate deviation: Komodo reports a deleted file again on every
     window focus until its view is closed; here it is reported once (until
     it is saved or comes back)."""
     changed, removed, conflicted = [], [], []
     for editor in editors:
-        # Not checked for remote files (Komodo stat'ed them asynchronously).
-        if not checkable(editor) or remotefiles.is_remote(editor.filepath):
+        if not checkable(editor):
             continue
         last = getattr(editor, "disk_md5", None)
-        if not os.path.exists(editor.filepath):
+        if remotefiles.is_remote(editor.filepath):
+            if not check_network:
+                continue
+            current = remote_state(editor.filepath)
+            if current is _MISSING:
+                continue
+            if last is None and current is not None:
+                editor.disk_md5 = current  # first look (the pref was off)
+                continue
+            if current is None:
+                if last is not None:
+                    editor.disk_md5 = None
+                    removed.append(editor)
+                continue
+        elif not os.path.exists(editor.filepath):
             if last is not None:
                 editor.disk_md5 = None
                 removed.append(editor)
             continue
-        current = file_md5(editor.filepath)
+        else:
+            current = file_md5(editor.filepath)
         if current == last:
             continue
         editor.disk_md5 = current
