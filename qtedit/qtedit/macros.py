@@ -186,6 +186,20 @@ class MacroError(Exception):
     pass
 
 
+# What add-ons give macros (Addon.register_macro_global and
+# register_macro_script): Komodo add-ons put JavaScript objects on the
+# window that their own macros call (zendutils.addView();), and ship
+# macros qtedit can't parse, which they run in Python instead.
+GLOBALS = {}  # name -> object whose methods a "name.method();" line calls
+SCRIPTS = {}  # normalized macro code -> callable()
+
+
+def normalize_script(code):
+    """The code with each line's indentation and trailing blanks, and
+    blank lines, gone: what register_macro_script matches."""
+    return "\n".join(line.strip() for line in code.splitlines() if line.strip())
+
+
 _STATEMENT_RES = [
     ("comment", re.compile(r"^\s*//.*$")),
     ("version", re.compile(r"^\s*komodo\.assertMacroVersion\((\d+)\);?\s*$")),
@@ -195,7 +209,9 @@ _STATEMENT_RES = [
     ("paste_open", re.compile(r"^\s*setTimeout\(function\(\) \{\s*$")),
     ("paste_close", re.compile(r"^\s*\}, \d+\); // cmd_paste is async\s*$")),
     ("blank", re.compile(r"^\s*$")),
+    ("call", re.compile(r"^\s*(\w+)\.(\w+)\(\);?\s*$")),
 ]
+_BLOCK_COMMENT_RE = re.compile(r"^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*$", re.M | re.S)
 _JS_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"'}
 
 
@@ -206,6 +222,9 @@ def js_unescape(text):
 def parse(code):
     """[(kind, value)] for the statements a recording consists of; a
     MacroError names the first other line."""
+    # Block comments on lines of their own (add-on macros' headers),
+    # kept as blank lines so the numbers stay right.
+    code = _BLOCK_COMMENT_RE.sub(lambda m: "\n" * m.group().count("\n"), code)
     steps = []
     for number, line in enumerate(code.splitlines(), 1):
         for kind, regex in _STATEMENT_RES:
@@ -221,6 +240,12 @@ def parse(code):
                 steps.append(("text", js_unescape(match.group(1))))
             elif kind == "focus":
                 steps.append(("focus", None))
+            elif kind == "call":
+                target = GLOBALS.get(match.group(1))
+                method = getattr(target, match.group(2), None) if target is not None else None
+                if not callable(method) or match.group(2).startswith("_"):
+                    continue  # not an add-on's: the line isn't one qtedit runs
+                steps.append(("call", method))
             break
         else:
             raise MacroError(f"qtedit can only run recorded macros; line {number} is not one: {line.strip()}")
@@ -229,6 +254,10 @@ def parse(code):
 
 def run(code, editor, run_command, focus=None):
     """executeMacro: one undo action, folds opened first, then each step."""
+    script = SCRIPTS.get(normalize_script(code))
+    if script is not None:
+        script()
+        return
     steps = parse(code)
     if editor is not None:
         editor.beginUndoAction()
@@ -241,6 +270,8 @@ def run(code, editor, run_command, focus=None):
             if kind == "focus":
                 if focus is not None:
                     focus()
+            elif kind == "call":
+                value()
             elif kind == "text":
                 if editor is not None:
                     editor.replaceSel(value)

@@ -348,6 +348,27 @@ class Addon:
         from qtedit import prefs_panels
         prefs_panels.add_overlay(self, panel, node, before=before, after=after, parent=parent)
 
+    # Macros --------------------------------------------------------------------
+
+    def register_macro_global(self, name, obj):
+        """window.<name> for macros: a line "name.method();" in a toolbox
+        macro calls obj.method() (Komodo add-ons' macros called their
+        JavaScript objects, e.g. zendutils.addView();)."""
+        from qtedit import macros
+        macros.GLOBALS[name] = obj
+        self._cleanups[("macro global", name)] = lambda: (
+            macros.GLOBALS.get(name) is obj and macros.GLOBALS.pop(name))
+
+    def register_macro_script(self, code, run):
+        """A JavaScript macro the add-on ships (in a project template, say)
+        that qtedit can't run: run() is called instead when a macro with
+        this code (indentation and blank lines aside) runs."""
+        from qtedit import macros
+        key = macros.normalize_script(code)
+        macros.SCRIPTS[key] = run
+        self._cleanups[("macro script", key)] = lambda: (
+            macros.SCRIPTS.get(key) is run and macros.SCRIPTS.pop(key))
+
     # Qt signals ----------------------------------------------------------------
 
     def connect(self, signal, slot):

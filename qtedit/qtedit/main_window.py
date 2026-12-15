@@ -63,7 +63,7 @@ from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
-from qtedit import koextgen
+from qtedit import koextgen, project_templates
 from qtedit import addons, addons_ui, commando, commando_scopes
 from qtedit import remote_ui, remotefiles
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
@@ -369,6 +369,9 @@ class MainWindow(QMainWindow):
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
         self._menu_builder.build(self.menuBar(), extra_menus=[("View", self._build_debug_menu())])
+        templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
+        if templates_menu is not None:
+            templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
         # Keybindings of commands that have no menu item.
         self._window_shortcuts = {}
         for command_id in ("cmd_findPrevious", "cmd_viewBottomPane", "cmd_focusEditor",
@@ -1842,6 +1845,21 @@ class MainWindow(QMainWindow):
             f"{os.path.basename(path)}: Debuggee exited with code {exit_code}", 5000
         )
 
+    def current_project(self):
+        """ko.projects.manager.currentProject: the open Project, or None."""
+        return self._project
+
+    def project_changed(self):
+        """After an add-on changed the current project's prefs or files
+        (and saved it): its prefs, base directory, tree and toolbox
+        again."""
+        if self._project is None:
+            return
+        self._setup_project_prefs()
+        self._places.set_place(project_model.import_dir(self._project))
+        self._show_project_tree()
+        self._refresh_toolbox()
+
     def current_project_dir(self):
         """koProject.liveDirectory: the current project's base directory
         (its import directory), or None."""
@@ -2338,6 +2356,59 @@ class MainWindow(QMainWindow):
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
         self._project_opened()
         return self._project
+
+    def _load_template_menu_items(self, menu):
+        """projectManager.loadTemplateMenuItems: the project templates
+        (the active add-ons', then the user's) before the menu's last
+        separator, made afresh each time the menu opens."""
+        for action in menu.actions():
+            if action.property("fromTemplate"):
+                menu.removeAction(action)
+                action.deleteLater()
+        separators = [a for a in menu.actions() if a.isSeparator()]
+        before = separators[-1] if separators else None
+        addon_dirs = [p.path for p in addons.manager().packages.values() if p.active]
+        need_separator = False
+        for group in project_templates.template_tree(addon_dirs, project_templates.user_dir()):
+            if group and need_separator:
+                separator = QAction(menu)
+                separator.setSeparator(True)
+                separator.setProperty("fromTemplate", True)
+                menu.insertAction(before, separator)
+            need_separator = need_separator or bool(group)
+            for path in group:
+                label = project_templates.template_label(path)
+                action = QAction("&" + label.replace("&", "&&"), menu)
+                action.setProperty("fromTemplate", True)
+                action.triggered.connect(lambda _checked=False, p=path: self.new_project_from_template(p))
+                menu.insertAction(before, action)
+
+    def new_project_from_template(self, template_path):
+        """projectManager.newProjectFromTemplate: a new project from a
+        .kpz (its files, prefs and tools), then its "oncreate" macro."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "New Project", filter=f"Komodo Project (*{project_model.PROJECT_EXTENSION})"
+        )
+        if not path:
+            return None
+        if not path.endswith(project_model.PROJECT_EXTENSION):
+            path += project_model.PROJECT_EXTENSION
+        try:
+            project, tools = project_templates.create_project(template_path, path)
+        except (OSError, project_templates.TemplateError) as exc:
+            alert(get_global_prefs(), f"Could not create the project: {exc}", parent=self)
+            return None
+        self._project = project
+        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
+        self._project_opened()
+        oncreate = tools.get(project_templates.ONCREATE)
+        if oncreate is not None:
+            item = next((i for i in toolbox_model.scan_toolbox(os.path.dirname(oncreate)).items
+                         if i.path == oncreate), None)
+            if item is not None and item.type == toolbox_model.MACRO:
+                self._run_macro(item.value, item.name)
+                self._refresh_toolbox()
+        return project
 
     def _create_ext_gen_project(self, target=koextgen.KOMODOLANG):
         """ko.koextgen.createExtGenProject: a new project, then the setup

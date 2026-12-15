@@ -1,0 +1,11 @@
+{
+  "id": "zendframework@ActiveState.com",
+  "name": "Zend Framework Integration",
+  "version": "0.8",
+  "description": "A Zend Framework MVC project template: Project > New From Template > Zend_MVC_Project",
+  "creator": "Jeff Griffiths",
+  "homepage": "http://community.activestate.com/addons/zendframework/",
+  "icon": "zendframework_32x32.png",
+  "api": 1,
+  "main": "main.py"
+}
