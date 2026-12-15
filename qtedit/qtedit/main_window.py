@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
-from qtedit import hyperlinks, klint
+from qtedit import hyperlinks, klint, view_history
 from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
@@ -175,6 +175,7 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         # Close buttons are Komodo's glyph buttons, see _add_editor_tab.
         self.tabs.setTabsClosable(False)
+        self._view_history = view_history.ViewHistory(self._make_view_current, self)
         self.tabs.currentChanged.connect(self._on_current_tab_changed)
         self._build_tab_strip_buttons()
 
@@ -392,6 +393,8 @@ class MainWindow(QMainWindow):
         self._window_shortcuts = {}
         for command_id in ("cmd_findPrevious", "cmd_viewBottomPane", "cmd_focusEditor",
                            "cmd_reopenLastClosedTab", "cmd_focusQuickCommando",
+                           "cmd_bufferNext", "cmd_bufferPrevious",
+                           "cmd_bufferNextMostRecent", "cmd_bufferNextLeastRecent",
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
@@ -497,6 +500,12 @@ class MainWindow(QMainWindow):
             "cmd_saveAsTemplate": Command(self._save_as_template, enabled=has_editor),
             "cmd_open": Command(self.open_file_dialog),
             "cmd_bufferClose": Command(lambda: self._close_tab(self.tabs.currentIndex())),
+            "cmd_bufferNext": Command(lambda: self._advance_tab(1), enabled=lambda: self.tabs.count() > 1),
+            "cmd_bufferPrevious": Command(lambda: self._advance_tab(-1), enabled=lambda: self.tabs.count() > 1),
+            "cmd_bufferNextMostRecent": Command(self._view_history.do_next_most_recent,
+                                                enabled=lambda: self.tabs.count() > 1),
+            "cmd_bufferNextLeastRecent": Command(self._view_history.do_next_least_recent,
+                                                 enabled=lambda: self.tabs.count() > 1),
             "cmd_bufferCloseOthers": Command(self._close_other_tabs),
             "cmd_closeAll": Command(self._close_all_tabs),
             "cmd_save": Command(self.save_current),
@@ -1442,6 +1451,7 @@ class MainWindow(QMainWindow):
         # Komodo's classic statusbar belongs to editor views; the Quick
         # Start view has none.
         self.status_bar.setVisible(self._editor() is not None)
+        self._view_history.view_changed(self.tabs.currentWidget())
         self._history.view_changed(self._editor())
         self._find_bar.set_editor(self._editor())
         self._isearch_bar.set_editor(self._editor())
@@ -3464,6 +3474,7 @@ class MainWindow(QMainWindow):
         language's file icon, the name, and a `.tab-close-button` glyph."""
         previous = self.tabs.currentWidget()
         index = self.tabs.addTab(editor, title)
+        self._view_history.view_opened(editor)
         editor.tab_title = title
         editor.savePointChanged.connect(lambda _dirty, ed=editor: self._update_tab_title(ed))
         # Saved, reverted or undone to the saved text: removeAutoSaveFile.
@@ -4280,6 +4291,11 @@ class MainWindow(QMainWindow):
         if offer_to_save and not self._doc_peers(widget) and not self._offer_to_save_editor(widget):
             return False
         self._history.view_closing(widget)
+        # views-editor.p.xml close: the most recent view follows instead
+        # of the neighbouring tab.
+        follow = (self._view_history.next_most_recent()
+                  if widget is self.tabs.currentWidget() and offer_to_save
+                  and get_global_prefs().get("select_most_recent_buffer_on_buffer_close") else None)
         if self._ui_started() and not isinstance(widget, QuickStartView):
             addons.manager().emit("view_closed", self, widget)
         if widget.filepath and not self._doc_peers(widget):
@@ -4293,10 +4309,35 @@ class MainWindow(QMainWindow):
             mru.add(get_global_prefs(), mru.FILE_LIST, remotefiles.abspath(widget.filepath))
             self._closed_tabs.note(widget.filepath)
         self.tabs.removeTab(index)
+        self._view_history.view_closed(widget)
         widget.deleteLater()
         if self.tabs.count() == 0:
             self.open_quickstart()  # uilayout.updateViewDeck
+        elif follow is not None and self.tabs.indexOf(follow) >= 0 and follow is not self.tabs.currentWidget():
+            self._make_view_current(follow)
         return True
+
+    def _make_view_current(self, view):
+        self.tabs.setCurrentWidget(view)
+        QWidget.setFocus(view)
+
+    def _advance_tab(self, step):
+        """advanceSelectedTab(step, wrap) in the current tab group."""
+        widget = self.tabs.currentWidget()
+        if widget is None:
+            return
+        index = self.tabs.indexOf(widget)
+        bar = self.tabs.tabBar(index)
+        local = self.tabs.local_index(index)
+        count = bar.count()
+        for offset in range(1, count):
+            candidate = (local + step * offset) % count
+            if bar.isTabVisible(candidate):
+                self.tabs.setCurrentIndex(self.tabs.global_index(bar, candidate))
+                current = self.tabs.currentWidget()
+                if current is not None:
+                    QWidget.setFocus(current)
+                return
 
 
 def open_window(**kwargs):
