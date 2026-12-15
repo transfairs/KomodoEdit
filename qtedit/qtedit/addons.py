@@ -484,6 +484,22 @@ class Addon:
         self._buttons.append(id)
         self._manager.button_added(group, button)
 
+    def register_dynamic_button(self, id, label, command=None, icon="question4", tooltip="",
+                                menuitems=None, is_enabled=None, state=None, group="default",
+                                group_ordinal=1000, ordinal=0):
+        """ko/dynamic-button register: a button in #side-top-toolbar,
+        after the standard ones, shown only while is_enabled(window)
+        holds (without it, while the command id is enabled). icon: an
+        IcoMoon name ("earth2", "circle-code"); menuitems(window): items
+        for its menu (toolbar.DynamicButton); state(window): (counter,
+        "ok"/"error"/"warning"/"info") for the badge."""
+        from qtedit import toolbar
+        spec = toolbar.register_dynamic(toolbar.DynamicButton(
+            id, label, tooltip, icon, command, menuitems, is_enabled, state, group,
+            group_ordinal, ordinal))
+        self._cleanups[("dynamic button", id)] = lambda: (
+            spec in toolbar.DYNAMIC and toolbar.unregister_dynamic(id))
+
     def unregister_button(self, id):
         if id in self._buttons:
             from qtedit import toolbar

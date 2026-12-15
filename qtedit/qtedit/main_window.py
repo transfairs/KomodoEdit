@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from qtedit import icons
 from qtedit import windows
 from qtedit.toolbar import KomodoToolbar
+from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
 from qtedit.debugger import breakpoint_store
@@ -870,6 +871,8 @@ class MainWindow(QMainWindow):
         workspace pane toggles, each with the glyph its CSS class or id
         gets in the skin."""
         commands = self._komodo_commands()
+        if not any(b.id == side_buttons.LINT_ID for b in toolbar_module.DYNAMIC):
+            side_buttons.register()
         toolbar = KomodoToolbar(get_global_prefs(), commands, checked={
             "toggleLeftPane": self.left_pane.isVisible,
             "toggleBottomPane": self.bottom_pane.isVisible,
@@ -3263,6 +3266,9 @@ class MainWindow(QMainWindow):
         if isinstance(editor, CodeEditor):
             editor.installEventFilter(self._macro_keys)
             editor.enable_linting()
+            if editor.lint is not None:
+                editor.lint.results_changed.connect(
+                    lambda ed=editor: side_buttons.check_for_new(self, ed))
             # komodo.p.xul #editorContextMenu instead of Scintilla's own.
             editor.usePopUp(0)  # SC_POPUP_NEVER
             editor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -3777,8 +3783,10 @@ class MainWindow(QMainWindow):
     def _editor_display_path(self, editor):
         return editor.filepath or editor.tab_title
 
-    def _browser_preview(self):
-        """views-editor.p.xml viewPreview."""
+    def _browser_preview(self, browser_type=None):
+        """views-editor.p.xml viewPreview. A browser_type (the View in
+        Browser button's menu) skips the open preview and uses that
+        browser."""
         editor = self._editor()
         if editor is None:
             return
@@ -3796,22 +3804,23 @@ class MainWindow(QMainWindow):
             if answer == QMessageBox.StandardButton.Yes and not self._save_editor(editor):
                 return
         existing = getattr(editor, "preview", None)
-        if existing is not None and self.tabs.indexOf(existing) >= 0:
+        if browser_type is None and existing is not None and self.tabs.indexOf(existing) >= 0:
             self.tabs.setCurrentWidget(existing)
             existing.reload()
             return
         prefs = editor.prefs
         path = os.path.abspath(editor.filepath)
         saved = preview.remembered(prefs)
+        if not browser_type and saved:
+            browser_type = saved.get("preview_browser")
         if saved and saved.get("preview_path"):
-            preview_path, browser_type = saved["preview_path"], saved.get("preview_browser")
+            preview_path = saved["preview_path"]
         else:
-            dialog = preview.PickPreviewDialog(path, saved.get("preview_browser") if saved else None,
-                                               parent=self)
+            dialog = preview.PickPreviewDialog(path, browser_type or None, parent=self)
             if not dialog.exec():
                 return
             values = dialog.result_values()
-            preview_path, browser_type = values["preview"], values["browserType"]
+            preview_path, browser_type = values["preview"], values["browserType"] or browser_type
             if values["remember"]:
                 preview.remember(prefs, preview_path, browser_type)
         method, browser_path = preview.method_and_path(browser_type, prefs)

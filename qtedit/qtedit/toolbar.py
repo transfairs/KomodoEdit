@@ -232,6 +232,126 @@ def remove_button(button_id):
     return False
 
 
+@dataclass
+class DynamicButton:
+    """ko/dynamic-button register's options. command is a command id or
+    a callable; menuitems returns a list of menu items, each a dict with
+    label, command (a callable without arguments or a command id), and
+    optionally acceltext, tooltip and enabled, or None for a separator.
+    is_enabled decides whether the button shows at all; state returns
+    (counter, state), counter None for no badge and state "ok", "error",
+    "warning" or "info". The callables get the main window: every window
+    shows the button."""
+    id: str
+    label: str
+    tooltip: str = ""
+    icon: str = "question4"
+    command: object = None
+    menuitems: object = None
+    is_enabled: object = None
+    state: object = None
+    group: str = "default"
+    group_ordinal: int = 1000
+    ordinal: int = 0
+
+
+# #side-top-toolbar's buttons, in registration order.
+DYNAMIC: List[DynamicButton] = []
+_dynamic_listeners = []
+
+
+def register_dynamic(button):
+    """dynamicb.register: replaces a button of the same id."""
+    unregister_dynamic(button.id, notify=False)
+    DYNAMIC.append(button)
+    _dynamic_changed()
+    return button
+
+
+def unregister_dynamic(button_id, notify=True):
+    found = [b for b in DYNAMIC if b.id == button_id]
+    for button in found:
+        DYNAMIC.remove(button)
+    if found and notify:
+        _dynamic_changed()
+    return bool(found)
+
+
+def _dynamic_changed():
+    for listener in list(_dynamic_listeners):
+        listener()
+
+
+def dynamic_groups():
+    """[(group, [buttons])], by group ordinal then button ordinal."""
+    groups = {}
+    for button in DYNAMIC:
+        groups.setdefault(button.group, []).append(button)
+    ordered = sorted(groups.items(), key=lambda item: min(b.group_ordinal for b in item[1]))
+    return [(name, sorted(buttons, key=lambda b: b.ordinal)) for name, buttons in ordered]
+
+
+_COUNTER_SELECTOR = "#komodo_main #side-top-toolbar .dynamic-button{} label.toolbarbutton-counter"
+_STATE_COLORS = {"ok": "#a6b25b", "error": "#ff4744", "warning": "#ff6a44", "info": "#3f8aff"}
+
+
+def counter_color(state):
+    """The badge colour the skin gives `.dynamic-button.<state>`."""
+    css = komodo_stylesheet()
+    value = css.value(_COUNTER_SELECTOR.format("." + state), "background")
+    return QColor(value or css.value(_COUNTER_SELECTOR.format(""), "background")
+                  or _STATE_COLORS.get(state, _STATE_COLORS["info"]))
+
+
+class DynamicToolButton(QToolButton):
+    """A .dynamic-button: its icon with label.toolbarbutton-counter, a
+    16px round badge, over the icon's right half."""
+
+    def __init__(self, spec, parent=None):
+        super().__init__(parent)
+        self.spec = spec
+        self.counter = None
+        self.state = "info"
+
+    def set_counter(self, counter, state="info"):
+        counter = None if counter is None else str(counter)
+        if (counter, state) != (self.counter, self.state):
+            self.counter, self.state = counter, state
+            self.setProperty("koState", state)
+            self.update()
+
+    MARKER_WIDTH = 12
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        from PySide6.QtGui import QFont, QPainter
+        painter = QPainter(self)
+        split = self.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
+        content = self.width() - (self.MARKER_WIDTH if split else 0)
+        if split:
+            # The menu-button's dropmarker, white like the icons.
+            marker = icon_for(Button("", None, None, "", "", kind="menu")).pixmap(16, 16)
+            painter.drawPixmap(content + (self.MARKER_WIDTH - 16) // 2, (self.height() - 16) // 2, marker)
+        if self.counter is None:
+            painter.end()
+            return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        size = 16
+        # margin-left: -24px puts the badge over the icon's right half.
+        x = content // 2
+        y = self.height() // 2 - 2
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(counter_color(self.state))
+        painter.drawEllipse(x, y, size, size)
+        font = QFont(self.font())
+        font.setPixelSize(10)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(x, y, size, size, Qt.AlignmentFlag.AlignCenter, self.counter)
+        painter.end()
+
+
 class KomodoToolbar(QToolBar):
     """The toolbox. commands maps command ids to menus.Command; checked
     and menus give the checkbox buttons' state and the menu buttons'
@@ -257,14 +377,18 @@ class KomodoToolbar(QToolBar):
         self.setStyleSheet(
             f"QToolBar#toolbox_main {{ background: {background}; border: 0; padding: 4px; spacing: 0; }}"
             f" QWidget#main-toolboxrow-wrapper, QWidget#main-toolboxrow, QWidget#middle-toolboxrow,"
-            f" QWidget#second-toolboxrow {{ background: transparent; }}"
+            f" QWidget#second-toolboxrow, QWidget#side-top-toolbar {{ background: transparent; }}"
             f" QFrame[koToolbaritem=\"true\"] {{ background: {item_background}; border-radius: 1px; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton {{ color: #ffffff; background: transparent;"
             f" border: 0; border-radius: 1px; padding: 5px; min-width: 18px; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:hover,"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:checked {{ background: {hover}; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:disabled {{ color: rgba(255, 255, 255, 0.4); }}"
-            f" QFrame[koToolbaritem=\"true\"] QToolButton::menu-indicator {{ image: none; width: 0; }}")
+            f" QFrame[koToolbaritem=\"true\"] QToolButton::menu-indicator {{ image: none; width: 0; }}"
+            f" QToolButton[dynamicButton=\"true\"] {{ min-width: 24px; }}"
+            f" QToolButton[dynamicButton=\"true\"]::menu-button {{ border: 0; background: transparent;"
+            f" width: {DynamicToolButton.MARKER_WIDTH}px; }}"
+            f" QToolButton[dynamicButton=\"true\"]::menu-arrow {{ image: none; }}")
 
         self._box = QWidget()
         self._box.setObjectName("main-toolboxrow-wrapper")
@@ -282,6 +406,20 @@ class KomodoToolbar(QToolBar):
             for group in groups:
                 row_layout.addWidget(self._build_group(group))
             self._rows[row_id] = row
+            if row_id == "main-toolboxrow":
+                # #side-top-toolbar, the dynamic buttons after the standard ones.
+                self._side = QWidget()
+                self._side.setObjectName("side-top-toolbar")
+                side_layout = QHBoxLayout(self._side)
+                side_layout.setContentsMargins(0, 0, 0, 0)
+                side_layout.setSpacing(10)
+                row_layout.addWidget(self._side)
+        self.dynamic_buttons = {}  # id -> DynamicToolButton
+        self._dynamic_groups = {}  # group name -> QFrame
+        self._build_dynamic()
+        _dynamic_listeners.append(self._build_dynamic)
+        self.destroyed.connect(lambda *_a, f=self._build_dynamic: (
+            _dynamic_listeners.remove(f) if f in _dynamic_listeners else None))
         self.notification_box = NotificationBox()
         middle = QWidget()
         middle.setObjectName("middle-toolboxrow")
@@ -335,6 +473,119 @@ class KomodoToolbar(QToolBar):
             tool.clicked.connect(lambda _c=False, b=button: self._run(b))
         self.buttons[button.id] = tool
         return tool
+
+    def _build_dynamic(self):
+        """dynamic-button's toolbaritems, one per group, rebuilt as
+        buttons come and go."""
+        layout = self._side.layout()
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self.dynamic_buttons, self._dynamic_groups = {}, {}
+        for name, specs in dynamic_groups():
+            frame = QFrame()
+            frame.setObjectName(f"dynamic-group-{name}")
+            frame.setProperty("koToolbaritem", True)
+            frame_layout = QHBoxLayout(frame)
+            frame_layout.setContentsMargins(0, 0, 0, 0)
+            frame_layout.setSpacing(0)
+            for spec in specs:
+                frame_layout.addWidget(self._build_dynamic_button(spec))
+            layout.addWidget(frame)
+            self._dynamic_groups[name] = frame
+        self._update_dynamic()
+
+    def _build_dynamic_button(self, spec):
+        tool = DynamicToolButton(spec)
+        tool.setObjectName(spec.id)
+        tool.setProperty("dynamicButton", True)
+        tool.setToolTip(spec.tooltip or spec.label)
+        tool.setText(spec.label)
+        tool.setIcon(icon_for(Button(spec.id, None, f".icon-{spec.icon}:before", spec.label, "")))
+        tool.setIconSize(QSize(16, 16))
+        tool.setAutoRaise(True)
+        tool.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        if spec.menuitems is not None:
+            menu = QMenu(tool)
+            menu.aboutToShow.connect(lambda m=menu, s=spec: self._fill_dynamic_menu(m, s))
+            tool.setMenu(menu)
+            tool.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup if spec.command
+                              else QToolButton.ToolButtonPopupMode.InstantPopup)
+        if spec.command is not None:
+            tool.clicked.connect(lambda _c=False, c=spec.command: self._run_dynamic(c, True))
+        self.dynamic_buttons[spec.id] = tool
+        return tool
+
+    def _run_dynamic(self, command, with_window=False):
+        if callable(command):
+            command(self.window()) if with_window else command()
+        else:
+            target = self._commands.get(command)
+            if target is not None:
+                target.run()
+        self.update_states()
+
+    DYNAMIC_MENU_WIDTH = 320
+
+    def _fill_dynamic_menu(self, menu, spec):
+        """updateMenu: the items menuitems returns, None a separator."""
+        menu.clear()
+        for item in spec.menuitems(self.window()) or []:
+            if item is None:
+                menu.addSeparator()
+                continue
+            # menupopup { max-width: 320px } with crop="end".
+            text, accel = item.get("label", ""), item.get("acceltext") or ""
+            metrics = menu.fontMetrics()
+            room = self.DYNAMIC_MENU_WIDTH - (metrics.horizontalAdvance(accel) + 40 if accel else 0)
+            text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, max(room, 40))
+            action = menu.addAction(text + ("\t" + accel if accel else ""))
+            if item.get("tooltip") or text != item.get("label", ""):
+                action.setToolTip(item.get("tooltip") or item.get("label", ""))
+                menu.setToolTipsVisible(True)
+            enabled = item.get("enabled", True)
+            action.setEnabled(bool(enabled() if callable(enabled) else enabled))
+            command = item.get("command")
+            if command is not None:
+                action.triggered.connect(lambda _c=False, c=command: self._run_dynamic(c))
+
+    def _dynamic_enabled(self, spec):
+        if spec.is_enabled is not None:
+            return bool(spec.is_enabled(self.window()))
+        if isinstance(spec.command, str):
+            command = self._commands.get(spec.command)
+            return command is not None and (command.enabled is None or bool(command.enabled()))
+        return spec.command is not None
+
+    def _update_dynamic(self):
+        """isEnabled hides a button (.dynamic-button[disabled] is
+        display: none); a group without buttons collapses."""
+        shown_groups = 0
+        for name, specs in dynamic_groups():
+            frame = self._dynamic_groups.get(name)
+            if frame is None:
+                continue
+            any_shown = False
+            for spec in specs:
+                tool = self.dynamic_buttons[spec.id]
+                try:
+                    enabled = self._dynamic_enabled(spec)
+                    state = spec.state(self.window()) if enabled and spec.state is not None else None
+                except Exception:  # an add-on's button must not stop the toolbar
+                    import logging
+                    logging.getLogger(__name__).exception("dynamic button %s", spec.id)
+                    enabled, state = False, None
+                tool.setVisible(enabled)
+                if state is not None:
+                    tool.set_counter(*state)
+                elif spec.state is not None:
+                    tool.set_counter(None)
+                any_shown = any_shown or enabled
+            frame.setVisible(any_shown)
+            shown_groups += any_shown
+        self._side.setVisible(bool(shown_groups))
 
     def button_added(self, group, button):
         """add_button put `button` into `group`: show it here too."""
@@ -408,6 +659,7 @@ class KomodoToolbar(QToolBar):
         return self.addWidget(widget)
 
     def update_states(self):
+        self._update_dynamic()
         for _row_id, _title, groups in ROWS:
             for group in groups:
                 for button in group.buttons:
