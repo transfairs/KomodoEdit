@@ -135,6 +135,28 @@ class TagMatchTestCase(unittest.TestCase):
         self.ed._tag_flash_timer.timeout.emit()
         self.assertEqual(self.ed.indicatorValueAt(tag_match.INDICATOR, self.at("</body>", 1)), 0)
 
+    def test_matching_delimiter(self):
+        ed = CodeEditor()
+        ed.setText('x = "abc" + y\n')
+        ed.set_lexer_by_name("python")
+        ed.colourise(0, -1)
+        ed.prefs.set("editMatchingDelimiter", True)
+        ed.setSelection(5, 4)  # the opening quote
+        ed._on_update_ui(2)
+        self.assertEqual(ed.selections(), 2)
+        self.assertEqual((ed.selectionNStart(1), ed.selectionNEnd(1)), (8, 9))
+        QTest.keyClicks(ed, "'")
+        self.assertEqual(ed.current_text(), "x = 'abc' + y\n")
+        ed._on_update_ui(3)  # the change: one caret again
+        self.assertEqual(ed.selections(), 1)
+        ed.setSelection(11, 10)  # "+" is an operator
+        ed._on_update_ui(2)
+        self.assertEqual(ed.selections(), 1)
+        ed.prefs.set("editMatchingDelimiter", False)
+        ed.setSelection(9, 8)
+        ed._on_update_ui(2)
+        self.assertEqual(ed.selections(), 1)
+
     def test_not_in_plain_text(self):
         ed = CodeEditor()
         ed.setText("<a>x</a>")

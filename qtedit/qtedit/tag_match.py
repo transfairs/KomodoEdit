@@ -10,6 +10,9 @@
   matching tag's name as well, so both change together (editMatchingTags)
 - views-buffer.p.xml _xmlTagsHighlightGuide: with the caret in a tag, the
   indentation guide between it and its matching tag lights up
+- views-editor.p.xml onEditMatchingDelim: selecting the delimiter of a
+  string (or another run of one style) selects the other one, so typing
+  replaces both, once (editMatchingDelimiter)
 
 Tags are matched by name (tagStartFromEndViaMatchingName and
 tagEndFromStartViaMatchingName); Komodo tries Scintilla's fold levels
@@ -300,4 +303,44 @@ def highlight_guide(ed):
     start_line, end_line = ed.lineFromPosition(found[1]), ed.lineFromPosition(found[3])
     ed.braceHighlight(ed.lineEndPosition(start_line), ed.lineEndPosition(end_line))
     ed.setHighlightGuide(ed.lineIndentation(start_line))
+    return True
+
+
+# qtedit's style id for the "operators" common style (schemes.STYLE_COMMON_NAMES)
+OPERATOR_STYLE = 7
+
+
+def edit_matching_delimiter(ed, prefs):
+    """onEditMatchingDelim: a selected delimiter character at either end
+    of a run of one style gets the run's other end as a second selection.
+    Returns whether it did."""
+    if not prefs.get("editMatchingDelimiter") or ed.selections() != 1:
+        return False
+    start, end = ed.selectionStart(), ed.selectionEnd()
+    if end - start != 1 or xml_indent._text(ed, start, end) == b" ":
+        return False
+    pos, length = start, ed.length()
+    style = ed.styleAt(pos)
+    if style == OPERATOR_STYLE:
+        return False  # unbroken operator runs like "==="
+    char = ed.charAt(pos)
+    other = None
+    if pos > 0 and ed.styleAt(pos - 1) != style:
+        # At a boundary like ["]foo"
+        other = pos + 1
+        while other < length - 1 and ed.styleAt(other + 1) == style:
+            other += 1
+        if not (ed.charAt(other) == char and other - pos > 1):
+            other = None
+    elif pos < length - 1 and ed.styleAt(pos + 1) != style:
+        # At a boundary like 'foo[']
+        other = pos - 1
+        while other > 0 and ed.styleAt(other - 1) == style:
+            other -= 1
+        if not (ed.charAt(other) == char and pos - other > 1):
+            other = None
+    if other is None:
+        return False
+    ed.addSelection(other, other + 1)
+    ed.setMainSelection(0)
     return True

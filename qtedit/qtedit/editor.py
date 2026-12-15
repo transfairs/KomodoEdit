@@ -447,6 +447,7 @@ class CodeEditor(ScintillaEdit):
         self._tag_flash_timer.timeout.connect(lambda: tag_match.clear(self))
         self._lite_multicaret = False
         self._lite_selections = None  # the selections as last seen in it
+        self._lite_cancel_on_modify = False
 
         self.setMarginTypeN(LINE_NUMBER_MARGIN, Scintilla.MarginType.Number)
         self.setMarginMaskN(LINE_NUMBER_MARGIN, 0)
@@ -831,7 +832,7 @@ class CodeEditor(ScintillaEdit):
             # views-buffer.p.xml click: _flashMatchingTag
             self._flash_matching_tag()
         # views-editor.p.xml mouseup: after Scintilla's own handling.
-        QTimer.singleShot(50, self._edit_matching_tag)
+        QTimer.singleShot(50, self._edit_matching)
 
     def focusOutEvent(self, event):
         tag_match.clear(self)  # views-buffer.p.xml blur: clearMatchingTag
@@ -839,20 +840,21 @@ class CodeEditor(ScintillaEdit):
 
     def _on_update_ui(self, updated):
         """onUpdateUI: the lite multicaret of a matching tag ends when only
-        the selection moves; the brace and tag guides wait 200 ms."""
+        the selection moves (a matching delimiter's after one change too);
+        the brace and tag guides wait 200 ms."""
         updated = int(updated)
         if self._lite_multicaret:
             if self.selections() <= 1:
                 self._lite_multicaret = False
-            elif updated & int(Scintilla.Update.Content):
+            elif updated & int(Scintilla.Update.Content) and not self._lite_cancel_on_modify:
                 self._lite_selections = self._selection_state()
-            elif self._selection_state() != self._lite_selections:
-                # Only the selection moved: back to a single caret.
+            elif (updated & int(Scintilla.Update.Content)
+                  or self._selection_state() != self._lite_selections):
                 for n in range(self.selections() - 1, 0, -1):
                     self.dropSelectionN(n)
                 self._lite_multicaret = False
         if updated & int(Scintilla.Update.Selection) and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
-            self._edit_matching_tag()
+            self._edit_matching()
         self._ui_updated |= updated
         self._brace_timer.start()
 
@@ -872,10 +874,17 @@ class CodeEditor(ScintillaEdit):
         if found and interval > 0:
             self._tag_flash_timer.start(interval)
 
-    def _edit_matching_tag(self):
+    def _edit_matching(self):
+        """onEditMatchingTags and onEditMatchingDelim."""
         if tag_match.edit_matching_tag(self, self._prefs):
-            self._lite_multicaret = True
-            self._lite_selections = self._selection_state()
+            self._lite_cancel_on_modify = False
+        elif tag_match.edit_matching_delimiter(self, self._prefs):
+            # One change replaces both delimiters, then a single caret again.
+            self._lite_cancel_on_modify = True
+        else:
+            return
+        self._lite_multicaret = True
+        self._lite_selections = self._selection_state()
 
     def _selection_state(self):
         return tuple((self.selectionNCaret(n), self.selectionNAnchor(n)) for n in range(self.selections()))
