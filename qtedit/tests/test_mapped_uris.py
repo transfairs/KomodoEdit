@@ -206,6 +206,39 @@ class WindowDropTestCase(unittest.TestCase):
         view.assert_called_once_with("http://h/p")
         open_file.assert_called_once_with("sftp://h/x")
 
+    def test_create_mapped_uri(self):
+        import tempfile
+        from qtedit.prefs import get_global_prefs
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "page.php")
+            open(path, "w").close()
+            self.window.open_file(path)
+            seen = []
+
+            def ask(uri, path_uri, project_name, parent):
+                seen.append((uri, path_uri, project_name))
+                return "http://site/page.php", path_uri, False
+            prefs = get_global_prefs()
+            before = prefs.get("mappedPaths", "")
+            try:
+                self.assertTrue(self.window.create_mapped_uri(ask))
+                self.assertEqual(seen, [(None, QUrl.fromLocalFile(path).toString(), None)])
+                self.assertTrue(prefs.get("mappedPaths").endswith(
+                    "::http://site/page.php##" + QUrl.fromLocalFile(path).toString()))
+                self.assertFalse(self.window.create_mapped_uri(lambda *a: None))
+            finally:
+                prefs.set("mappedPaths", before)
+
+    def test_path_map_dialog_target(self):
+        dialog = mapped_uris.PathMapDialog("http://x/", "", target=True, project_name="web")
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.project_radio.text(), "'web' Project")
+        self.assertTrue(dialog.project_radio.isEnabled())
+        self.assertFalse(dialog.project_radio.isChecked())
+        dialog = mapped_uris.PathMapDialog("http://x/", "", target=True)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.project_radio.isEnabled())
+
     def test_view_source_failure_warns(self):
         def fail(url, timeout):
             raise OSError("unreachable")

@@ -782,6 +782,7 @@ class MainWindow(QMainWindow):
                 self._on_editor(editor_commands.goto_quick_bookmark, number),
                 enabled=lambda n=number: editor() is not None
                 and editor_commands.quick_bookmark_line(editor(), n) is not None)
+        self._commands["cmd_createMappedURI"] = Command(self.create_mapped_uri, enabled=has_file)
         self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
                                                                  enabled=has_selection)
         self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
@@ -3109,6 +3110,25 @@ class MainWindow(QMainWindow):
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
                                   options.get("cwd", ""))
         self._refresh_toolbox()
+
+    def create_mapped_uri(self, ask=None):
+        """views.p.js do_cmd_createMappedURI: map a URI to the local file
+        (or a path to the remote one), saved globally or in the project."""
+        editor = self._editor()
+        if editor is None or not editor.filepath:
+            return False
+        if remotefiles.is_remote(editor.filepath):
+            uri, path = editor.filepath, None
+        else:
+            uri, path = None, mapped_uris.path_to_uri(os.path.abspath(editor.filepath))
+        answer = (ask or mapped_uris.add_mapped_uri)(
+            uri, path, self._project.name if self._project is not None else None, self)
+        if not answer:
+            return False
+        uri, path, to_project = answer
+        prefs = self._project_prefs if to_project and self._project_prefs is not None else get_global_prefs()
+        mapped_uris.add_mapping(prefs, uri, path)
+        return True
 
     def make_snippet_from_selection(self):
         """peSnippet.js cmd_makeSnippetFromSelection: the selection as a

@@ -81,7 +81,8 @@ class PathMapDialog(QDialog):
     """editPathMap.xul. The path comes back as a URI (onOK). Remote
     directories can't be browsed: qtedit has no remote files."""
 
-    def __init__(self, uri="", path="", column1=None, column2=None, parent=None):
+    def __init__(self, uri="", path="", column1=None, column2=None, parent=None, target=False,
+                 project_name=None):
         super().__init__(parent)
         self.setWindowTitle("URI Mapping")
         self.setMinimumWidth(self.fontMetrics().height() * 35)
@@ -109,6 +110,21 @@ class PathMapDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(grid)
         layout.addSpacing(2)
+        # #prefchoice-wrapper, shown when opened from the main window: the
+        # project choice needs a current project.
+        self.project_radio = None
+        if target:
+            from PySide6.QtWidgets import QButtonGroup, QRadioButton
+            layout.addWidget(QLabel("Save mapping to:"))
+            group = QButtonGroup(self)
+            global_radio = QRadioButton("Global Preferences")
+            global_radio.setChecked(True)
+            self.project_radio = QRadioButton(f"'{project_name}' Project" if project_name
+                                              else "Current Project Preferences")
+            for radio in (global_radio, self.project_radio):
+                group.addButton(radio)
+                radio.setEnabled(bool(project_name))
+                layout.addWidget(radio)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -135,6 +151,15 @@ class PathMapDialog(QDialog):
 
     def path(self):
         return path_to_uri(self.path_edit.text())
+
+
+def add_mapped_uri(uri=None, path=None, project_name=None, parent=None):
+    """uriparse.js addMappedURI's dialog: (uri, path URI, to the
+    project's prefs) or None."""
+    dialog = PathMapDialog(uri or "", path or "", parent=parent, target=True, project_name=project_name)
+    if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.uri() or not dialog.path():
+        return None
+    return dialog.uri(), dialog.path(), dialog.project_radio.isChecked()
 
 
 def edit_mapping(uri="", path="", parent=None):
