@@ -104,10 +104,16 @@ class CodeIntelClient(QObject):
             callback=callback,
         )
 
-    def trg_from_pos(self, path, pos, callback, implicit=False):
+    def trg_from_pos(self, path, pos, callback, implicit=False, **kwargs):
+        """kwargs: text (the buffer's current text) and language."""
         return self.request(
-            "trg-from-pos", path=path, pos=pos, implicit=implicit, env=self._env(), callback=callback
+            "trg-from-pos", path=path, pos=pos, implicit=implicit, env=self._env(), callback=callback,
+            **kwargs
         )
+
+    def calltip_arg_range(self, path, trg_pos, calltip, curr_pos, callback, **kwargs):
+        return self.request("calltip-arg-range", path=path, trg_pos=trg_pos, calltip=calltip,
+                            curr_pos=curr_pos, callback=callback, **kwargs)
 
     def eval_trigger(self, trg, callback):
         return self.request("eval", trg=trg, callback=callback)

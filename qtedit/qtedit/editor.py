@@ -505,6 +505,7 @@ class CodeEditor(ScintillaEdit):
         # koDocument's tabstop insertion table (tabstops.py), None if none.
         self.tabstop_table = None
         self.in_linked_tabstop = False
+        self.calltips = None  # calltips.CallTips, set by MainWindow
 
         # editor_commands.cut/undo: where the last line cut happened and
         # what it collected (koScintillaController._lastcutposition).
@@ -909,6 +910,8 @@ class CodeEditor(ScintillaEdit):
             self._edit_matching()
         if updated & int(Scintilla.Update.Selection):
             tabstops.check_for_obsolete(self)
+            if self.calltips is not None and self.callTipActive():
+                self.calltips.update()
         self._ui_updated |= updated
         self._brace_timer.start()
 
@@ -950,6 +953,9 @@ class CodeEditor(ScintillaEdit):
     def _on_char_added(self, ch):
         """views-buffer.xml: keyPressed() for electric braces and soft
         characters."""
+        hook = getattr(self.window(), "codeintel_char_added", None)
+        if hook is not None and ch > 0:
+            hook(self, chr(ch))  # ko.codeintel.trigger
         if ch > 127 or not self._prefs.get("editElectricBrace") or self.selections() > 1:
             return
         char = chr(ch)

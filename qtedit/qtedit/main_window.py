@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import uuid
 
@@ -48,7 +49,7 @@ from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
-from qtedit import abbrev, folding, snippets
+from qtedit import abbrev, calltips, folding, snippets
 from qtedit import file_prefs, preview
 from qtedit import printing
 from qtedit import run
@@ -3033,6 +3034,101 @@ class MainWindow(QMainWindow):
             path, text, "Python",
             callback=lambda resp: self._on_scanned(editor, path, pos, generation),
         )
+
+    CODEINTEL_LANGUAGES = ("Python", "Python3")
+
+    def codeintel_char_added(self, editor, char):
+        """views-buffer onModified's ko.codeintel.trigger(view, true): a
+        typed character may start completions or a calltip."""
+        prefs = editor.prefs
+        if not (prefs.get("codeintel_completion_triggering_enabled")
+                or prefs.get("codeintel_calltip_triggering_enabled")):
+            return
+        if (not editor.filepath or editor.language_name() not in self.CODEINTEL_LANGUAGES
+                or self.completion_popup.isVisible() or editor.autoCActive()):
+            return
+        self._codeintel_trigger(editor)
+
+    @staticmethod
+    def _char_pos(editor, pos):
+        return len(bytes(editor.textRange(0, pos)).decode("utf-8", "replace")) if pos else 0
+
+    @staticmethod
+    def _byte_pos(editor, char_pos):
+        return len(editor.current_text()[:char_pos].encode("utf-8"))
+
+    def _codeintel_trigger(self, editor):
+        """ko.codeintel.trigger: an implicit trigger at the caret,
+        evaluated if its kind (completions, calltip) is enabled."""
+        prefs = editor.prefs
+        path = editor.filepath
+        pos = editor.currentPos()
+
+        def on_trg(resp):
+            # No edit-generation check: the soft ")" after a "(" is an
+            # edit too. The caret position decides (see below).
+            trg = resp.get("trg")
+            if not trg:
+                return
+            form = trg.get("form")
+            if form == 0 and not (prefs.get("codeintel_completions_enabled", True)
+                                  and prefs.get("codeintel_completion_triggering_enabled")):
+                return
+            if form == 1 and not (prefs.get("codeintel_calltips_enabled", True)
+                                  and prefs.get("codeintel_calltip_triggering_enabled")):
+                return
+            if form not in (0, 1):
+                return
+            self.codeintel.eval_trigger(trg, lambda r: self._on_trigger_eval(editor, pos, trg, r))
+        self.codeintel.trg_from_pos(path, self._char_pos(editor, pos), on_trg, implicit=True,
+                                    text=editor.current_text(), language="Python")
+
+    def _on_trigger_eval(self, editor, pos, trg, resp):
+        try:
+            if resp.get("calltip"):
+                if editor.calltips is None:
+                    editor.calltips = calltips.CallTips(editor, lambda *a: self._calltip_arg_range(editor, *a))
+                editor.calltips.set_info(resp["calltip"], self._byte_pos(editor, trg.get("pos", 0)), editor.prefs)
+            elif resp.get("cplns"):
+                self._show_auto_completions(editor, pos, resp["cplns"])
+        except RuntimeError:
+            pass  # the editor is gone
+
+    # Characters that end an identifier being completed (Scintilla's own
+    # list closes on them, so they still reach the buffer).
+    AUTOC_STOPS = " \t\n()[]{}.,;:+-*/%=<>!&|^~'\"@#\\"
+
+    def _show_auto_completions(self, editor, pos, cplns):
+        """CompletionUIHandler._setAutoCompleteInfo for an implicit
+        trigger: the list follows typing in the editor, which keeps the
+        focus (codeintel_autocomplete_max_rows rows)."""
+        caret = editor.currentPos()
+        typed = bytes(editor.textRange(pos, caret)).decode("utf-8", "replace") if caret > pos else ""
+        if caret < pos or not re.fullmatch(r"\w*", typed) or editor.autoCActive():
+            return
+        names = sorted({name for _kind, name in cplns}, key=str.lower)
+        editor.autoCSetIgnoreCase(True)
+        editor.autoCSetOrder(int(Scintilla.Ordering.PerformSort))
+        editor.autoCSetMaxHeight(int(editor.prefs.get("codeintel_autocomplete_max_rows") or 8))
+        editor.autoCStops(self.AUTOC_STOPS)
+        editor.autoCSetSeparator(ord("\n"))
+        editor.autoCShow(caret - pos, "\n".join(names))
+
+    def _calltip_arg_range(self, editor, trigger_pos, calltip, pos, callback):
+        """koCodeIntelBuffer.get_calltip_arg_range (byte positions)."""
+        def answer(resp):
+            try:
+                start, end = resp.get("start", -1), resp.get("end", -1)
+                if start is None or start < 0:
+                    callback(-1, -1)
+                    return
+                # Offsets in the calltip's text.
+                callback(len(calltip[:start].encode("utf-8")), len(calltip[:end].encode("utf-8")))
+            except RuntimeError:
+                pass
+        self.codeintel.calltip_arg_range(editor.filepath, self._char_pos(editor, trigger_pos), calltip,
+                                         self._char_pos(editor, pos), answer, text=editor.current_text(),
+                                         language="Python")
 
     def _print_title(self, editor):
         """koDoc.displayPath: the path, or the untitled tab's name."""

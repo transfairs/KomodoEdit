@@ -32,6 +32,8 @@ class CompletionPopup(QListWidget):
         self.itemActivated.connect(self._accept_item)
         self.hide()
 
+    max_rows = 8
+
     def show_completions(self, cplns, pos):
         """`pos` is in this widget's parent's coordinate system (see
         main_window._on_eval, which maps the caret's screen position back
@@ -46,7 +48,8 @@ class CompletionPopup(QListWidget):
             return
         self.setCurrentRow(0)
         self.move(pos)
-        self.resize(260, min(200, self.sizeHintForRow(0) * min(self.count(), 8) + 6))
+        rows = max(1, int(self.max_rows or 8))  # codeintel_autocomplete_max_rows
+        self.resize(260, self.sizeHintForRow(0) * min(self.count(), rows) + 6)
         self.show()
         self.raise_()
         self.setFocus()

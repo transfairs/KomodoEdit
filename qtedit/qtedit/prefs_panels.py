@@ -88,6 +88,9 @@ SUPPORTED_PREFS = {
     "commando_search_max_results", "isearchCaseSensitivity", "isearchType", "editDelimitedBlockSelectDelimiters",
     "editShowMinimap", "codeintelAutoInsertEndTag", "defaultDateFormat", "import_exclude_matches",
     "import_include_matches", "lintJavaScript_SpiderMonkey", "browser_preview_method",
+    # main_window.codeintel_char_added, calltips.py
+    "codeintel_completion_triggering_enabled", "codeintel_calltip_triggering_enabled",
+    "codeintel_autocomplete_max_rows", "codeintel_calltip_max_lines", "codeintel_calltip_max_line_width",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py
