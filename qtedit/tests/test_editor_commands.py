@@ -361,6 +361,35 @@ class WordCharsTestCase(EditorTestCase):
             prefs.set("phpDoubleClickSelectsEntireVariable", True)
 
 
+class QuickBookmarkTestCase(EditorTestCase):
+    """editor.js toggleQuickBookmark / goToQuickBookmark."""
+
+    def test_toggle_move_and_go(self):
+        self.set_text("a\nb\nc\nd\n")
+        self.editor.gotoLine(1)
+        ec.toggle_quick_bookmark(self.editor, 3)
+        self.assertEqual(ec.quick_bookmark_line(self.editor, 3), 1)
+        self.assertTrue(self.editor.markerGet(1) & (1 << ec.QUICK_BOOKMARK_MARKERS[3]))
+        self.assertIsNone(ec.quick_bookmark_line(self.editor, 4))
+        self.editor.gotoLine(3)
+        ec.toggle_quick_bookmark(self.editor, 3)  # moves it
+        self.assertEqual(ec.quick_bookmark_line(self.editor, 3), 3)
+        self.assertFalse(self.editor.markerGet(1))
+        self.editor.gotoLine(0)
+        ec.goto_quick_bookmark(self.editor, 3)
+        self.assertEqual(self.editor.lineFromPosition(self.editor.currentPos()), 3)
+        ec.toggle_quick_bookmark(self.editor, 3)  # same line: off
+        self.assertIsNone(ec.quick_bookmark_line(self.editor, 3))
+        self.assertFalse(self.editor.markerGet(3))
+
+    def test_deleted_line_drops_it(self):
+        self.set_text("a\nb\n")
+        self.editor.gotoLine(1)
+        ec.toggle_quick_bookmark(self.editor, 0)
+        self.editor.setText("")
+        self.assertIsNone(ec.quick_bookmark_line(self.editor, 0))
+
+
 class CutCopyTestCase(EditorTestCase):
     """koScintillaController's cut/copy without a selection."""
 

@@ -851,17 +851,64 @@ def fold_toggle(ed):
 
 # ---- bookmarks ----------------------------------------------------------
 
-def setup_bookmark_marker(ed, margin):
-    """markers.js defines bookmark.xpm as a pixmap marker. The PySide
-    bindings of markerDefinePixmap/markerDefineRGBAImage are broken
-    (NameError at call time), so Qt decodes the XPM and the RGBA bytes go
-    through send(); Scintilla copies them immediately."""
-    image = QImage(BOOKMARK_XPM_PATH).convertToFormat(QImage.Format.Format_RGBA8888)
+# ko.markers MARKNUM_BOOKMARK0..9: the quick bookmarks' numbered markers.
+QUICK_BOOKMARK_MARKERS = {1: 7, 2: 8, 3: 9, 4: 11, 5: 12, 6: 14, 7: 15, 8: 16, 9: 17, 0: 18}
+
+
+def _define_xpm_marker(ed, marker, path, margin):
+    """The PySide bindings of markerDefinePixmap/markerDefineRGBAImage
+    are broken (NameError at call time), so Qt decodes the XPM and the
+    RGBA bytes go through send(); Scintilla copies them immediately."""
+    image = QImage(path).convertToFormat(QImage.Format.Format_RGBA8888)
     pixels = ctypes.create_string_buffer(bytes(image.constBits()), image.sizeInBytes())
     ed.rGBAImageSetWidth(image.width())
     ed.rGBAImageSetHeight(image.height())
-    ed.send(int(Scintilla.Message.MarkerDefineRGBAImage), MARKNUM_BOOKMARK, ctypes.addressof(pixels))
-    ed.setMarginMaskN(margin, ed.marginMaskN(margin) | (1 << MARKNUM_BOOKMARK))
+    ed.send(int(Scintilla.Message.MarkerDefineRGBAImage), marker, ctypes.addressof(pixels))
+    ed.setMarginMaskN(margin, ed.marginMaskN(margin) | (1 << marker))
+
+
+def setup_bookmark_marker(ed, margin):
+    """markers.js: bookmark.xpm, and bookmark_<n>.xpm for the quick
+    bookmarks, as pixmap markers."""
+    _define_xpm_marker(ed, MARKNUM_BOOKMARK, BOOKMARK_XPM_PATH, margin)
+    for number, marker in QUICK_BOOKMARK_MARKERS.items():
+        _define_xpm_marker(ed, marker, os.path.join(SKIN_DIR, f"bookmark_{number}.xpm"), margin)
+
+
+def quick_bookmark_line(ed, number):
+    """editor.js getValidMarkerLine: the line of quick bookmark `number`,
+    or None."""
+    handle = getattr(ed, "quick_bookmarks", {}).get(number)
+    if handle is None:
+        return None
+    line = ed.markerLineFromHandle(handle)
+    if line < 0:
+        del ed.quick_bookmarks[number]
+        return None
+    return line
+
+
+def toggle_quick_bookmark(ed, number):
+    """editor.js toggleQuickBookmark: set quick bookmark `number` on the
+    caret's line, moving it from another line; on its own line, remove it."""
+    if not hasattr(ed, "quick_bookmarks"):
+        ed.quick_bookmarks = {}
+    line = ed.lineFromPosition(ed.currentPos())
+    handle = ed.quick_bookmarks.pop(number, None)
+    if handle is not None:
+        previous = ed.markerLineFromHandle(handle)
+        ed.markerDeleteHandle(handle)
+        if previous == line:
+            return
+    ed.quick_bookmarks[number] = ed.markerAdd(line, QUICK_BOOKMARK_MARKERS[number])
+
+
+def goto_quick_bookmark(ed, number):
+    """goToQuickBookmark (ko/editor gotoLine)."""
+    line = quick_bookmark_line(ed, number)
+    if line is not None:
+        ed.ensureVisibleEnforcePolicy(line)
+        ed.gotoLine(line)
 
 
 def toggle_bookmark(ed):

@@ -410,6 +410,7 @@ class MainWindow(QMainWindow):
                            "cmd_bufferNext", "cmd_bufferPrevious",
                            "cmd_bufferNextMostRecent", "cmd_bufferNextLeastRecent",
                            "cmd_helpLanguage", "cmd_helpLanguageAlternate",
+                           *(f"cmd_{kind}QuickBookmark_{n}" for kind in ("toggle", "goTo") for n in range(10)),
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
@@ -773,6 +774,14 @@ class MainWindow(QMainWindow):
         }
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
+        for number in range(10):
+            # editor.js: quick bookmarks 0-9, numbered markers of the view.
+            self._commands[f"cmd_toggleQuickBookmark_{number}"] = Command(
+                self._on_editor(editor_commands.toggle_quick_bookmark, number), enabled=has_editor)
+            self._commands[f"cmd_goToQuickBookmark_{number}"] = Command(
+                self._on_editor(editor_commands.goto_quick_bookmark, number),
+                enabled=lambda n=number: editor() is not None
+                and editor_commands.quick_bookmark_line(editor(), n) is not None)
         self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
         self._commands["cmd_repeatNextCommandBy"] = Command(self._repeat_next, enabled=has_editor)
         # ko.commands.doCommand appends to a macro being recorded, and
