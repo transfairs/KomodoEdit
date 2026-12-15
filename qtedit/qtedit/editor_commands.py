@@ -1126,9 +1126,10 @@ def cancel(ed):
         for indicator in FIND_INDICATORS:
             ed.setIndicatorCurrent(indicator)
             ed.indicatorClearRange(0, ed.length())
-        from qtedit import soft_chars
+        from qtedit import soft_chars, tabstops
         pos = ed.currentPos()
         soft_chars.harden(ed, pos, soft_chars.soft_end(ed, pos))
+        tabstops.clear_info(ed)
 
 
 def add_next_word_to_caret_set(ed):
@@ -1154,3 +1155,85 @@ def remove_prev_word_in_caret_set(ed):
     """editor.js do_cmd_removePrevWordInCaretSet (Ctrl+Shift+D)."""
     if ed.selections() > 1:
         ed.dropSelectionN(ed.selections() - 1)
+
+
+_LAST_WORD_RE = re.compile(r"(\w*)$")
+
+
+def _prev_word(ed):
+    pos = ed.currentPos()
+    start = ed.positionFromLine(ed.lineFromPosition(pos))
+    line = bytes(ed.textRange(start, pos)).decode("utf-8", "replace") if pos > start else ""
+    return _LAST_WORD_RE.search(line).group(1)
+
+
+def _words_for(ed, word):
+    """_getwords: the buffer's words starting with `word`, nearest
+    before the caret first, then those after it, then `word` itself."""
+    if not word:
+        return []
+    pos = ed.currentPos()
+    before = bytes(ed.textRange(0, pos)).decode("utf-8", "replace") if pos else ""
+    after = bytes(ed.textRange(pos, ed.length())).decode("utf-8", "replace") if pos < ed.length() else ""
+    pattern = re.compile(r"\b" + re.escape(word) + r"\w+\b")
+    found = pattern.findall(before)[::-1] + pattern.findall(after)
+    if not found:
+        return []
+    words = list(dict.fromkeys(found))
+    words.append(word)
+    return words
+
+
+def complete_word(ed, backwards=False):
+    """koLanguageCommandHandler._doCompleteWord (cmd_completeWord,
+    IDLE's AutoExpand): the word before the caret becomes the next (or
+    previous) word of the buffer it starts; repeating cycles. False when
+    there is none."""
+    pos = ed.currentPos()
+    line = ed.lineFromPosition(pos)
+    start, end = ed.positionFromLine(line), ed.lineEndPosition(line)
+    current_line = bytes(ed.textRange(start, end)) if end > start else b""
+    state = getattr(ed, "_complete_word_state", None)
+    if state and state[2] == pos and state[3] == current_line:
+        words, index = state[0], state[1]
+    else:
+        words, index = _words_for(ed, _prev_word(ed)), 0
+    if not words:
+        return False
+    word = _prev_word(ed)
+    ed.setAnchor(pos - len(word.encode("utf-8")))
+    ed.replaceSel("")
+    if backwards:
+        new_word = words[(index - 2) % len(words)]
+        index = (index - 1) % len(words)
+    else:
+        new_word = words[index]
+        index = (index + 1) % len(words)
+    ed.replaceSel(new_word)
+    pos = ed.currentPos()
+    line = ed.lineFromPosition(pos)
+    start, end = ed.positionFromLine(line), ed.lineEndPosition(line)
+    ed._complete_word_state = (words, index, pos, bytes(ed.textRange(start, end)) if end > start else b"")
+    ed.scrollCaret()
+    return True
+
+
+_WORD_CHAR_RE = re.compile(r"\w")
+
+
+def indent(ed, tab_completes=False):
+    """koLanguageCommandHandler._continue_cmd_indent (Tab): the next
+    tabstop field if one is in sight, else complete the word before the
+    caret (editTabCompletes), else indent."""
+    from qtedit import tabstops
+    sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
+    one_line = ed.lineFromPosition(sel_start) == ed.lineFromPosition(sel_end)
+    if (one_line or tabstops.visible_tabstop_in_sight(ed, sel_end)) and tabstops.move_to_next(ed):
+        return
+    if sel_start == sel_end and ed.selectionMode() != int(Scintilla.SelectionMode.Lines) and tab_completes:
+        pos = ed.currentPos()
+        before = ed.positionBefore(pos)
+        char = bytes(ed.textRange(before, pos)).decode("utf-8", "replace") if pos > 0 else ""
+        if char and _WORD_CHAR_RE.match(char) and complete_word(ed):
+            return
+    ed.tab()

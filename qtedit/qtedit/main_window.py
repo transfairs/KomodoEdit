@@ -48,6 +48,7 @@ from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
+from qtedit import snippets
 from qtedit import file_prefs, preview
 from qtedit import printing
 from qtedit import run
@@ -558,7 +559,8 @@ class MainWindow(QMainWindow):
                                    enabled=lambda: self._comment_delimiters() is not None),
             "cmd_uncomment": Command(lambda: self._comment(False),
                                      enabled=lambda: self._comment_delimiters() is not None),
-            "cmd_indent": Command(self._editor_call("tab")),
+            "cmd_indent": Command(lambda: self._on_editor(
+                editor_commands.indent, bool(self._view_pref("editTabCompletes")))()),
             "cmd_dedent": Command(self._editor_call("backTab")),
             "cmd_tabify": Command(lambda: self._on_editor(editor_commands.tabify, self._tab_width())()),
             "cmd_untabify": Command(lambda: self._on_editor(editor_commands.untabify, self._tab_width())()),
@@ -575,7 +577,8 @@ class MainWindow(QMainWindow):
             "cmd_convertFromHex": Command(lambda: self._convert(editor_commands.from_hex)),
             # Komodo's Ctrl+Space is word completion and Ctrl+J codeintel;
             # qtedit has only codeintel completion, so both trigger it.
-            "cmd_completeWord": Command(self.trigger_autocomplete),
+            "cmd_completeWord": Command(self._on_editor(editor_commands.complete_word)),
+            "cmd_completeWordBack": Command(self._on_editor(editor_commands.complete_word, True)),
             "cmd_triggerPrecedingCompletion": Command(self.trigger_autocomplete),
             # Navigation
             "cmd_gotoLine": Command(self._goto_line),
@@ -2754,14 +2757,16 @@ class MainWindow(QMainWindow):
             self._use_template(item)
 
     def _insert_snippet(self, item):
+        """peSnippet.js snippetInsert."""
         editor = self._editor()
         if editor is None:
             return
-        pos = editor.currentPos()
-        editor.insertText(pos, item.value)
-        new_pos = pos + len(item.value.encode("utf-8"))
-        editor.setSel(new_pos, new_pos)
         QWidget.setFocus(editor)
+        snippet = snippets.Snippet.from_data(item.name, item.value, item.data)
+        snippets.insert(editor, snippet, prefs=editor.prefs, project=getattr(self, "_project", None),
+                        parent=self,
+                        alert=lambda message, text=None: alert(get_global_prefs(), message, text, parent=self),
+                        notify=lambda message: self.status_bar.showMessage(message, 5000))
 
     def _use_template(self, item):
         """peTemplate.js useTemplate: into the current buffer if it is an

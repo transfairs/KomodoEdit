@@ -20,6 +20,7 @@ import pprint
 import re
 
 from PySide6.QtCore import QStandardPaths
+from pyside6_scintilla import Scintilla
 
 from qtedit import icons
 
@@ -57,10 +58,10 @@ INDICATOR_NUMBERS = {
     "linter_error": 15,
     "linter_warning": 16,
     "soft_characters": 17,
-    "tabstop_current": 18,
-    "tabstop_pending": 19,
+    "tabstop_current": 20,  # DECORATOR_TABSTOP_TSC
+    "tabstop_pending": 22,  # DECORATOR_TABSTOP_TS1 (TS1..TS5)
     "find_highlighting": 27,
-    "tag_matching": 28,
+    "tag_matching": 29,  # DECORATOR_TAG_MATCH_HIGHLIGHT
 }
 
 _cache = {}  # path -> (mtime, Scheme)
@@ -380,13 +381,19 @@ def current(prefs=None):
 
 
 def apply_indicators(ed, scheme):
-    """applyScheme's preferenced indicators."""
+    """applyScheme's internal tabstop indicators (TSZW..TS5 boxes in
+    #9999ff, drawn under, TSCZW hidden), then the preferenced ones."""
+    for n in range(19, 27):
+        ed.indicSetUnder(n, True)
+        ed.indicSetStyle(n, Scintilla.IndicatorStyle.Box)
+        ed.indicSetFore(n, 0xFF9999)
+    ed.indicSetStyle(21, Scintilla.IndicatorStyle.Hidden)
     for name, number in INDICATOR_NUMBERS.items():
         indic = scheme.indicator(name)
         if indic is None:
             continue
         style, color, alpha, outline, under = indic
-        numbers = range(19, 24) if name == "tabstop_pending" else (number,)  # TS1..TS5
+        numbers = range(22, 27) if name == "tabstop_pending" else (number,)  # TS1..TS5
         for n in numbers:
             ed.indicSetStyle(n, style)
             ed.indicSetFore(n, color)

@@ -7,8 +7,9 @@ src/samples/tools/Sample_Snippet_-_Double_Click_to_Insert.komodotool
 "command"). Both real-world samples carry many more fields than used here
 (interactive `[[%ask:...]]`/`%(ask:...)` prompts, snippet cursor-position
 markup, regex-parsed command output, per-tool keyboard shortcuts) -- this
-is deliberately a small subset: `name` + `value[0]` for snippets, plus
-`cwd` for commands, nothing else.
+is a subset: `name` + `value` (all of a tool's fields are kept in
+ToolboxItem.data, which snippets.py reads its options from), plus `cwd`
+for commands.
 """
 import json
 import os
@@ -36,6 +37,9 @@ class ToolboxItem:
     cwd: str = ""
     path: str = ""
     language: str = ""
+    # All of the tool's fields (snippets' set_selection, indent_relative,
+    # auto_abbreviation, treat_as_ejs, ...).
+    data: dict = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass
@@ -56,6 +60,9 @@ _DEFAULT_ITEMS = [
         {"name": "List Directory", "type": COMMAND, "value": ["ls -la"], "cwd": ""},
     ),
 ]
+# peSnippet.js addSnippet's attributes.
+_SNIPPET_FIELDS = {"set_selection": "false", "indent_relative": "false", "auto_abbreviation": "false",
+                   "language": "Text", "treat_as_ejs": "false"}
 
 
 def ensure_default_toolbox(root_path):
@@ -135,6 +142,7 @@ def _parse_item(path):
         cwd=data.get("cwd", ""),
         path=path,
         language=data.get("language", ""),
+        data=data,
     )
 
 
@@ -167,6 +175,9 @@ def _item_data(name, item_type, value, cwd, language=""):
     data = {"name": name, "type": item_type, "value": [value]}
     if item_type == COMMAND:
         data["cwd"] = cwd
+    if item_type == SNIPPET:
+        data.update(_SNIPPET_FIELDS)
+        data["language"] = language or data["language"]
     return data
 
 
@@ -196,6 +207,14 @@ def update_item(path, name, item_type, value, cwd="", language=""):
             f.write(header + value)
         return
     data = _item_data(name, item_type, value, cwd, language)
+    try:
+        # The tool's other fields (keybindings, snippet options) stay.
+        old = _read_data(path) or {}
+    except (OSError, ValueError):
+        old = {}
+    keep = {key: value for key, value in old.items()
+            if key not in ("name", "type", "value", "cwd") and (key != "language" or not language)}
+    data = {**data, **keep}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
 

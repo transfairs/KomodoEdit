@@ -23,7 +23,7 @@ from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tag_match
+from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops, tag_match
 from qtedit import xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
@@ -501,6 +501,9 @@ class CodeEditor(ScintillaEdit):
         self.marginClicked.connect(self._on_margin_clicked)
 
         self.modified.connect(self._on_modified)
+        # koDocument's tabstop insertion table (tabstops.py), None if none.
+        self.tabstop_table = None
+        self.in_linked_tabstop = False
 
         # editor_commands.cut/undo: where the last line cut happened and
         # what it collected (koScintillaController._lastcutposition).
@@ -792,6 +795,10 @@ class CodeEditor(ScintillaEdit):
                                 self._prefs.get("editAutoIndentStyle") or "smart")
             self.scrollCaret()
             return
+        if key == Qt.Key.Key_Backspace:
+            tabstops.handle_backspace(self)
+        elif key == Qt.Key.Key_Delete:
+            tabstops.handle_delete(self)
         if (key == Qt.Key.Key_Backspace and modifiers == Qt.KeyboardModifier.NoModifier
                 and not self.autoCActive()):
             soft_chars.before_backspace(self)
@@ -855,6 +862,8 @@ class CodeEditor(ScintillaEdit):
                 self._lite_multicaret = False
         if updated & int(Scintilla.Update.Selection) and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
             self._edit_matching()
+        if updated & int(Scintilla.Update.Selection):
+            tabstops.check_for_obsolete(self)
         self._ui_updated |= updated
         self._brace_timer.start()
 
@@ -1070,7 +1079,9 @@ class CodeEditor(ScintillaEdit):
         if getattr(self, "_elastic_tabstops", False):
             elastic_tabstops.update_all(self)
 
-    def _on_modified(self, mod_type, position=0, length=0, *_rest):
+    def _on_modified(self, mod_type, position=0, length=0, _lines_added=0, text=b"", *_rest):
+        if self.tabstop_table is not None:
+            tabstops.on_modified(self, int(mod_type), position, length, text)
         changed_text = mod_type & (
             Scintilla.ModificationFlags.InsertText
             | Scintilla.ModificationFlags.DeleteText
