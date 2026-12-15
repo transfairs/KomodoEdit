@@ -150,7 +150,7 @@ class MessageDialog(QDialog):
 
     def __init__(self, prompt, text=None, title=None, buttons=("OK",), default=None,
                  icon=QStyle.StandardPixmap.SP_MessageBoxWarning, do_not_ask_label=None,
-                 parent=None):
+                 tooltips=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title or "Komodo")
         self.setMinimumWidth(640 if text is not None else 0)
@@ -183,6 +183,8 @@ class MessageDialog(QDialog):
             button = box.addButton(name, QDialogButtonBox.ButtonRole.ActionRole)
             button.setAutoDefault(False)
             button.setDefault(name == (default or buttons[0]))
+            if tooltips and tooltips.get(name):
+                button.setToolTip(tooltips[name])
             button.clicked.connect(lambda _c=False, n=name: self._answer(n))
         layout.addWidget(box)
 
@@ -195,7 +197,7 @@ class MessageDialog(QDialog):
         return self.response
 
 
-def _ask(prefs, do_not_ask_pref, answers, dialog_args, label):
+def _ask(prefs, do_not_ask_pref, answers, dialog_args, label, names=None):
     """The doNotAsk handling of ko.dialogs.yesNo / yesNoCancel / alert."""
     bpref = f"donotask_{do_not_ask_pref}" if do_not_ask_pref else None
     spref = f"donotask_action_{do_not_ask_pref}" if do_not_ask_pref else None
@@ -211,7 +213,7 @@ def _ask(prefs, do_not_ask_pref, answers, dialog_args, label):
         if bpref and dialog.do_not_ask.isChecked():
             prefs.set(bpref, True)
             if answers:
-                prefs.set(spref, response)
+                prefs.set(spref, (names or {}).get(response, response))
         return response
     finally:
         dialog.deleteLater()
@@ -241,13 +243,20 @@ def yes_no_cancel(prefs, prompt, response="Yes", text=None, title=None, do_not_a
                 "Don't ask me again.")
 
 
-def custom_buttons(prefs, prompt, buttons, response=None, text=None, title=None, parent=None):
+def custom_buttons(prefs, prompt, buttons, response=None, text=None, title=None, do_not_ask_pref=None,
+                   tooltips=None, parent=None):
     """ko.dialogs.customButtons: the label of the button pressed, without
-    its "&" accelerator marker (the last button for Esc)."""
+    its "&" accelerator marker (the last button for Esc). With
+    do_not_ask_pref the answer is remembered when "Don't ask me again." is
+    ticked (donotask_<pref> / donotask_action_<pref>). tooltips: label to
+    tooltip."""
     default = next((b for b in buttons if b.replace("&", "") == response), None)
-    answer = _ask(prefs, None, None,
+    plain = {b: b.replace("&", "") for b in buttons}
+    answer = _ask(prefs, do_not_ask_pref, tuple(plain.values()),
                   dict(prompt=prompt, text=text, title=title, buttons=tuple(buttons), default=default,
-                       icon=QStyle.StandardPixmap.SP_MessageBoxQuestion, parent=parent), None)
+                       icon=QStyle.StandardPixmap.SP_MessageBoxQuestion,
+                       tooltips={b: (tooltips or {}).get(plain[b]) for b in buttons}, parent=parent),
+                  "Don't ask me again.", plain)
     return answer.replace("&", "") if answer else answer
 
 

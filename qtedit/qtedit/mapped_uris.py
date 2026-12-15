@@ -275,28 +275,30 @@ class MappedEditor(QWidget):
         self._move(1)
 
 
-def ask_url_action(parent):
-    """dragdrop.js convertKoDropData's question for an unmapped web URL:
-    "map", "text" or None. (View Source needs remote files.)"""
-    from PySide6.QtWidgets import QMessageBox
-    box = QMessageBox(QMessageBox.Icon.Question, "URL Handling",
-                      "You have dropped a URL onto Komodo, which action would you like to perform?",
-                      parent=parent)
-    map_button = box.addButton("&Map the URL", QMessageBox.ButtonRole.AcceptRole)
-    map_button.setToolTip("Translates this URL to another URL or file location, useful for mapping web "
-                          "pages to actual file locations. You can edit this later in the Mapped URI "
-                          "Preferences panel.")
-    text_button = box.addButton("&Drop as Text", QMessageBox.ButtonRole.ActionRole)
-    text_button.setToolTip("Performs a regular drag/drop text operation.")
-    box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(map_button)
-    box.exec()
-    return {map_button: "map", text_button: "text"}.get(box.clickedButton())
+URL_ACTIONS = {"View Source": "source", "Map the URL": "map", "Drop as Text": "text"}
+
+
+def ask_url_action(parent, prefs):
+    """dragdrop.js convertKoDropData's question for an unmapped web URL
+    (customButtons, "dragdrop_uri"): "source", "map", "text" or None."""
+    from qtedit.dialogs import custom_buttons
+    answer = custom_buttons(
+        prefs, "You have dropped a URL onto Komodo, which action would you like to perform?",
+        ["View &Source", "&Map the URL", "&Drop as Text", "Cancel"], "View Source",
+        title="URL Handling", do_not_ask_pref="dragdrop_uri",
+        tooltips={"View Source": "View the page source of this URL.",
+                  "Map the URL": "Translates this URL to another URL or file location, useful for mapping web "
+                                 "pages to actual file locations. You can edit this later in the Mapped URI "
+                                 "Preferences panel.",
+                  "Drop as Text": "Performs a regular drag/drop text operation."},
+        parent=parent)
+    return URL_ACTIONS.get(answer)
 
 
 def resolve_dropped_url(url, parent=None, prefs=None, ask=None, edit=None):
     """dragdrop.js convertKoDropData for one dropped URL, mapped:
-    ("file", local path), ("text", url), ("remote", uri) or None (cancelled)."""
+    ("file", local path), ("text", url), ("remote", uri), ("source", web url)
+    or None (cancelled)."""
     if prefs is None:
         from qtedit.prefs import get_global_prefs
         prefs = get_global_prefs()
@@ -309,9 +311,11 @@ def resolve_dropped_url(url, parent=None, prefs=None, ask=None, edit=None):
             return "file", qurl.toLocalFile()
         if qurl.scheme() not in ("http", "https"):
             return "remote", uri
-        action = ask(parent)
+        action = ask(parent, prefs)
         if action == "text":
             return "text", url
+        if action == "source":
+            return "source", uri
         if action != "map":
             return None
         result = edit(uri, "", parent)

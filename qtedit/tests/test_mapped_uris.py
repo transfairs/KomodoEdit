@@ -1,11 +1,12 @@
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from qtedit import mapped_uris  # noqa: E402
 from qtedit.mapped_uris import MappedEditor  # noqa: E402
@@ -51,14 +52,14 @@ class ResolveDropTestCase(unittest.TestCase):
 
     def test_unmapped_web_url_asks(self):
         prefs = PrefSet()
-        ask = lambda _parent: "text"
+        ask = lambda _parent, _prefs: "text"
         self.assertEqual(mapped_uris.resolve_dropped_url("http://h/p", prefs=prefs, ask=ask), ("text", "http://h/p"))
-        self.assertIsNone(mapped_uris.resolve_dropped_url("http://h/p", prefs=prefs, ask=lambda _p: None))
+        self.assertIsNone(mapped_uris.resolve_dropped_url("http://h/p", prefs=prefs, ask=lambda _p, _q: None))
 
     def test_map_the_url_adds_a_mapping_and_retries(self):
         prefs = prefs_with("")
         edit = lambda uri, _path, _parent: ("http://h/", "file:///srv/h/")
-        result = mapped_uris.resolve_dropped_url("http://h/p.html", prefs=prefs, ask=lambda _p: "map", edit=edit)
+        result = mapped_uris.resolve_dropped_url("http://h/p.html", prefs=prefs, ask=lambda _p, _q: "map", edit=edit)
         self.assertEqual(result, ("file", "/srv/h/p.html"))
         self.assertEqual(prefs.get("mappedPaths"), "::http://h/##file:///srv/h/")  # uriparse.js addMappedURI
 
@@ -138,6 +139,79 @@ class EditorDropTestCase(unittest.TestCase):
         editor.dropEvent(event)
         self.assertEqual([QUrl(u).toLocalFile() for u in Window.dropped], ["/tmp/dropped.txt"])
         self.assertEqual(editor.length(), 0)
+
+
+class UrlActionTestCase(unittest.TestCase):
+    """dragdrop.js: customButtons(..., "dragdrop_uri")."""
+
+    def test_remembered_action_skips_the_dialog(self):
+        prefs = PrefSet()
+        prefs.set("donotask_dragdrop_uri", True)
+        prefs.set("donotask_action_dragdrop_uri", "Drop as Text")
+        with mock.patch("qtedit.dialogs.MessageDialog.ask", side_effect=AssertionError("asked")):
+            self.assertEqual(mapped_uris.ask_url_action(None, prefs), "text")
+
+    def test_dont_ask_stores_the_answer(self):
+        from qtedit.dialogs import MessageDialog
+        prefs = PrefSet()
+        seen = {}
+
+        def answer(dialog):
+            seen["buttons"] = [b.text() for b in dialog.findChildren(QPushButton)]
+            seen["default"] = [b.text() for b in dialog.findChildren(QPushButton) if b.isDefault()]
+            seen["tooltip"] = [b.toolTip() for b in dialog.findChildren(QPushButton) if b.text() == "View &Source"]
+            dialog.do_not_ask.setChecked(True)
+            return "View &Source"
+
+        with mock.patch.object(MessageDialog, "ask", answer):
+            self.assertEqual(mapped_uris.ask_url_action(None, prefs), "source")
+        self.assertEqual(seen["buttons"], ["View &Source", "&Map the URL", "&Drop as Text", "Cancel"])
+        self.assertEqual(seen["default"], ["View &Source"])
+        self.assertEqual(seen["tooltip"], ["View the page source of this URL."])
+        self.assertTrue(prefs.get("donotask_dragdrop_uri"))
+        self.assertEqual(prefs.get("donotask_action_dragdrop_uri"), "View Source")
+
+    def test_cancel(self):
+        with mock.patch("qtedit.dialogs.MessageDialog.ask", return_value="Cancel"):
+            self.assertIsNone(mapped_uris.ask_url_action(None, PrefSet()))
+
+
+class WindowDropTestCase(unittest.TestCase):
+    def setUp(self):
+        from qtedit.main_window import MainWindow
+        self.window = MainWindow()
+
+    def tearDown(self):
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def test_view_source_opens_a_read_only_view(self):
+        page = b"<html><body>hi</body></html>"
+        editor = self.window.view_url_source("http://example.invalid/dir/page.html", fetch=lambda url, t: page)
+        self.assertEqual(editor.current_text(), page.decode())
+        self.assertTrue(editor.readOnly())
+        self.assertFalse(editor.modify())
+        self.assertIsNone(editor.filepath)
+        index = self.window.tabs.indexOf(editor)
+        self.assertEqual(self.window.tabs.tabText(index), "page.html")
+        self.assertEqual(self.window.tabs.tabToolTip(index), "http://example.invalid/dir/page.html")
+
+    def test_drop_view_source_and_remote(self):
+        with mock.patch.object(mapped_uris, "resolve_dropped_url",
+                               side_effect=[("source", "http://h/p"), ("remote", "sftp://h/x")]), \
+                mock.patch.object(self.window, "view_url_source") as view, \
+                mock.patch.object(self.window, "open_file") as open_file:
+            self.window.open_dropped_urls(["http://h/p", "sftp://h/x"])
+        view.assert_called_once_with("http://h/p")
+        open_file.assert_called_once_with("sftp://h/x")
+
+    def test_view_source_failure_warns(self):
+        def fail(url, timeout):
+            raise OSError("unreachable")
+        with mock.patch("qtedit.main_window.QMessageBox.warning") as warning:
+            self.assertIsNone(self.window.view_url_source("http://h/", fetch=fail))
+        self.assertIn("unreachable", warning.call_args[0][2])
 
 
 if __name__ == "__main__":

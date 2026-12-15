@@ -143,6 +143,12 @@ class _TabStripCorner(QWidget):
         return QSize(super().sizeHint().width(), self._tab_bar.sizeHint().height())
 
 
+def _fetch_url(url, timeout):
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 (http(s) only)
+        return response.read()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, project_dir=None, workspace_num=None, restore=True, project=None):
         """project_dir is the Places directory to show. workspace_num
@@ -3955,8 +3961,38 @@ class MainWindow(QMainWindow):
                 editor = self._editor()
                 if editor is not None:
                     editor.insertText(editor.currentPos(), value)
+            elif kind == "source":
+                self.view_url_source(value)
             else:
-                QMessageBox.warning(self, "Open File", f"qtedit can't open remote files:\n{value}")
+                self.open_file(value)
+
+    def view_url_source(self, url, fetch=None):
+        """dragdrop.js "View Source": the page source of a web URL in a
+        read-only view named after the URL (Komodo opens http URIs read-only)."""
+        fetch = fetch or _fetch_url
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            data = fetch(url, int(get_global_prefs().get("remotefiles_defaultConnectionTimeout")
+                                  or remotefiles.DEFAULT_TIMEOUT))
+        except (OSError, ValueError) as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Open File", f"Could not open {url}:\n{exc}")
+            return None
+        QApplication.restoreOverrideCursor()
+        name = QUrl(url).fileName() or QUrl(url).host() or url
+        try:
+            text = file_encoding.detect(data, get_global_prefs(), language_for_filename(name))[0]
+        except UnicodeError:
+            text = data.decode("utf-8", "replace")
+        editor = self.new_file(language_for_file(name, text) or "HTML")
+        editor.setText(text)
+        editor.emptyUndoBuffer()
+        editor.setSavePoint()
+        editor.setReadOnly(True)
+        editor.tab_title = name
+        self._update_tab_title(editor)
+        self.tabs.setTabToolTip(self.tabs.indexOf(editor), url)
+        return editor
 
     def _autosave(self):
         """_autoSave: back up each dirty file, then wait the pref's time."""
