@@ -78,6 +78,7 @@ SUPPORTED_PREFS = {
     "cleanLineEnds", "cleanLineEnds_ChangedLinesOnly", "cleanLineEnds_CleanCurrentLine", "ensureFinalEOL",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
+    "enableElasticTabstops",  # elastic_tabstops.py
     # soft_chars.py
     "editSmartSoftCharacters", "enableSmartSoftCharactersInsideLine", "enableSmartTabSkipsSoftCharacters",
     # environ.py: toolbox commands, git

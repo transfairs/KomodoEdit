@@ -22,7 +22,7 @@ from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, folding, indentation, lint, soft_chars, xml_indent
+from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
@@ -575,6 +575,7 @@ class CodeEditor(ScintillaEdit):
         self.setExtraAscent(spacing // 2 + _gtk_line_height_correction(face, size))
         self.setExtraDescent(spacing - spacing // 2)
         self._update_line_number_margin()
+        self._update_elastic_tabstops()  # the cells' widths change
 
     def _set_style(self, style_id, style, default, always=False):
         """applyScheme's setters for one style: what differs from the
@@ -686,6 +687,7 @@ class CodeEditor(ScintillaEdit):
         "enableMultipleSelectionMouse": lambda e, p: (
             e.setMultipleSelection(bool(p.get("enableMultipleSelectionMouse"))),
             e.setAdditionalSelectionTyping(True)),
+        "enableElasticTabstops": lambda e, p: e._apply_elastic_tabstops(),
         # File Preferences > Advanced (koDocument's colorizing_enabled).
         "colorizing_enabled": lambda e, p: (
             e._rehighlight() if e._lexer is not None or e._udl_interpreter is not None else None),
@@ -854,6 +856,7 @@ class CodeEditor(ScintillaEdit):
         self.setUseTabs(use_tabs)
         self.setIndent(indent)
         self.setTabWidth(tab_width)
+        self._update_elastic_tabstops()  # the narrowest column
 
     def guess_indentation(self):
         """koDocumentBase._guessIndentWidth, when the file is loaded or
@@ -976,7 +979,22 @@ class CodeEditor(ScintillaEdit):
         data = self.getText(length + 1)
         return bytes(data)[:length].decode("utf-8", errors="replace")
 
-    def _on_modified(self, mod_type, *_rest):
+    def _apply_elastic_tabstops(self):
+        """elastic-tabstops.js observe(enableElasticTabstops): stretch
+        the tabs of the whole text, or back to plain tab stops."""
+        on = bool(self._prefs.get("enableElasticTabstops"))
+        was = getattr(self, "_elastic_tabstops", False)
+        self._elastic_tabstops = on
+        if on:
+            elastic_tabstops.update_all(self)
+        elif was:
+            elastic_tabstops.clear(self)
+
+    def _update_elastic_tabstops(self):
+        if getattr(self, "_elastic_tabstops", False):
+            elastic_tabstops.update_all(self)
+
+    def _on_modified(self, mod_type, position=0, length=0, *_rest):
         changed_text = mod_type & (
             Scintilla.ModificationFlags.InsertText
             | Scintilla.ModificationFlags.DeleteText
@@ -987,6 +1005,11 @@ class CodeEditor(ScintillaEdit):
                 self._update_line_number_margin()
         if changed_text and not self._rehighlighting:
             self._rehighlight()
+        if changed_text and getattr(self, "_elastic_tabstops", False):
+            # _onModifiedHandler: the lines the change touched (after
+            # the styling, which the cells' widths depend on).
+            end = position + length if mod_type & Scintilla.ModificationFlags.InsertText else position
+            elastic_tabstops.update(self, self.lineFromPosition(position), self.lineFromPosition(end))
         if changed_text and self.lint is not None:
             self.lint.request("text changed")
 
