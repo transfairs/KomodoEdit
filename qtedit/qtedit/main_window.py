@@ -1171,10 +1171,29 @@ class MainWindow(QMainWindow):
         mru.fill_menu(menu, get_global_prefs(), mru.FILE_LIST, self.open_file, icon_for=self._mru_icon)
 
     def _fill_recent_projects_menu(self, menu):
-        # uilayout: limit 5, then "More", plus the manage item (whose
-        # dialog qtedit doesn't have yet).
+        # uilayout: limit 5, then "More", plus the manage item.
         mru.fill_menu(menu, get_global_prefs(), mru.PROJECT_LIST, self.open_project_path, limit=5,
-                      manage=("&Manage the Most Recent Projects List", None))
+                      manage=("&Manage the Most Recent Projects List",
+                              lambda: self.manage_mru_list(mru.PROJECT_LIST)))
+
+    def manage_mru_list(self, pref_name):
+        """ko.mru.manageMRUList: pick entries to drop from the list (none
+        picked at first); project paths shown as mru_project_path_display
+        says. Dropped projects leave the Projects pane too."""
+        prefs = get_global_prefs()
+        plural = {mru.PROJECT_LIST: "projects", mru.FILE_LIST: "files"}.get(pref_name, pref_name)
+        items = mru.entries(prefs, pref_name)
+        how = prefs.get("mru_project_path_display") if pref_name == mru.PROJECT_LIST else "full_path"
+        selected = select_from_list(
+            prefs, f"Manage the {plural} MRU List",
+            f"Select the {plural} to remove from the Most-Recently-Used list",
+            [mru.display_path(path, how or "full_path") for path in items], parent=self, default_none=True)
+        if not selected:
+            return
+        for index in selected:
+            mru.remove(prefs, pref_name, items[index])
+        if pref_name == mru.PROJECT_LIST:
+            self._show_project_tree()
 
     def _fill_recent_windows_menu(self, menu):
         """uilayout _updateMRUClosedWindowMenu: each closed window by its

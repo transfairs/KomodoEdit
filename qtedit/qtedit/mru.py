@@ -36,6 +36,32 @@ def add(prefs, pref_name, path):
     prefs.set(pref_name, items)
 
 
+def _join_with_leader(parts):
+    """joinWithLeader: "..." first unless the path starts at the root."""
+    if os.path.dirname(parts[0]) != parts[0]:
+        parts = ["..."] + parts
+    return os.path.join(*parts)
+
+
+def display_path(path, how="full_path"):
+    """mru.js pathDisplayers, for mru_project_path_display: the full
+    path, the base name, or the last one or two directories with it."""
+    if how == "basename":
+        return os.path.basename(path)
+    if how in ("parent_1", "parent_2"):
+        directory = os.path.dirname(path)
+        if not directory or directory == path:
+            return path
+        if how == "parent_1":
+            return _join_with_leader([os.path.basename(directory), os.path.basename(path)])
+        parent = os.path.dirname(directory)
+        if not parent or parent == directory:
+            return display_path(path, "parent_1")
+        return _join_with_leader([os.path.basename(parent), os.path.basename(directory),
+                                  os.path.basename(path)])
+    return path
+
+
 def remove(prefs, pref_name, path):
     items = entries(prefs, pref_name)
     if path in items:

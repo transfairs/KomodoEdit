@@ -29,7 +29,7 @@ class SelectFromListDialog(QDialog):
     or (yes_no_cancel) three buttons."""
 
     def __init__(self, title, prompt, labels, buttons=None, yes_no_cancel=False,
-                 do_not_ask_ui=False, zero_ok=True, parent=None):
+                 do_not_ask_ui=False, zero_ok=True, parent=None, default_none=False):
         super().__init__(parent)
         if title:
             self.setWindowTitle(title)
@@ -48,7 +48,8 @@ class SelectFromListDialog(QDialog):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.addItems(labels)
-        self.list.selectAll()
+        if not default_none:  # "zero-or-more-default-none" starts empty
+            self.list.selectAll()
         self.list.itemSelectionChanged.connect(self._selection_changed)
         layout.addWidget(self.list, 1)
 
@@ -112,7 +113,7 @@ class SaveModifiedDialog(SelectFromListDialog):
 
 
 def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok=True, parent=None,
-                     yes_no_cancel=False, buttons=None):
+                     yes_no_cancel=False, buttons=None, default_none=False):
     """ko.dialogs.selectFromList for a multiple selection: indexes of the
     chosen items, or None for Cancel. With do_not_ask_pref, a stored
     "All"/"None" answer skips the dialog, and ticking the box stores one
@@ -129,7 +130,8 @@ def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok
             prefs.set(bpref, False)  # illegal action: reset the prefs
             prefs.set(spref, "")
     dialog = SelectFromListDialog(title, prompt, labels, buttons=buttons, yes_no_cancel=yes_no_cancel,
-                                  do_not_ask_ui=bool(do_not_ask_pref), zero_ok=zero_ok, parent=parent)
+                                  do_not_ask_ui=bool(do_not_ask_pref), zero_ok=zero_ok, parent=parent,
+                                  default_none=default_none)
     try:
         selected = dialog.ask()
         if selected is not None and bpref and dialog.do_not_ask.isChecked():

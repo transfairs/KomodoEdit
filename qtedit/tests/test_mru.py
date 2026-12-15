@@ -71,3 +71,37 @@ class MruTestCase(unittest.TestCase):
         tabs.fill_menu(self.menu, print, "Ctrl+Shift+T")
         self.assertEqual(self.labels(self.menu), ["&1 a.py\tCtrl+Shift+T", "&2 b.py"])
         self.assertEqual(tabs.pop(), "/x/a.py")
+
+    def test_display_path(self):
+        path = os.path.join(os.sep, "home", "u", "work", "app.komodoproject")
+        self.assertEqual(mru.display_path(path), path)
+        self.assertEqual(mru.display_path(path, "basename"), "app.komodoproject")
+        self.assertEqual(mru.display_path(path, "parent_1"), os.path.join("...", "work", "app.komodoproject"))
+        self.assertEqual(mru.display_path(path, "parent_2"), os.path.join("...", "u", "work", "app.komodoproject"))
+
+
+class ManageTestCase(unittest.TestCase):
+    def test_manage_projects_list(self):
+        from unittest import mock
+        from qtedit import main_window
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+        saved = (prefs.get(mru.PROJECT_LIST), prefs.get("mru_project_path_display"))
+        window = main_window.MainWindow()
+        try:
+            prefs.set(mru.PROJECT_LIST, ["/a/b/one.komodoproject", "/a/c/two.komodoproject"])
+            prefs.set("mru_project_path_display", "basename")
+            with mock.patch.object(main_window, "select_from_list", return_value=[0]) as select:
+                window.manage_mru_list(mru.PROJECT_LIST)
+            args, kwargs = select.call_args
+            self.assertEqual(args[1:4], ("Manage the projects MRU List",
+                                         "Select the projects to remove from the Most-Recently-Used list",
+                                         ["one.komodoproject", "two.komodoproject"]))
+            self.assertTrue(kwargs["default_none"])
+            self.assertEqual(prefs.get(mru.PROJECT_LIST), ["/a/c/two.komodoproject"])
+        finally:
+            prefs.set(mru.PROJECT_LIST, saved[0])
+            prefs.set("mru_project_path_display", saved[1])
+            window.close_without_asking()
+            window.deleteLater()
+            _app.processEvents()

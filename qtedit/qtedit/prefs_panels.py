@@ -97,7 +97,7 @@ SUPPORTED_PREFS = {
     "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame",
     "donotask_open_recent_files_on_project_open", "donotask_action_open_recent_files_on_project_open",
     "donotask_close_all_files_on_project_close", "donotask_action_close_all_files_on_project_close",
-    "donotask_startup_reopen_file_error_dialog",
+    "donotask_startup_reopen_file_error_dialog", "mru_project_path_display",
     "dedentOnColon", "indentStringsAfterParens",
     # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
     "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",
