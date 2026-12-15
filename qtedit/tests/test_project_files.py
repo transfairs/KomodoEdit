@@ -82,5 +82,29 @@ class ProjectFilesTestCase(unittest.TestCase):
         self.assertEqual(len(self.questions), count)
 
 
+class ReopenFailuresTestCase(unittest.TestCase):
+    def test_missing_files_are_listed(self):
+        window = main_window.MainWindow()
+        alerts = []
+        try:
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                    main_window, "alert", lambda *args, **kwargs: alerts.append((args, kwargs))):
+                path = os.path.join(tmp, "a.txt")
+                with open(path, "w") as f:
+                    f.write("a")
+                gone = os.path.join(tmp, "gone.txt")
+                window._restore_open_files({"files": [{"path": path}, {"path": gone}]})
+                window.isVisible = lambda: True  # shown, without disk checks
+                _app.processEvents()
+        finally:
+            window.close_without_asking()
+            window.deleteLater()
+            _app.processEvents()
+        (args, kwargs), = alerts
+        self.assertEqual(args[1:], ("Komodo was unable to re-open the following files:",
+                                    f"'{gone}' : it does not exist.", "Komodo startup: Open file error"))
+        self.assertEqual(kwargs["do_not_ask_pref"], "startup_reopen_file_error_dialog")
+
+
 if __name__ == "__main__":
     unittest.main()

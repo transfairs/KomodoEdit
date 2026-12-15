@@ -3647,10 +3647,14 @@ class MainWindow(QMainWindow):
         return restored or bool(project_path and self._editor() is not None)
 
     def _restore_open_files(self, state):
-        """Reopen a stored window's files. Returns whether any was."""
+        """Reopen a stored window's files. Returns whether any was.
+        views-tabbed.xml setState: the ones that are gone are listed in
+        an alert afterwards (startup_reopen_file_error_dialog)."""
         opened = False
+        failures = []
         for entry in state.get("files", []):
             if not (os.path.isfile(entry["path"]) or remotefiles.is_remote(entry["path"])):
+                failures.append(f"'{entry['path']}' : it does not exist.")
                 continue
             self.open_file(entry["path"])
             editor = self._editor()
@@ -3662,7 +3666,17 @@ class MainWindow(QMainWindow):
             widget = self.tabs.widget(i)
             if isinstance(widget, CodeEditor) and widget.filepath == state.get("current"):
                 self.tabs.setCurrentIndex(i)
+        if failures:
+            # Not synchronously (bug 81363): once the window is up.
+            self._reopen_failures = failures
+            QTimer.singleShot(0, self._report_reopen_failures)
         return opened
+
+    def _report_reopen_failures(self):
+        failures, self._reopen_failures = getattr(self, "_reopen_failures", None), None
+        if failures and self.isVisible():
+            alert(get_global_prefs(), "Komodo was unable to re-open the following files:", "\n".join(failures),
+                  "Komodo startup: Open file error", do_not_ask_pref="startup_reopen_file_error_dialog", parent=self)
 
     def _update_tab_title(self, editor):
         """scrolltabs.xml: a separate "*" label shows unless the tab is
