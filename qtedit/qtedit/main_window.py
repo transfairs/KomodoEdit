@@ -2480,14 +2480,28 @@ class MainWindow(QMainWindow):
         if path:
             self.open_project_path(path)
 
-    def open_project_path(self, path):
+    def open_project_path(self, path, skip_recent_open=False):
+        """ko.projects.open: unless `skip_recent_open` (a workspace being
+        restored brings its own files), offer to reopen the files last
+        open in the project (open_recent_files_on_project_open); Cancel
+        leaves the project unopened."""
         try:
-            self._project = project_model.load_project(path)
+            project = project_model.load_project(path)
         except OSError as exc:
             QMessageBox.warning(self, "Open Project", f"Could not open {path}:\n{exc}")
-            return
+            return False
+        reopen = False
+        if not skip_recent_open and session.load_session(self._session_path, project.path)[0]:
+            answer = yes_no_cancel(get_global_prefs(),
+                                   "Would you like to open files that you last had open in this project?", "Yes",
+                                   do_not_ask_pref="open_recent_files_on_project_open", parent=self)
+            if answer == "Cancel":
+                return False
+            reopen = answer == "Yes"
+        self._project = project
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
-        self._project_opened()
+        self._project_opened(restore=reopen)
+        return True
 
     # The preference chain (koDocumentBase._setupPreferenceChain) -------
 
@@ -2536,7 +2550,7 @@ class MainWindow(QMainWindow):
         return [w for w in (self.tabs.widget(i) for i in range(self.tabs.count()))
                 if isinstance(w, CodeEditor)]
 
-    def _project_opened(self):
+    def _project_opened(self, restore=False):
         self._setup_project_prefs()
         # places.js handle_project_opened: Places moves to the project's
         # directory.
@@ -2544,7 +2558,8 @@ class MainWindow(QMainWindow):
         self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
-        self._restore_session()
+        if restore:
+            self._restore_session()
 
     def _project_dirty(self):
         """koProject.isDirty. qtedit writes project changes at once, so a
@@ -2610,7 +2625,8 @@ class MainWindow(QMainWindow):
         if new_name == old_name:
             return
         new_path = os.path.join(os.path.dirname(old_path), new_name)
-        self.close_project()
+        if not self.close_project():
+            return
         mru.remove(prefs, mru.PROJECT_LIST, old_path)
         try:
             os.rename(old_path, new_path)
@@ -2619,9 +2635,9 @@ class MainWindow(QMainWindow):
             project_model.save_project(project)  # partSvc.renameProject updates the name field
         except OSError as exc:
             alert(prefs, f"Failed to rename {old_path} to {new_path}: {exc}", parent=self)
-            self.open_project_path(old_path)
+            self.open_project_path(old_path, skip_recent_open=True)
             return
-        self.open_project_path(new_path)
+        self.open_project_path(new_path, skip_recent_open=True)
 
     def _show_project_in_places(self):
         if self._project is not None:
@@ -2648,15 +2664,33 @@ class MainWindow(QMainWindow):
             project_model.install_samples(os.path.join(config_dir, "samples"))
         self.open_project_path(path)
 
-    def close_project(self):
+    def close_project(self, closing_window=False):
+        """projectManager.closeProject: unless the window is closing, offer
+        to close the project's open files (close_all_files_on_project_close),
+        saving the modified ones the user picks. False if cancelled."""
         if self._project is None:
-            return
+            return True
         self._save_session()
+        if not closing_window:
+            editors = [e for e in self._all_code_editors()
+                       if e.filepath and project_model.contains_path(self._project, e.filepath)]
+            if editors:
+                answer = yes_no_cancel(
+                    get_global_prefs(), "Would you like Komodo to close the opened files from the current project "
+                    f"({self._project.name})?", "No", do_not_ask_pref="close_all_files_on_project_close", parent=self)
+                if answer == "Cancel":
+                    return False
+                if answer == "Yes":
+                    if not self._offer_to_save(editors, "Save selected files before closing them?"):
+                        return False
+                    for editor in editors:
+                        self._close_tab(self.tabs.indexOf(editor), offer_to_save=False)
         self._project = None
         self._setup_project_prefs()
         self._show_project_tree()
         self._refresh_toolbox()
         self._refresh_vcs()
+        return True
 
     def _show_project_context_menu(self, pos):
         tree = self._places.projects_tree
@@ -3608,7 +3642,7 @@ class MainWindow(QMainWindow):
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         project_path = state.get("current_project")
         if project_path and os.path.isfile(project_path):
-            self.open_project_path(project_path)
+            self.open_project_path(project_path, skip_recent_open=True)
         restored = self._restore_open_files(state)
         return restored or bool(project_path and self._editor() is not None)
 
