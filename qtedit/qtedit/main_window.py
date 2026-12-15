@@ -239,6 +239,10 @@ class MainWindow(QMainWindow):
             self.open_quickstart()
         # komodo.p.xul: the window's focus handler runs checkDiskFiles.
         self._in_check_disk_files = False
+        self._background_check_timer = QTimer(self)
+        self._background_check_timer.timeout.connect(self._background_file_check)
+        self._apply_background_check_prefs()
+        get_global_prefs().changed.connect(self._background_check_pref_changed)
         QGuiApplication.instance().applicationStateChanged.connect(self._on_application_state)
         # komodo-ui-started: add-ons load into the window.
         addons.manager().window_opened(self)
@@ -1444,6 +1448,8 @@ class MainWindow(QMainWindow):
         self.status_bar.set_editor(self._editor())
         # places.js handle_current_view_changed
         editor = self._editor()
+        if editor is not None:
+            self.update_file_status(editor)  # doSelectView: reloadIfChanged
         if (get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False) and editor is not None
                 and editor.filepath and getattr(self, "_places", None) is not None):
             self._places.show_file(editor.filepath)
@@ -3649,6 +3655,8 @@ class MainWindow(QMainWindow):
         Files that changed count as modified until reloaded or saved."""
         try:
             editors = [self.tabs.widget(i) for i in range(self.tabs.count())]
+            for editor in editors:
+                self.update_file_status(editor)
             changed, removed, conflicted = disk_check.classify(
                 [e for e in editors if isinstance(e, CodeEditor)])
             for editor in changed + removed + conflicted:
@@ -3717,6 +3725,39 @@ class MainWindow(QMainWindow):
 
     def _update_tab_icon(self, editor):
         self.tabs.setTabIcon(self.tabs.indexOf(editor), file_icon(editor.language_name()))
+        self.update_file_status(editor)
+
+    def update_file_status(self, editor):
+        """views-tabbed updateFileStatus: the tab's lock for a local file
+        that can't be written."""
+        index = self.tabs.indexOf(editor)
+        if index < 0:
+            return
+        path = getattr(editor, "filepath", None)
+        read_only = (bool(path) and not remotefiles.is_remote(path) and os.path.exists(path)
+                     and not os.access(path, os.W_OK))
+        bar = self.tabs.tabBar(index)
+        if hasattr(bar, "set_read_only"):
+            bar.set_read_only(self.tabs.local_index(index), read_only)
+
+    def _background_file_check(self):
+        """koFileStatusService's background check (diskBackgroundCheck):
+        the open files' status, every diskBackgroundMinutes."""
+        for editor in self._all_code_editors():
+            self.update_file_status(editor)
+
+    def _background_check_pref_changed(self, name):
+        if name in ("diskBackgroundCheck", "diskBackgroundMinutes"):
+            self._apply_background_check_prefs()
+
+    def _apply_background_check_prefs(self):
+        prefs = get_global_prefs()
+        minutes = prefs.get("diskBackgroundMinutes") or 15
+        self._background_check_timer.setInterval(max(int(minutes), 1) * 60 * 1000)
+        if prefs.get("diskBackgroundCheck", True):
+            self._background_check_timer.start()
+        else:
+            self._background_check_timer.stop()
 
     def new_file(self, language=None):
         """viewManager._doNewView: an untitled buffer in the

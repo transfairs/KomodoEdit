@@ -79,6 +79,8 @@ SUPPORTED_PREFS = {
     "editMatchingTags", "showMatchingTagsOnClick", "showMatchingTags_clearInterval",
     "showMatchingTags_constrainSearchInViewPort", "editMatchingDelimiter", "editTabCompletes",
     "hyperlinksEnabled", "hyperlinksEnableGotoDefinition", "hyperlinksEnableColorPicker",
+    # main_window.update_file_status
+    "diskBackgroundCheck", "diskBackgroundMinutes",
     # file_encoding.py
     "encodingDefault", "encodingAutoDetect", "encodingXMLDec", "encodingHTML", "encodingModeline",
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",

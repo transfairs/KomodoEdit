@@ -8,6 +8,9 @@ this bar draws icon and label itself, sized as Komodo's box:
 
     padding 6 | icon box 16 (14px icon, left) | 4 | label | 15 | close | 10 |
 
+A read-only file's tab has the lock (.file-readonly-icon, 10px, 2px
+margin) right after its label.
+
 The close button stays a real widget (QTabBar places it); widths were
 measured against docs/reference/komodo-12.10-editor.png.
 """
@@ -27,6 +30,9 @@ ICON_GAP = 4
 CLOSE_GAP = 15  # label advance end to the close glyph's ink
 CLOSE_SIZE = 16  # .tab-close-button font-size
 CLOSE_TRAIL = 10  # close glyph's ink end to the tab's last column
+LOCK_SIZE = 10  # .file-readonly-icon font-size
+LOCK_MARGIN = 2  # .file-status-icons > * margin-right
+READ_ONLY_TIP = "This file is read-only"
 
 
 def _ink_columns(icon, size):
@@ -51,11 +57,30 @@ class KomodoTabBar(QTabBar):
                                       CLOSE_SIZE, QColor(css.value(".tab-close-button:before", "color")),
                                       CLOSE_SIZE)
         self._close_ink = _ink_columns(self.close_icon, CLOSE_SIZE)
+        self._lock_icon = icons.icon("lock", LOCK_SIZE, self._text_color)
+
+    def is_read_only(self, index):
+        data = self.tabData(index)
+        return isinstance(data, dict) and bool(data.get("read_only"))
+
+    def set_read_only(self, index, read_only):
+        """peFile setFileStatusAttributesFromFile: file_readonly."""
+        if self.is_read_only(index) == read_only:
+            return
+        data = self.tabData(index)
+        data = dict(data) if isinstance(data, dict) else {}
+        data["read_only"] = read_only
+        self.setTabData(index, data)
+        # setTabData doesn't lay the tabs out again; setTabText does.
+        self.setTabText(index, self.tabText(index))
+
+    def _lock_width(self, index):
+        return LOCK_SIZE + LOCK_MARGIN if self.is_read_only(index) else 0
 
     def tabSizeHint(self, index):
         height = super().tabSizeHint(index).height()
         width = (PADDING + ICON_BOX + ICON_GAP + self.fontMetrics().horizontalAdvance(self.tabText(index))
-                 + self._label_to_close_box() + CLOSE_SIZE + self._close_box_trail())
+                 + self._lock_width(index) + self._label_to_close_box() + CLOSE_SIZE + self._close_box_trail())
         return QSize(min(width, self._max_width), height)
 
     def minimumTabSizeHint(self, index):
@@ -97,11 +122,20 @@ class KomodoTabBar(QTabBar):
             icon.paint(painter, QRect(x, rect.top() + (rect.height() - ICON_SIZE) // 2, ICON_SIZE, ICON_SIZE),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         x += ICON_BOX + ICON_GAP
-        right = rect.right() + 1 - self._close_box_trail() - CLOSE_SIZE - self._label_to_close_box()
-        text = self.fontMetrics().elidedText(self.tabText(index), Qt.TextElideMode.ElideRight, right - x)
+        right = (rect.right() + 1 - self._close_box_trail() - CLOSE_SIZE - self._label_to_close_box()
+                 - self._lock_width(index))
+        text = self.tabText(index)
+        if self.fontMetrics().horizontalAdvance(text) > right - x:
+            # Only then: tabSizeHint gives the rounded advance, which can
+            # be a fraction short of what elidedText measures.
+            text = self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, right - x)
         painter.setPen(self._text_color)
         painter.drawText(QRect(x, rect.top(), right - x, rect.height()),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
+        if self.is_read_only(index):
+            lock_x = x + self.fontMetrics().horizontalAdvance(text)
+            self._lock_icon.paint(painter, QRect(lock_x, rect.top() + (rect.height() - LOCK_SIZE) // 2,
+                                                 LOCK_SIZE, LOCK_SIZE))
 
     def tabLayoutChange(self):
         super().tabLayoutChange()
