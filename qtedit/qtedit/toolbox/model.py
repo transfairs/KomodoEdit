@@ -255,6 +255,50 @@ def _item_data(name, item_type, value, cwd, language=""):
     return data
 
 
+_MAX_FILENAME_LEN = 32
+_WORD_CHARS_RE = re.compile(r"(\w+)")
+
+
+def unique_item_path(folder_path, name, ext=ITEM_EXTENSION):
+    """koTools._prepareUniqueFileSystemName: the name slugified, cut
+    after 32 characters (at a word break when one is near), then "-1",
+    "-2", ... until it is free."""
+    base = re.sub(r"[^\w\d\-=\+]+", "_", name)
+    if len(base) > _MAX_FILENAME_LEN:
+        match = _WORD_CHARS_RE.match(base, _MAX_FILENAME_LEN)
+        tail = match.group(1) if match and len(match.group(1)) < 10 else ""
+        base = base[:_MAX_FILENAME_LEN] + tail
+    base = os.path.join(folder_path, base)
+    candidate = base + ext
+    number = 1
+    while os.path.exists(candidate):
+        candidate = f"{base}-{number}{ext}"
+        number += 1
+    return candidate
+
+
+def snippet_display_name(text):
+    """peSnippet.js snippetMakeDisplayName."""
+    text = text.strip()
+    if len(text) > 30:
+        text = text[:20] + " ... " + text[-10:]
+    return re.sub(r"\s+", " ", text)
+
+
+def create_snippet_from_text(folder_path, text):
+    """ko.projects.addSnippetFromText: a snippet of the text, its "%"
+    escaped outside [[%...]] shortcuts, selected when inserted."""
+    from qtedit.snippets import ANCHOR_MARKER, CURRENTPOS_MARKER
+    parts = re.split(r"(\[\[%\w.*?\]\])", text)
+    parts[::2] = [part.replace("%", "%%") for part in parts[::2]]
+    data = _item_data(snippet_display_name(text), SNIPPET, ANCHOR_MARKER + "".join(parts) + CURRENTPOS_MARKER, "")
+    data["set_selection"] = "true"
+    path = unique_item_path(folder_path, data["name"])
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    return path
+
+
 def create_item(folder_path, name, item_type, value="", cwd="", language=""):
     """Write a new `.komodotool` file and return its path."""
     data = _item_data(name, item_type, value, cwd, language)

@@ -782,6 +782,8 @@ class MainWindow(QMainWindow):
                 self._on_editor(editor_commands.goto_quick_bookmark, number),
                 enabled=lambda n=number: editor() is not None
                 and editor_commands.quick_bookmark_line(editor(), n) is not None)
+        self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
+                                                                 enabled=has_selection)
         self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
         self._commands["cmd_repeatNextCommandBy"] = Command(self._repeat_next, enabled=has_editor)
         # ko.commands.doCommand appends to a macro being recorded, and
@@ -3107,6 +3109,19 @@ class MainWindow(QMainWindow):
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
                                   options.get("cwd", ""))
         self._refresh_toolbox()
+
+    def make_snippet_from_selection(self):
+        """peSnippet.js cmd_makeSnippetFromSelection: the selection as a
+        snippet in the toolbox folder selected (getSelectedContainer)."""
+        editor = self._editor()
+        if editor is None or editor.selectionEmpty():
+            return None
+        index = self._toolbox_view.currentIndex()
+        folder = (index.data(FOLDER_PATH_ROLE) if index.isValid() else None) or self._toolbox_root
+        text = bytes(editor.getSelText()).decode("utf-8", "replace").rstrip("\0")
+        path = toolbox_model.create_snippet_from_text(folder, text)
+        self._refresh_toolbox()
+        return path
 
     def _show_toolbox_context_menu(self, pos):
         index = self._toolbox_view.indexAt(pos)
