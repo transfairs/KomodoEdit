@@ -11,7 +11,7 @@ layout: places_panel.xul with `places.multiple_project_view` off.
   project with its contents, then the recent projects).
 
 What is not ported yet: remote places, custom views (Manage Views...),
-undo of tree operations, drag and drop, and most of the tree's context
+undo of tree operations, and most of the tree's context
 menu (compare, templates, cut/copy/paste, find/replace).
 """
 import fnmatch
@@ -424,6 +424,65 @@ class KoTreeView(QTreeView):
         super().mousePressEvent(event)
 
 
+class PlacesFilesTree(KoTreeView):
+    """#places-files-tree with places.js's drag and drop: files dragged
+    out carry their URIs (dropped on an editor they open), files dropped
+    in go to the folder under the mouse, or the place for empty space
+    (doDrop / doDropOnRootNode); Ctrl copies instead of moving."""
+
+    files_dropped = Signal(list, str, bool)  # paths, target folder, copying
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.target_for_index = None  # PlacesPanel: index -> folder (invalid index: the place)
+
+    def startDrag(self, supported_actions):
+        super().startDrag(Qt.DropAction.CopyAction | Qt.DropAction.MoveAction)
+
+    @staticmethod
+    def _local_paths(event):
+        mime = event.mimeData()
+        if not mime.hasUrls():
+            return []
+        urls = mime.urls()
+        if not all(url.isLocalFile() for url in urls):
+            return []
+        return [os.path.normpath(url.toLocalFile()) for url in urls]
+
+    def _accept(self, event):
+        if not self._local_paths(event) or self.target_for_index is None:
+            event.ignore()
+            return False
+        copying = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        event.setDropAction(Qt.DropAction.CopyAction if copying else Qt.DropAction.MoveAction)
+        event.accept()
+        return True
+
+    def dragEnterEvent(self, event):
+        self._accept(event)
+
+    def dragMoveEvent(self, event):
+        if self._accept(event):
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid():
+                self.setCurrentIndex(index)
+
+    def dropEvent(self, event):
+        if not self._accept(event):
+            return
+        paths = self._local_paths(event)
+        target = self.target_for_index(self.indexAt(event.position().toPoint()))
+        copying = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        # The move is ours to do: Qt mustn't remove the dragged rows.
+        event.setDropAction(Qt.DropAction.IgnoreAction)
+        if target:
+            self.files_dropped.emit(paths, target, copying)
+
+
 class ToolbarMenuButton(QToolButton):
     """A toolbarbutton type="menu" in a .status-toolbar: a label (or, for
     .project-tools-icon, the 14px IcoMoon gear) followed by the skin's
@@ -664,8 +723,9 @@ class PlacesPanel(QWidget):
                                  | QDir.Filter.Hidden | QDir.Filter.System)
         self.filter_model = PlacesFilterModel(self)
         self.filter_model.setSourceModel(self._fs_model)
-        self.tree = KoTreeView()
+        self.tree = PlacesFilesTree()
         self.tree.setObjectName("places-files-tree")
+        self.tree.target_for_index = self.drop_target
         self.tree.setModel(self.filter_model)
         for column in (1, 2, 3):
             self.tree.hideColumn(column)
@@ -811,6 +871,14 @@ class PlacesPanel(QWidget):
 
     def path_for_index(self, index):
         return self._fs_model.filePath(self.filter_model.mapToSource(index))
+
+    def drop_target(self, index):
+        """doDrop: a folder row, else the folder of the file row (the
+        place for a top-level one, and for no row at all)."""
+        if not index.isValid():
+            return self._place
+        path = self.path_for_index(index)
+        return path if os.path.isdir(path) else os.path.dirname(path)
 
     def selected_paths(self):
         return [self.path_for_index(i) for i in self.tree.selectionModel().selectedRows()]

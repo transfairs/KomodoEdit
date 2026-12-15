@@ -46,6 +46,7 @@ from qtedit import troubleshooting
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
+from qtedit import places_dnd
 from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
@@ -2056,6 +2057,7 @@ class MainWindow(QMainWindow):
         self._places = PlacesPanel(prefs)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
+        self._places.tree.files_dropped.connect(self.places_drop)
         projects_tree = self._places.projects_tree
         projects_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         projects_tree.customContextMenuRequested.connect(self._show_project_context_menu)
@@ -2388,6 +2390,95 @@ class MainWindow(QMainWindow):
             return  # a folder/group row -- let the view's expand/collapse handle it
         node = index.data(NODE_ROLE)
         self.open_file(os.path.join(self._project.base_dir, node.url))
+
+    def places_drop(self, sources, target, copying):
+        """places.js _finishDrop and finishFileCopyOperation: move (or
+        copy) dropped files and folders into `target`, asking about a
+        move, unsaved changes and files in the way."""
+        prefs = get_global_prefs()
+        problem = places_dnd.drop_problem(sources, target, copying)
+        if problem:
+            self.status_bar.showMessage(problem, 5000)  # notify "places", error
+            return False
+        if not copying:
+            places_dnd.first_use(prefs)
+            answer = yes_no_cancel(prefs, places_dnd.drag_prompt(sources, target), "No",
+                                   title=places_dnd.DRAG_TITLE, do_not_ask_pref=places_dnd.ALLOW_PREF, parent=self)
+            if answer != "Yes":
+                if (answer == "No" and prefs.get("donotask_" + places_dnd.ALLOW_PREF)
+                        and prefs.get("donotask_action_" + places_dnd.ALLOW_PREF) == "No"):
+                    self.status_bar.showMessage(places_dnd.DRAG_SUPPRESSED, 5000)
+                return False
+        open_editors = {os.path.abspath(e.filepath): e for e in self._file_editors()
+                        if not remotefiles.is_remote(e.filepath)}
+        dirty = [p for p in sources if p in open_editors and open_editors[p].modify()]
+        if dirty and yes_no(prefs, places_dnd.unsaved_prompt(dirty, copying), "No",
+                            title=places_dnd.SAVE_FIRST_TITLE, parent=self) != "Yes":
+            return False
+        operations, kept_dirs, same_dirs = [], [], []
+        for source in sources:
+            status = places_dnd.conflict(source, target, copying)
+            if status == places_dnd.OK:
+                operations.append((source, None))
+                continue
+            if status == places_dnd.COPY_MOVE_WOULD_KILL_DIR:
+                kept_dirs.append(source)
+                continue
+            if status == places_dnd.MOVE_SAME_DIR:
+                same_dirs.append(source)
+                continue
+            name = os.path.basename(source.rstrip(os.sep))
+            question = (places_dnd.OVERWRITE_PROMPT if status == places_dnd.MOVE_OTHER_DIR_FILENAME_CONFLICT
+                        else places_dnd.NEW_NAME_PROMPT).format(name)
+            existing = os.path.join(target, name)
+            answer = custom_buttons(
+                prefs, question, [places_dnd.COPY_WITH_NEW_NAME, places_dnd.OVERWRITE, places_dnd.CANCEL],
+                places_dnd.CANCEL, places_dnd.SOURCE_AND_TARGET.format(
+                    places_dnd.format_file_info(source), places_dnd.format_file_info(existing)),
+                places_dnd.FILE_EXISTS_TITLE, parent=self)
+            if answer == places_dnd.OVERWRITE:
+                operations.append((source, None))
+            elif answer == places_dnd.COPY_WITH_NEW_NAME:
+                new_name, start, end = places_dnd.suggested_name(name, target)
+                selection = (start, end)
+                while True:
+                    new_name = prompt(places_dnd.NAME_EXISTS.format(new_name), new_name,
+                                      places_dnd.NEW_NAME_TITLE, selection, parent=self)
+                    if not new_name:
+                        return True
+                    if not os.path.lexists(os.path.join(target, new_name)):
+                        break
+                    selection = None
+                operations.append((source, os.path.join(target, new_name)))
+            else:
+                return True
+        if kept_dirs:
+            alert(prefs, places_dnd.DIR_EXISTS_PROMPT, places_dnd.following_files(kept_dirs),
+                  places_dnd.DIR_EXISTS_TITLE, parent=self)
+        if same_dirs:
+            alert(prefs, places_dnd.SAME_DIR_PROMPT, places_dnd.following_files(same_dirs),
+                  places_dnd.SAME_DIR_TITLE, parent=self)
+        done = []
+        for source, new_path in operations:
+            try:
+                # A copy with a new name always copies (doTreeCopyWithDestNameAndURI).
+                destination = places_dnd.transfer(source, target, copying or new_path is not None, new_path)
+            except OSError as exc:
+                alert(prefs, str(exc), parent=self)
+                continue
+            done.append(source)
+            if not copying and new_path is None:
+                # Unlike Komodo, files open from a moved folder follow it too.
+                for path, editor in open_editors.items():
+                    if path == source or path.startswith(source.rstrip(os.sep) + os.sep):
+                        self._file_moved(editor, path, destination + path[len(source.rstrip(os.sep)):])
+        if done:
+            items = ", ".join(done)
+            if len(items) > 1000:
+                items = ", ".join(os.path.basename(p.rstrip(os.sep)) for p in done)
+            self.status_bar.showMessage(
+                (places_dnd.COPIED if copying else places_dnd.MOVED).format(items, target), 5000)
+        return True
 
     def _fill_places_context_menu(self, menu, paths):
         """places-files-popup, the items qtedit has so far."""
