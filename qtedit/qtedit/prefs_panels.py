@@ -90,7 +90,11 @@ SUPPORTED_PREFS = {
     "editShowMinimap", "codeintelAutoInsertEndTag", "defaultDateFormat", "import_exclude_matches",
     "import_include_matches", "lintJavaScript_SpiderMonkey", "browser_preview_method",
     # main_window.codeintel_char_added, calltips.py
-    "codeintel_completion_triggering_enabled", "codeintel_calltip_triggering_enabled",
+    "codeintel_completion_triggering_enabled",
+    "codeintel_highlight_variables_auto_mouse", "codeintel_highlight_variables_auto_keyboard",
+    "codeintel_highlight_variables_match_prefix", "codeintel_highlight_variables_auto_delay",
+    "codeintel_highlight_variables_min_auto_length", "codeintel_highlight_variables_use_scope",
+    "codeintel_calltip_triggering_enabled",
     "codeintel_autocomplete_max_rows", "codeintel_calltip_max_lines", "codeintel_calltip_max_line_width",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",

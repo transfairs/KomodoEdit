@@ -597,6 +597,8 @@ class MainWindow(QMainWindow):
             "menu_printSetup": Command(lambda: printing.page_setup(self)),
             "menu_PrintSettings": Command(lambda: self.open_preferences("printItem")),
             "cmd_invokeHyperlink": Command(self._invoke_hyperlink, enabled=has_editor),
+            "cmd_findHighlightVariableManual": Command(
+                self._on_editor(lambda ed: ed.variable_highlighter.highlight("manual")), enabled=has_editor),
             "cmd_goToDefinition": Command(
                 self._go_to_definition,
                 enabled=lambda: editor() is not None and bool(editor().filepath)
@@ -3205,6 +3207,8 @@ class MainWindow(QMainWindow):
             trg = resp.get("trg")
             if trg:
                 self.codeintel.eval_trigger(trg, on_eval)
+            else:
+                callback([], resp.get("message"))
 
         self.codeintel.scan_document(
             path, editor.current_text(), "Python",

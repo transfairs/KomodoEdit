@@ -24,7 +24,7 @@ from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
 from qtedit import abbrev, editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops
-from qtedit import hyperlinks, tag_match
+from qtedit import hyperlinks, tag_match, variable_highlight
 from qtedit import xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
@@ -177,9 +177,10 @@ TOKEN_STYLES = [
     (Token.Name.Attribute, 14),  # attribute name
     (Token.Operator, 7),  # operators
     (Token.Punctuation, 7),  # operators, as Scintilla's lexers have it
-    (Token.Name.Builtin.Pseudo, STYLE_DEFAULT),  # self: plain, as in LexPython
+    (Token.Name.Builtin.Pseudo, 19),  # self: a plain identifier, as in LexPython
     (Token.Name.Builtin, 17),  # keywords2 (LexPython's second keyword list)
     (Token.Name.Variable, 8),  # variables
+    (Token.Name, 19),  # identifiers (SCE_P_IDENTIFIER and the like)
 ]
 
 
@@ -516,6 +517,12 @@ class CodeEditor(ScintillaEdit):
         self._dwell_timer.setSingleShot(True)
         self._dwell_timer.setInterval(500)
         self._dwell_timer.timeout.connect(self._hyperlink_dwell)
+        # ko.codeintel.highlightVariable, with the window's codeintel.
+        self.variable_highlighter = variable_highlight.VariableHighlighter(
+            self, self._definitions_at, self._codeintel_enabled)
+        self._variable_timer = QTimer(self)
+        self._variable_timer.setSingleShot(True)
+        self._variable_timer.timeout.connect(self._highlight_variable_from_keyboard)
 
         # editor_commands.cut/undo: where the last line cut happened and
         # what it collected (koScintillaController._lastcutposition).
@@ -782,6 +789,20 @@ class CodeEditor(ScintillaEdit):
         left = self.udl_style_at(pos - 1)
         return left if udl_styles.family(left) != udl_styles.family(right) else right
 
+    # Variable highlighting (codeintel.p.js) -----------------------------
+
+    def _codeintel_enabled(self):
+        return bool(self.filepath) and self.language_name() in getattr(self.window(), "CODEINTEL_LANGUAGES", ())
+
+    def _definitions_at(self, pos, callback):
+        info = getattr(self.window(), "definition_info", None)
+        if info is not None:
+            info(self, pos, lambda defns, _message: callback(defns))
+
+    def _highlight_variable_from_keyboard(self):
+        if not self.variable_highlighter.highlight("keyboard"):
+            variable_highlight.clear(self)
+
     # Hyperlinks (views-buffer.p.xml) ------------------------------------
 
     def set_hyperlink(self, link):
@@ -971,6 +992,9 @@ class CodeEditor(ScintillaEdit):
         self._hyperlink_click(event)
         self.remove_hyperlinks("mouseup")
         self._hyperlink_allowed = False
+        if self._prefs.get("codeintel_highlight_variables_auto_mouse"):
+            self._variable_timer.stop()
+            self.variable_highlighter.highlight("mouse")
         # views-editor.p.xml mouseup: after Scintilla's own handling.
         QTimer.singleShot(50, self._edit_matching)
 
@@ -1242,6 +1266,10 @@ class CodeEditor(ScintillaEdit):
             elastic_tabstops.update(self, self.lineFromPosition(position), self.lineFromPosition(end))
         if changed_text and self.lint is not None:
             self.lint.request("text changed")
+        if (changed_text and position == self.currentPos()
+                and self._prefs.get("codeintel_highlight_variables_auto_keyboard")):
+            # _triggerHighlightVariableFromKeyboard: once typing pauses.
+            self._variable_timer.start(max(int(self._prefs.get("codeintel_highlight_variables_auto_delay") or 0), 0))
 
     def set_line_numbers_visible(self, visible):
         """koDocumentSettingsManager._apply_showLineNumbers."""
