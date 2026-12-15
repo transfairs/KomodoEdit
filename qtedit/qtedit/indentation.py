@@ -38,6 +38,12 @@ SOFT_CHAR_INDICATOR = 17  # soft_chars.INDICATOR (koILintResult.DECORATOR_SOFT_C
 COMMENT_STYLE = 1  # schemes.STYLE_COMMON_NAMES: comments
 STRING_STYLE = 2  # strings
 REGEX_STYLE = 16  # regex, a string as far as indenting goes
+OPERATOR_STYLE = 7  # operators: the indent_open_styles
+STRINGEOL_STYLE = 20
+DEFAULT_STYLES = (0, 32)  # unstyled text, STYLE_DEFAULT
+# KoPythonLanguage._slidingKeywords
+_SLIDING_KEYWORDS = ("else", "elif", "except", "finally")
+_LEADING_WORD_RE = re.compile(r"(\s+)(\w+)")
 # KoLanguageBase.matchingSoftChars
 MATCHING_CHARS = {"(": ")", "{": "}", "[": "]", '"': '"', "'": "'"}
 # KoLanguageBase.firstWordRE
@@ -248,6 +254,9 @@ class _Analysis:
         (dedent) or the indent string."""
         if self.ed.column(pos) == 0:
             return None
+        prefs = getattr(self.ed, "prefs", None)
+        if prefs is not None and prefs.get("indentStringsAfterParens") and self.at_opening_string(pos):
+            return 1  # bug 85020: after an opener and a string's opening quote
         indent = self.should_indent(pos)
         if indent is not None:
             return indent
@@ -258,6 +267,17 @@ class _Analysis:
         if indent is not None:
             return indent
         return self.indenting_or_dedenting_statement(pos)
+
+    def at_opening_string(self, pos):
+        """_atOpeningStringDelimiter."""
+        ed = self.ed
+        if pos < 3:
+            return False
+        prev = ed.positionBefore(pos)
+        if ed.styleAt(prev) not in (STRING_STYLE, STRINGEOL_STYLE) or _char(ed, prev) not in "\"'":
+            return False
+        before = ed.positionBefore(prev)
+        return ed.styleAt(before) == OPERATOR_STYLE and _char(ed, before) in self.rules["lineup_open_chars"]
 
     def plain_indent(self):
         """_getPlainIndent: the indent of the statement's first line, up
@@ -305,6 +325,30 @@ def compute_indent(ed, rules, style):
         if indent is not None:
             return indent
     return analysis.plain_indent()
+
+
+def dedent_on_colon(ed):
+    """KoPythonLanguage._handledKeyPressed (dedentOnColon): a ":" typed
+    after else/elif/except/finally indented like the line above dedents
+    the line. Whether it did."""
+    pos = ed.positionBefore(ed.currentPos())
+    if ed.styleAt(pos) != OPERATOR_STYLE:
+        return False
+    line = ed.lineFromPosition(pos)
+    if line == 0 or ed.lineIndentation(line) < ed.lineIndentation(line - 1):
+        return False
+    start, end = ed.positionFromLine(line), ed.lineEndPosition(line)
+    if ed.styleAt(start) not in DEFAULT_STYLES or end <= start + 1:
+        return False
+    match = _LEADING_WORD_RE.match(_text(ed, start, end))
+    if not match or match.group(2) not in _SLIDING_KEYWORDS:
+        return False
+    leading = match.group(1)
+    target = len(leading.expandtabs(ed.tabWidth())) - _indent_width(ed)
+    fixed = make_indent(ed, target) if target > 0 else ""
+    ed.setTargetRange(start, start + len(leading.encode("utf-8")))
+    ed.replaceTarget(len(fixed.encode("utf-8")), fixed)
+    return True
 
 
 # Commands -----------------------------------------------------------------

@@ -65,6 +65,17 @@ class IndentationTestCase(EditorKeysTestCase):
         self.assertEqual(self.type("Python", "if x:  # why|", "\n"), "if x:  # why\n    |")
         self.assertEqual(self.type("Python", "s = ':'|", "\n"), "s = ':'\n|")
 
+    def test_dedent_on_colon(self):
+        self.assertEqual(self.type("Python", "if x:\n    y\n    else|", ":"), "if x:\n    y\n    else:|")
+        self.editor.prefs.set("dedentOnColon", True)
+        self.assertEqual(self.type("Python", "if x:\n    y\n    else|", ":"), "if x:\n    y\nelse:|")
+        self.assertEqual(self.type("Python", "if x:\n    y\n    z|", ":"), "if x:\n    y\n    z:|")
+
+    def test_indent_strings_after_parens(self):
+        self.assertEqual(self.type("Python", 'some_function("|', "\n"), 'some_function("\n              |')
+        self.editor.prefs.set("indentStringsAfterParens", True)
+        self.assertEqual(self.type("Python", 'some_function("|', "\n"), 'some_function("\n    |')
+
     def test_line_up(self):
         self.assertEqual(self.type("Python", "foo(a,|", "\n"), "foo(a,\n    |")
         self.assertEqual(self.type("Python", "x = foo(|", "\n"), "x = foo(\n    |")

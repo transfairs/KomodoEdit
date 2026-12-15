@@ -81,6 +81,7 @@ SUPPORTED_PREFS = {
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
+    "dedentOnColon", "indentStringsAfterParens",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py

@@ -954,6 +954,9 @@ class CodeEditor(ScintillaEdit):
             return
         char = chr(ch)
         rules = self.indent_rules(self.positionBefore(self.currentPos()))
+        if (char == ":" and rules["supportsSmartIndent"] == "python" and self._prefs.get("dedentOnColon")
+                and indentation.dedent_on_colon(self)):
+            return
         if char == ">" and rules["supportsSmartIndent"] == "XML" and self._udl_interpreter is not None:
             xml_indent.gt_typed(self, rules["name"], bool(rules.get("isHTMLLanguage")),
                                 bool(self._prefs.get("codeintelAutoInsertEndTag")))
