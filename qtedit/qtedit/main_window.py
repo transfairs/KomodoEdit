@@ -591,7 +591,8 @@ class MainWindow(QMainWindow):
                                      enabled=lambda: self._comment_delimiters() is not None),
             "cmd_indent": Command(self._indent),
             "cmd_expandAbbrev": Command(self.expand_abbreviation),
-            "cmd_dedent": Command(self._editor_call("backTab")),
+            "cmd_dedent": Command(lambda: self._on_editor(
+                editor_commands.dedent, bool(self._view_pref("repositionCaretAfterTab")))()),
             "cmd_tabify": Command(lambda: self._on_editor(editor_commands.tabify, self._tab_width())()),
             "cmd_untabify": Command(lambda: self._on_editor(editor_commands.untabify, self._tab_width())()),
             "cmd_editReflow": Command(lambda: self._on_editor(
@@ -2908,7 +2909,8 @@ class MainWindow(QMainWindow):
             return
         if editor._typed_trigger("\t"):
             return
-        editor_commands.indent(editor, bool(editor.prefs.get("editTabCompletes")))
+        editor_commands.indent(editor, bool(editor.prefs.get("editTabCompletes")),
+                               bool(editor.prefs.get("repositionCaretAfterTab")))
 
     def _on_toolbox_double_clicked(self, index):
         item = index.data(TOOLBOX_ITEM_ROLE)

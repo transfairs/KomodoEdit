@@ -297,6 +297,35 @@ class NavigationTestCase(EditorTestCase):
         self.assertEqual(self.editor.currentPos(), 4)
 
 
+class RepositionCaretAfterTabTestCase(EditorTestCase):
+    """repositionCaretAfterTab: whether Up/Down keep the column of the
+    caret from before Tab / Shift+Tab or take the new one."""
+
+    def column_after(self, command, reposition, start="ab"):
+        self.set_text(start + "\nabcdefghij\n")
+        self.editor.setUseTabs(False)
+        self.editor.setIndent(4)
+        self.editor.setTabWidth(4)
+        self.editor.gotoPos(0)
+        self.editor.chooseCaretX()
+        command(self.editor, reposition_caret=reposition)
+        self.editor.lineDown()
+        return self.editor.column(self.editor.currentPos())
+
+    def test_indent(self):
+        self.assertEqual(self.column_after(ec.indent, True), 4)
+        self.assertEqual(self.column_after(ec.indent, False), 0)
+        self.assertEqual(self.editor.caretSticky(), 0)
+
+    def test_dedent(self):
+        def dedent(ed, reposition_caret):
+            ed.gotoPos(4)
+            ed.chooseCaretX()
+            ec.dedent(ed, reposition_caret)
+        self.assertEqual(self.column_after(dedent, True, "    ab"), 0)
+        self.assertEqual(self.column_after(dedent, False, "    ab"), 4)
+
+
 class CutCopyTestCase(EditorTestCase):
     """koScintillaController's cut/copy without a selection."""
 

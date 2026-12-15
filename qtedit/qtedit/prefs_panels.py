@@ -95,7 +95,7 @@ SUPPORTED_PREFS = {
     "donotask_save_buffer_before_preview", "donotask_action_save_buffer_before_preview",
     "donotask_revert_buffer", "donotask_dragdrop_uri", "donotask_action_dragdrop_uri",
     "donotask_treat_large_documents_as_text",
-    "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame",
+    "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame", "repositionCaretAfterTab",
     "donotask_open_recent_files_on_project_open", "donotask_action_open_recent_files_on_project_open",
     "donotask_close_all_files_on_project_close", "donotask_action_close_all_files_on_project_close",
     "donotask_startup_reopen_file_error_dialog", "mru_project_path_display", "triggering_macros_enabled",

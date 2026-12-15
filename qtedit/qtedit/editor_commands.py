@@ -1221,10 +1221,31 @@ def complete_word(ed, backwards=False):
 _WORD_CHAR_RE = re.compile(r"\w")
 
 
-def indent(ed, tab_completes=False):
+def _tab(ed, method, reposition_caret):
+    """SCI_TAB / SCI_BACKTAB. Without repositionCaretAfterTab the caret's
+    remembered column stays (Komodo replaces the selection instead, which
+    doesn't move it): a sticky caret keeps Scintilla from choosing it anew."""
+    if reposition_caret:
+        method()
+        return
+    sticky = ed.caretSticky()
+    ed.setCaretSticky(int(Scintilla.CaretSticky.On))
+    try:
+        method()
+    finally:
+        ed.setCaretSticky(sticky)
+
+
+def dedent(ed, reposition_caret=True):
+    """cmd_dedent (Shift+Tab)."""
+    _tab(ed, ed.backTab, reposition_caret)
+
+
+def indent(ed, tab_completes=False, reposition_caret=True):
     """koLanguageCommandHandler._continue_cmd_indent (Tab): the next
     tabstop field if one is in sight, else complete the word before the
-    caret (editTabCompletes), else indent."""
+    caret (editTabCompletes), else indent; repositionCaretAfterTab
+    (`reposition_caret`) makes the indented column the one Up/Down keep."""
     from qtedit import tabstops
     sel_start, sel_end = ed.selectionStart(), ed.selectionEnd()
     one_line = ed.lineFromPosition(sel_start) == ed.lineFromPosition(sel_end)
@@ -1236,4 +1257,4 @@ def indent(ed, tab_completes=False):
         char = bytes(ed.textRange(before, pos)).decode("utf-8", "replace") if pos > 0 else ""
         if char and _WORD_CHAR_RE.match(char) and complete_word(ed):
             return
-    ed.tab()
+    _tab(ed, ed.tab, reposition_caret)
