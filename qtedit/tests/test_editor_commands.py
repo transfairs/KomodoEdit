@@ -42,6 +42,16 @@ class DelimiterLookupTestCase(unittest.TestCase):
         self.assertEqual(ec.comment_delimiters(["Batchfile", "batch", "bat"]), {"line": ["rem ", "REM "]})
         self.assertIsNone(ec.comment_delimiters(["NoSuchLanguage"]))
 
+    def test_php_comment_style(self):
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+        self.assertEqual(ec.comment_delimiters(["PHP"])["line"], ["//", "#"])
+        prefs.set("phpCommentStyle", "#,//")
+        try:
+            self.assertEqual(ec.comment_delimiters(["PHP"])["line"], ["#", "//"])
+        finally:
+            prefs.set("phpCommentStyle", "//,#")
+
 
 class CommentTestCase(EditorTestCase):
     def test_line_comment_uses_common_indent(self):

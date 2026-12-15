@@ -95,7 +95,14 @@ def comment_delimiters(names):
     comments = _language_data()["comments"]
     for name in names:
         if name and name.lower() in comments:
-            return comments[name.lower()]
+            info = comments[name.lower()]
+            if name.lower() == "php":
+                # koPHP_UDL_Language: the line comments come from phpCommentStyle.
+                from qtedit.prefs import get_global_prefs
+                style = get_global_prefs().get("phpCommentStyle") or ""
+                if style:
+                    info = dict(info, line=style.split(","))
+            return info
     return None
 
 
