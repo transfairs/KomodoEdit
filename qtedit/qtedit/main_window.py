@@ -38,7 +38,7 @@ from qtedit.debugger import breakpoint_store
 from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
-from qtedit import disk_check, save_cleanup
+from qtedit import autosave, disk_check, save_cleanup
 from qtedit import lint
 from qtedit import troubleshooting
 from qtedit import catalogs
@@ -199,6 +199,11 @@ class MainWindow(QMainWindow):
         self._prefs_dialog = None
         self._last_replace_undo = []
         self._closed_tabs = mru.ClosedTabs()
+        # koDocumentService's autosave thread: backups of unsaved files.
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.timeout.connect(self._autosave)
+        self._autosave_timer.start(autosave.DISABLED_INTERVAL * 1000)
         self._macro_recorder = macros.MacroRecorder(self)
         self._macro_keys = macros.KeyRecorder(self._macro_recorder, self)
         self._macro_recorder.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
@@ -3150,6 +3155,9 @@ class MainWindow(QMainWindow):
         if not self._closing_without_asking and not self.offer_to_save_all():
             event.ignore()
             return
+        # views.p.xml: the changes the user chose not to save have no backup.
+        for editor in self._file_editors():
+            autosave.remove(editor.filepath)
         self._save_workspace()
         # Quitting, or closing the last window, reopens it at the next
         # start; a window closed beside others goes to Recent Windows.
@@ -3166,6 +3174,12 @@ class MainWindow(QMainWindow):
                 sess.stop()
         self.codeintel.shutdown()
         self._history.close()
+        # A closed window no longer checks its files when the app is activated.
+        try:
+            QGuiApplication.instance().applicationStateChanged.disconnect(self._on_application_state)
+        except (RuntimeError, TypeError):  # closed before
+            pass
+        self._autosave_timer.stop()
         super().closeEvent(event)
 
     def _restore_session(self):
@@ -3263,6 +3277,9 @@ class MainWindow(QMainWindow):
         index = self.tabs.addTab(editor, title)
         editor.tab_title = title
         editor.savePointChanged.connect(lambda _dirty, ed=editor: self._update_tab_title(ed))
+        # Saved, reverted or undone to the saved text: removeAutoSaveFile.
+        editor.savePointChanged.connect(
+            lambda dirty, ed=editor: None if dirty or not ed.filepath else autosave.remove(ed.filepath))
         self._history.watch(editor)
         self._update_tab_icon(editor)
         self._add_tab_close_button(editor, index)
@@ -3580,6 +3597,26 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.warning(self, "Open File", f"qtedit can't open remote files:\n{value}")
 
+    def _autosave(self):
+        """_autoSave: back up each dirty file, then wait the pref's time."""
+        seconds = autosave.interval(get_global_prefs())
+        if seconds is not None:
+            for editor in self._file_editors():
+                if editor.modify():
+                    autosave.save(editor.filepath, editor.current_text())
+        self._autosave_timer.start((seconds or autosave.DISABLED_INTERVAL) * 1000)
+
+    def _file_editors(self):
+        """The views of files (not toolbox items), one per document."""
+        seen, result = set(), []
+        for i in range(self.tabs.count()):
+            widget = self.tabs.widget(i)
+            if (isinstance(widget, CodeEditor) and widget.filepath and widget.toolbox_item is None
+                    and widget.filepath not in seen):
+                seen.add(widget.filepath)
+                result.append(widget)
+        return result
+
     def open_file(self, path):
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
@@ -3601,13 +3638,25 @@ class MainWindow(QMainWindow):
             return
         if remote:
             QApplication.restoreOverrideCursor()
+        # views.p.xml doc_open: a backup left by a crash.
+        restored = False
+        if autosave.have(path):
+            if yes_no(get_global_prefs(), autosave.RESTORE_PROMPT.format(path), parent=self) == "Yes":
+                try:
+                    text, restored = autosave.read(path), True
+                except OSError:
+                    pass
+            else:
+                autosave.remove(path)
 
         editor = CodeEditor(self)
         editor.setText(text)
         # koDocument._loadfile: loading isn't an undoable edit, and the
-        # buffer starts clean.
+        # buffer starts clean (restoreAutoSave: dirty).
         editor.emptyUndoBuffer()
         editor.setSavePoint()
+        if restored:
+            editor.mark_dirty()
         editor.filepath = path
         self._attach_file_prefs(editor, path)
         editor.setEOLMode(eol.SCINTILLA_EOL[eol.file_line_endings(text, editor.prefs)])
@@ -3917,6 +3966,9 @@ class MainWindow(QMainWindow):
         self._history.view_closing(widget)
         if self._ui_started() and not isinstance(widget, QuickStartView):
             addons.manager().emit("view_closed", self, widget)
+        if widget.filepath and not self._doc_peers(widget):
+            # Closed without saving: the changes are discarded.
+            autosave.remove(widget.filepath)
         if widget.filepath:
             # views-editor.p.xml closeUnconditionally: files enter the MRU
             # when their view closes.

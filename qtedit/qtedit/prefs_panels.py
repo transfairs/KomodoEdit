@@ -75,6 +75,7 @@ SUPPORTED_PREFS = {
     "editSmartCutCopyWithoutSelection",
     # save_cleanup.py
     "cleanLineEnds", "cleanLineEnds_ChangedLinesOnly", "cleanLineEnds_CleanCurrentLine", "ensureFinalEOL",
+    "autoSaveSeconds",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py

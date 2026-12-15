@@ -7,9 +7,19 @@ launch (see that file's docstring). Done here, once, so every test module
 under `tests/` can just `from codeintel3.manager import Manager` etc.
 without repeating the path dance.
 """
+import atexit
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
+
+# Qt's config, data and cache locations (prefs.json, autosave backups, ...)
+# in a scratch directory, never the user's own.
+_XDG_DIR = tempfile.mkdtemp(prefix="qtedit-tests-")
+atexit.register(shutil.rmtree, _XDG_DIR, ignore_errors=True)
+for _name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+    os.environ[_name] = os.path.join(_XDG_DIR, _name.lower())
 
 _QTEDIT_PKG_DIR = Path(__file__).resolve().parent.parent / "qtedit"
 if str(_QTEDIT_PKG_DIR) not in sys.path:
