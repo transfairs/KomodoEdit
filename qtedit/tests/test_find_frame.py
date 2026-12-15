@@ -88,6 +88,27 @@ class FindFrameTestCase(unittest.TestCase):
         self.editor.undo()
         self.assertEqual(self.editor.current_text(), "foo Foo foo\nbar foo\n")
 
+    def test_mark_all_bookmarks_lines_and_closes_unless_pinned(self):
+        from qtedit.editor_commands import MARKNUM_BOOKMARK
+        from qtedit.prefs import get_global_prefs
+        self.frame.show_bar()
+        self.frame._pattern.setText("bar")
+        self.frame.mark_all()
+        self.assertEqual([line for line in range(3) if self.editor.markerGet(line) & (1 << MARKNUM_BOOKMARK)], [1])
+        self.assertTrue(self.frame.isHidden())
+        get_global_prefs().set("pin_find_frame", True)
+        try:
+            self.frame.show_bar()
+            self.frame._pattern.setText("foo")
+            self.frame.mark_all()
+            self.assertEqual(self.editor.markerGet(0) & (1 << MARKNUM_BOOKMARK), 1 << MARKNUM_BOOKMARK)
+            self.assertFalse(self.frame.isHidden())
+        finally:
+            get_global_prefs().set("pin_find_frame", False)
+        self.frame._pattern.setText("nothing")
+        self.frame.mark_all()
+        self.assertEqual(self.messages[-1], '"nothing" was not found')
+
     def test_replace_all_within_selection(self):
         self.editor.setSel(0, 12)  # whole first line incl. newline
         self.frame.show_bar(replace=True)

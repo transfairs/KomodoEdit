@@ -54,8 +54,6 @@ CASE_SMART = "smart-case"
 _NEXT_CASE = {CASE_IGNORE: CASE_MATCH, CASE_MATCH: CASE_SMART, CASE_SMART: CASE_IGNORE}
 _CASE_TOOLTIPS = {CASE_IGNORE: "Match case: off", CASE_MATCH: "Match case", CASE_SMART: "Smart case"}
 
-MARK_ALL_INDICATOR = 8
-
 
 def _glyph_for(selector):
     content = komodo_stylesheet().value(selector, "content")
@@ -487,19 +485,17 @@ class FindFrame(QWidget):
         if self._selection_range:
             self._selection_range = (self._selection_range[0], hi)
         self.message.emit(f"{count} replacement(s) made" if count else f'"{pattern}" was not found')
+        self._close_unless_pinned()
 
     def mark_all(self):
-        """Komodo bookmarks every matching line; qtedit has no bookmarks
-        yet, so matches get a highlight indicator instead."""
+        """ko.find.markAll / _markLinesForViewId: bookmark every line
+        with a match; the frame closes when there was one."""
         editor = self._editor
         pattern = self._pattern.text()
         if editor is None or not pattern:
             return
+        from qtedit.editor_commands import MARKNUM_BOOKMARK
         lo, hi = self._range(editor)
-        editor.indicSetStyle(MARK_ALL_INDICATOR, Scintilla.IndicatorStyle.RoundBox)
-        editor.indicSetFore(MARK_ALL_INDICATOR, 0xFF8A3F)
-        editor.setIndicatorCurrent(MARK_ALL_INDICATOR)
-        editor.indicatorClearRange(0, editor.length())
         flags = self._scintilla_flags()
         count = 0
         pos = lo
@@ -507,10 +503,22 @@ class FindFrame(QWidget):
             start, end = editor.findText(flags, pattern, pos, hi)
             if start == -1:
                 break
-            editor.indicatorFillRange(start, max(end - start, 1))
+            line = editor.lineFromPosition(start)
+            if not editor.markerGet(line) & (1 << MARKNUM_BOOKMARK):
+                editor.markerAdd(line, MARKNUM_BOOKMARK)
             count += 1
             pos = max(end, start + 1)
-        self.message.emit(f"{count} match(es) marked" if count else f'"{pattern}" was not found')
+        if count:
+            self.message.emit(f"{count} match(es) marked")
+            self._close_unless_pinned()
+        else:
+            self.message.emit(f'"{pattern}" was not found')
+
+    def _close_unless_pinned(self):
+        """find2.p.js: Find All, Mark All and Replace All close the frame
+        unless it is pinned (pin_find_frame)."""
+        if not get_global_prefs().get("pin_find_frame"):
+            self.hide_bar()
 
     # --- Find All (any context) and the in-files modes
 
@@ -540,9 +548,7 @@ class FindFrame(QWidget):
     def _report_hits(self, hits):
         self.hits_found.emit(hits)
         self.message.emit(f"{len(hits)} match(es) found")
-        # find2.p.js: the frame closes once results are shown, unless
-        # pinned (pin_find_frame, off by default).
-        self.hide_bar()
+        self._close_unless_pinned()
 
     def _resolve_paths(self):
         search_in = self.search_in()
@@ -573,6 +579,7 @@ class FindFrame(QWidget):
             return
         worker = PlanWorker(paths, pattern, self._repl.text(), self._search_kwargs())
         self._start_thread(worker, self._on_plan_finished)
+        self._close_unless_pinned()
 
     def _on_plan_finished(self, planned):
         if not planned:

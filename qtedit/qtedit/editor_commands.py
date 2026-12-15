@@ -1110,8 +1110,8 @@ def delimited_block_select(ed, delimiters=DELIMITED_BLOCK_DELIMITERS, xml=False)
     ed.setSel(e, s)
 
 
-# find_bar.MARK_ALL_INDICATOR and incremental_search.FIND_HIGHLIGHT_INDICATOR.
-FIND_INDICATORS = (8, 27)
+# incremental_search.FIND_HIGHLIGHT_INDICATOR.
+FIND_INDICATORS = (27,)
 
 
 def cancel(ed):

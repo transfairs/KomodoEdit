@@ -94,7 +94,7 @@ SUPPORTED_PREFS = {
     "donotask_ensure_filename_has_ext", "donotask_action_ensure_filename_has_ext",
     "donotask_save_buffer_before_preview", "donotask_action_save_buffer_before_preview",
     "donotask_revert_buffer", "donotask_treat_large_documents_as_text",
-    "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts",
+    "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame",
     "dedentOnColon", "indentStringsAfterParens",
     # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
     "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",
