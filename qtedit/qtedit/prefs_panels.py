@@ -91,6 +91,8 @@ SUPPORTED_PREFS = {
     "find-skipLargeFilesEnabled", "find-skipFileSizesLargerThan", "assignEmptyFilesSpecifiedEOL",
     # language_guess.py
     "emacsLocalModeVariableDetection", "xmlDeclDetection", "shebangDetection",
+    "donotask_ensure_filename_has_ext", "donotask_action_ensure_filename_has_ext",
+    "donotask_save_buffer_before_preview", "donotask_action_save_buffer_before_preview",
     "dedentOnColon", "indentStringsAfterParens",
     # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
     "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",

@@ -58,7 +58,7 @@ from qtedit.split_tabs import SplitTabs
 from qtedit import tail
 from qtedit import keybindings
 from qtedit import mapped_uris
-from qtedit import editor_commands
+from qtedit import editor_commands, file_associations
 from qtedit import eol, file_encoding
 from qtedit import language_menu
 from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeEditor,
@@ -3963,7 +3963,31 @@ class MainWindow(QMainWindow):
         start = editor.filepath if editor.filepath and not remotefiles.is_remote(editor.filepath) \
             else editor.tab_title
         path, _ = QFileDialog.getSaveFileName(self, f"Save '{editor.tab_title}' As...", start)
+        path = self._ensure_filename_has_ext(path, start, editor.language_name())
         return self._save_editor_to(editor, path)
+
+    def _ensure_filename_has_ext(self, path, default_name, language):
+        """ko.filepicker.saveFile: offer to add the extension of the
+        proposed name, else the language's (its default extension, else
+        its first "*.ext" association), to a new file named without one.
+        None if the user cancels."""
+        if not path or os.path.exists(path) or os.path.splitext(os.path.basename(path))[1]:
+            return path
+        ext = os.path.splitext(os.path.basename(default_name or ""))[1] or None
+        if ext is None and language:
+            patterns = [p for p, lang in file_associations.associations() if lang == language]
+            default = "*" + editor_commands.default_extension(language)
+            patterns.sort(key=lambda p: p != default)
+            ext = next((p[1:] for p in patterns if re.fullmatch(r"\*\.\w+", p)), None)
+        if ext is None:
+            return path
+        answer = yes_no_cancel(
+            get_global_prefs(), f"The filename '{os.path.basename(path)}' does not have an extension. "
+            f"Would you like Komodo to add the extension '{ext}'?", "Yes",
+            do_not_ask_pref="ensure_filename_has_ext", parent=self)
+        if answer == "Yes":
+            return path + ext
+        return None if answer == "Cancel" else path
 
     def _save_editor_as_remote(self, editor):
         """views-editor.p.xml saveAsRemote(): pick a remote file name,
@@ -4140,10 +4164,12 @@ class MainWindow(QMainWindow):
             return self._save_editor(editor)
         return True
 
-    def _offer_to_save(self, editors):
+    def _offer_to_save(self, editors, prompt=None, do_not_ask_pref=None):
         """viewManager.offerToSave: one list of all dirty buffers, every
         one selected, with Save / Do Not Save / Cancel. Returns False if
-        cancelled (or a save failed)."""
+        cancelled (or a save failed). With a `prompt` (Komodo's title is
+        then "Save Modified Files?") and `do_not_ask_pref`, a stored
+        "All"/"None" answer skips the list."""
         dirty, documents = [], set()
         for e in editors:  # a split document is listed once
             key = e.docPointer() if isinstance(e, CodeEditor) else id(e)
@@ -4152,8 +4178,14 @@ class MainWindow(QMainWindow):
                 dirty.append(e)
         if not dirty:
             return True
-        dialog = SaveModifiedDialog([self._editor_display_path(e) for e in dirty], self)
-        selected = dialog.ask()
+        labels = [self._editor_display_path(e) for e in dirty]
+        if prompt is None and do_not_ask_pref is None:
+            dialog = SaveModifiedDialog(labels, self)
+            selected = dialog.ask()
+        else:
+            selected = select_from_list(get_global_prefs(), "Save Modified Files?", prompt, labels,
+                                        do_not_ask_pref, parent=self, yes_no_cancel=True,
+                                        buttons=["Save", "Do Not Save", "Cancel"])
         if selected is None:
             return False
         return all(self._save_editor(dirty[i]) for i in selected)
@@ -4172,15 +4204,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Komodo", f"You must save '{editor.tab_title}' before you can "
                                 "preview it in the browser.")
             return
-        if editor.modify():
-            answer = QMessageBox.question(
-                self, "Komodo", "Save file before previewing?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-                | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes)
-            if answer == QMessageBox.StandardButton.Cancel:
-                return
-            if answer == QMessageBox.StandardButton.Yes and not self._save_editor(editor):
-                return
+        if not self._offer_to_save([editor], "Save file before previewing?", "save_buffer_before_preview"):
+            return
         existing = getattr(editor, "preview", None)
         if browser_type is None and existing is not None and self.tabs.indexOf(existing) >= 0:
             self.tabs.setCurrentWidget(existing)

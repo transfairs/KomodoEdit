@@ -111,7 +111,8 @@ class SaveModifiedDialog(SelectFromListDialog):
         self._save = self._accept
 
 
-def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok=True, parent=None):
+def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok=True, parent=None,
+                     yes_no_cancel=False, buttons=None):
     """ko.dialogs.selectFromList for a multiple selection: indexes of the
     chosen items, or None for Cancel. With do_not_ask_pref, a stored
     "All"/"None" answer skips the dialog, and ticking the box stores one
@@ -127,8 +128,8 @@ def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok
                 return []
             prefs.set(bpref, False)  # illegal action: reset the prefs
             prefs.set(spref, "")
-    dialog = SelectFromListDialog(title, prompt, labels, do_not_ask_ui=bool(do_not_ask_pref),
-                                  zero_ok=zero_ok, parent=parent)
+    dialog = SelectFromListDialog(title, prompt, labels, buttons=buttons, yes_no_cancel=yes_no_cancel,
+                                  do_not_ask_ui=bool(do_not_ask_pref), zero_ok=zero_ok, parent=parent)
     try:
         selected = dialog.ask()
         if selected is not None and bpref and dialog.do_not_ask.isChecked():
