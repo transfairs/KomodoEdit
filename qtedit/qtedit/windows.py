@@ -113,6 +113,11 @@ def quit_application():
     Cancel anywhere keeps all of them open. Returns whether all closed."""
     global _quitting
     windows = open_windows()
+    # peMacro.js: a canClose handler runs the shutdown macros.
+    hook = getattr(windows[0], "call_hooked_macros", None) if windows else None
+    if hook is not None and hook("trigger_quit"):
+        windows[0].status_bar.showMessage("Userscript interrupted shutdown procedure.", 5000)
+        return False
     for window in windows:
         if not window.offer_to_save_all():
             return False

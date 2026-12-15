@@ -194,6 +194,51 @@ def scan_toolbox(root_path):
     return folder
 
 
+# The Komodo events a macro can be hooked to (macroProperties.js
+# gTriggerTypes; trigger_observer, a Mozilla notification, has no
+# counterpart in qtedit).
+TRIGGERS = ("trigger_startup", "trigger_postopen", "trigger_presave", "trigger_postsave",
+            "trigger_preclose", "trigger_postclose", "trigger_quit")
+
+
+def _truthy(value):
+    return value is True or str(value).lower() in ("true", "1")
+
+
+def iter_items(folder):
+    yield from folder.items
+    for sub in folder.folders:
+        yield from iter_items(sub)
+
+
+def _rank(item):
+    try:
+        return int(item.data.get("rank"))
+    except (TypeError, ValueError):
+        return None
+
+
+def hooked_macros(folders, trigger):
+    """MacroEventHandler's _hookedMacrosByTrigger[trigger]: the macros
+    of the toolbox `folders` with that trigger enabled, by ascending rank,
+    the unranked after the ranked, otherwise in toolbox order."""
+    macros = [item for folder in folders for item in iter_items(folder)
+              if item.type == MACRO and _truthy(item.data.get("trigger_enabled"))
+              and item.data.get("trigger") == trigger]
+    ranked = sorted((m for m in macros if _rank(m) is not None), key=_rank)
+    return ranked + [m for m in macros if _rank(m) is None]
+
+
+def set_item_fields(path, fields):
+    """A tool's other fields (a macro's trigger settings), in place."""
+    data = _read_data(path)
+    data.update(fields)
+    for key in [k for k, v in fields.items() if v is None]:
+        del data[key]  # not set (an empty rank)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
 def _item_data(name, item_type, value, cwd, language=""):
     if item_type == TEMPLATE:
         # views.p.js do_cmd_saveAsTemplate's attributes.

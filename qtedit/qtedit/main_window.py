@@ -93,6 +93,7 @@ from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
 from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
+from qtedit.toolbox.macro_dialog import MacroPropertiesDialog
 from qtedit.toolbox.tree_model import (
     FOLDER_PATH_ROLE,
     TOOLBOX_ITEM_ROLE,
@@ -250,6 +251,12 @@ class MainWindow(QMainWindow):
         for editor in self._all_code_editors():
             addons.manager().emit("view_opened", self, editor)
         addons.manager().emit("current_view_changed", self, self._editor())
+        # peMacro.js onToolboxInitialized: the startup macros, then the
+        # file-open ones held back until now.
+        self._macros_started = True
+        self.call_hooked_macros("trigger_startup")
+        for editor in self._file_editors():
+            self.call_hooked_macros("trigger_postopen", editor)
 
     def _build_workspace(self):
         """komodo.p.xul's #komodo-hbox: left pane | editor column | right
@@ -806,6 +813,37 @@ class MainWindow(QMainWindow):
                        focus=lambda: editor is not None and QWidget.setFocus(editor))
         except macros.MacroError as exc:
             alert(get_global_prefs(), f"Error running macro{f' {name!r}' if name else ''}: {exc}", parent=self)
+
+    def call_hooked_macros(self, trigger, editor=None):
+        """MacroEventHandler.callHookedMacros: run the toolbox macros
+        hooked to `trigger` (unless triggering_macros_enabled is off),
+        on `editor` if given; True as soon as one returns true, which
+        cancels a save, close or shutdown."""
+        if not get_global_prefs().get("triggering_macros_enabled"):
+            return False
+        if trigger == "trigger_postopen" and not getattr(self, "_macros_started", False):
+            return False  # run once the window is up
+        if getattr(self, "_trigger_trees", None) is None:
+            self._trigger_trees = self._abbreviation_trees()
+        for item in toolbox_model.hooked_macros(self._trigger_trees, trigger):
+            target = editor if isinstance(editor, CodeEditor) else self._editor()
+            try:
+                if macros.run(item.value, target, lambda command_id: self._run_command_id(command_id),
+                              focus=lambda: target is not None and QWidget.setFocus(target)):
+                    return True
+            except macros.MacroError as exc:
+                alert(get_global_prefs(), f"Error running macro {item.name!r}: {exc}", parent=self)
+        return False
+
+    def _edit_macro_properties(self, item):
+        """The macro's Triggers tab (macroProperties.xul)."""
+        dialog = MacroPropertiesDialog(item, self)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                toolbox_model.set_item_fields(item.path, dialog.fields())
+                self._refresh_toolbox()
+        finally:
+            dialog.deleteLater()
 
     def _run_command_id(self, command_id):
         command = self._komodo_commands().get(command_id)
@@ -2823,6 +2861,7 @@ class MainWindow(QMainWindow):
             build_toolbox_model(self._toolbox_root, project_toolbox_root)
         )
         self._abbreviations.invalidate()
+        self._trigger_trees = None  # call_hooked_macros scans again
 
     def _abbreviation_trees(self):
         trees = [toolbox_model.scan_toolbox(self._toolbox_root)]
@@ -2966,6 +3005,9 @@ class MainWindow(QMainWindow):
         edit_action = menu.addAction(icons.icon("pencil-square"), "Edit...")
         edit_action.setEnabled(edit_item is not None)
         edit_action.triggered.connect(lambda: self._edit_toolbox_item(edit_item))
+        if edit_item is not None and edit_item.type == toolbox_model.MACRO and edit_item.path.endswith(
+                toolbox_model.ITEM_EXTENSION):
+            menu.addAction("Properties...").triggered.connect(lambda: self._edit_macro_properties(edit_item))
         delete_action = menu.addAction(icons.icon("trash"), "Delete")
         delete_action.setEnabled(delete_path is not None)
         delete_action.triggered.connect(lambda: self._delete_toolbox_entry(delete_path))
@@ -4017,6 +4059,8 @@ class MainWindow(QMainWindow):
         index = self._add_editor_tab(editor, os.path.basename(path))
         self.tabs.setTabToolTip(index, path)
         self.tabs.setCurrentIndex(index)
+        # views-editor.p.xml initWithDocument: hookPostFileOpen.
+        self.call_hooked_macros("trigger_postopen", editor)
         if large_language:
             # views.p.xml showLargeFileProblem
             alert(get_global_prefs(), large_document.PROMPT, large_document.TEXT_TEMPLATE.format(path, large_language),
@@ -4061,6 +4105,10 @@ class MainWindow(QMainWindow):
             item.value = new_value
             editor.setSavePoint()
             return True
+        # views-editor.p.xml save: hookPreFileSave.
+        if self.call_hooked_macros("trigger_presave", editor):
+            self.status_bar.showMessage("Macro interrupted file saving procedure.", 5000)
+            return False
         if not editor.filepath:
             return self._save_editor_as(editor)
         return self._write(editor, editor.filepath)
@@ -4179,6 +4227,8 @@ class MainWindow(QMainWindow):
             editor.disk_md5 = disk_check.file_md5(path)  # Save As sets filepath next
         if self._ui_started():
             addons.manager().emit("file_saved", self, editor, path)
+        if isinstance(editor, CodeEditor):
+            self.call_hooked_macros("trigger_postsave", editor)
         return True
 
     def change_encoding(self, name, editor=None):
@@ -4420,9 +4470,16 @@ class MainWindow(QMainWindow):
         if index < 0:
             return False
         widget = self.tabs.widget(index)
+        # views-editor.p.xml close: hookPreFileClose for the document's
+        # last view.
+        last_view = isinstance(widget, CodeEditor) and not self._doc_peers(widget)
+        if offer_to_save and last_view and self.call_hooked_macros("trigger_preclose", widget):
+            self.status_bar.showMessage("Macro interrupted file closing procedure.", 5000)
+            return False
         # Another view of the same document (split view) keeps it open.
         if offer_to_save and not self._doc_peers(widget) and not self._offer_to_save_editor(widget):
             return False
+        closed_path = widget.filepath
         self._history.view_closing(widget)
         # views-editor.p.xml close: the most recent view follows instead
         # of the neighbouring tab.
@@ -4448,6 +4505,8 @@ class MainWindow(QMainWindow):
             self.open_quickstart()  # uilayout.updateViewDeck
         elif follow is not None and self.tabs.indexOf(follow) >= 0 and follow is not self.tabs.currentWidget():
             self._make_view_current(follow)
+        if last_view:
+            self.call_hooked_macros("trigger_postclose", closed_path)
         return True
 
     def _make_view_current(self, view):

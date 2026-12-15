@@ -209,6 +209,8 @@ _STATEMENT_RES = [
     ("paste_open", re.compile(r"^\s*setTimeout\(function\(\) \{\s*$")),
     ("paste_close", re.compile(r"^\s*\}, \d+\); // cmd_paste is async\s*$")),
     ("blank", re.compile(r"^\s*$")),
+    # A trigger macro's answer (presave, preclose, quit: true cancels).
+    ("return", re.compile(r"^\s*return\s+(true|false)\s*;?\s*$")),
     ("call", re.compile(r"^\s*(\w+)\.(\w+)\(\);?\s*$")),
 ]
 _BLOCK_COMMENT_RE = re.compile(r"^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*$", re.M | re.S)
@@ -240,6 +242,8 @@ def parse(code):
                 steps.append(("text", js_unescape(match.group(1))))
             elif kind == "focus":
                 steps.append(("focus", None))
+            elif kind == "return":
+                steps.append(("return", match.group(1) == "true"))
             elif kind == "call":
                 target = GLOBALS.get(match.group(1))
                 method = getattr(target, match.group(2), None) if target is not None else None
@@ -253,11 +257,12 @@ def parse(code):
 
 
 def run(code, editor, run_command, focus=None):
-    """executeMacro: one undo action, folds opened first, then each step."""
+    """executeMacro: one undo action, folds opened first, then each step.
+    Returns what a "return true;" / "return false;" step answers (False
+    without one)."""
     script = SCRIPTS.get(normalize_script(code))
     if script is not None:
-        script()
-        return
+        return bool(script())
     steps = parse(code)
     if editor is not None:
         editor.beginUndoAction()
@@ -267,6 +272,8 @@ def run(code, editor, run_command, focus=None):
                 if (editor.foldLevel(line) & 0x2000) and not editor.foldExpanded(line):
                     editor.toggleFold(line)
         for kind, value in steps:
+            if kind == "return":
+                return value
             if kind == "focus":
                 if focus is not None:
                     focus()
@@ -283,3 +290,4 @@ def run(code, editor, run_command, focus=None):
     finally:
         if editor is not None:
             editor.endUndoAction()
+    return False
