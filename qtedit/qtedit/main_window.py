@@ -64,6 +64,7 @@ from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
 from qtedit import mru
 from qtedit import koextgen, project_templates
+from qtedit.console_pane import ConsolePane
 from qtedit import addons, addons_ui, commando, commando_scopes
 from qtedit import remote_ui, remotefiles
 from qtedit.history import RESTORE_PREF, EditorHistory, default_db_path
@@ -2709,6 +2710,10 @@ class MainWindow(QMainWindow):
         self._output_view = self._run_pane.view  # the debugger's output goes here too
         self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._run_pane)
         self._runner = run.Runner(self, self._run_pane)
+        # modules/console: the Console widget (position 100, after the
+        # Command Output).
+        self._console = ConsolePane(self, get_global_prefs())
+        self.bottom_pane.add_widget("console-widget", "Console", self._console)
 
     def _refresh_toolbox(self):
         project_toolbox_root = None
