@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
-from qtedit import hyperlinks
+from qtedit import hyperlinks, klint
 from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
@@ -1450,6 +1450,8 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         if editor is not None:
             self.update_file_status(editor)  # doSelectView: reloadIfChanged
+        if getattr(self, "_klint", None) is not None:
+            self._klint.set_editor(editor if isinstance(editor, CodeEditor) else None)
         if (get_global_prefs().get(TRACK_CURRENT_TAB_PREF, False) and editor is not None
                 and editor.filepath and getattr(self, "_places", None) is not None):
             self._places.show_file(editor.filepath)
@@ -2745,6 +2747,9 @@ class MainWindow(QMainWindow):
         # Command Output).
         self._console = ConsolePane(self, get_global_prefs())
         self.bottom_pane.add_widget("console-widget", "Console", self._console)
+        # modules/klint: the Syntax Checking Status widget.
+        self._klint = klint.KlintPane(parent=self)
+        self.bottom_pane.add_widget("klint_tabpanel", "Syntax Checking Status", self._klint, "circle-code")
 
     def _refresh_toolbox(self):
         project_toolbox_root = None
