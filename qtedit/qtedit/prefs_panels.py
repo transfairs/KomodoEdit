@@ -82,6 +82,12 @@ SUPPORTED_PREFS = {
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
     "dedentOnColon", "indentStringsAfterParens",
+    # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
+    "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",
+    "commando_relative_from_currentview", "commando_result_render_delay", "commando_search_delay",
+    "commando_search_max_results", "isearchCaseSensitivity", "isearchType", "editDelimitedBlockSelectDelimiters",
+    "editShowMinimap", "codeintelAutoInsertEndTag", "defaultDateFormat", "import_exclude_matches",
+    "import_include_matches", "lintJavaScript_SpiderMonkey", "browser_preview_method",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py
@@ -362,6 +368,9 @@ class PrefBinding:
         result = {}
         for pref_id, text in zip(self.ids, values):
             current = prefs.get(pref_id, komodo_defaults().get(pref_id))
+            if current is None and self.attribute == "checked":
+                # A checkbox for a pref without a default: unset is false.
+                current = False
             if to_string(current) != text:
                 result[pref_id] = from_string(text, current if current is not None else "")
         return result

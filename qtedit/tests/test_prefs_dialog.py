@@ -57,6 +57,12 @@ class DialogTestCase(unittest.TestCase):
         self.dialog.accept()
         self.assertIs(self.prefs.get("checkDiskFile"), False)
 
+    def test_checkbox_for_a_pref_without_default(self):
+        url = next(u for u in prefs_panels.load_ui()["panels"] if u.endswith("commando/content/ui/pref.xul"))
+        panel = self.dialog.panel(url)
+        panel.elements["commando_relative_from_currentview"].setChecked(True)
+        self.assertEqual(self.dialog.changes(), {"commando_relative_from_currentview": True})
+
     def test_two_prefs_per_widget(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()
@@ -68,8 +74,8 @@ class DialogTestCase(unittest.TestCase):
     def test_unsupported_prefs_are_disabled(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()
-        self.assertFalse(panel.elements["editShowMinimap"].isEnabled())
-        self.assertEqual(panel.elements["editShowMinimap"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
+        self.assertFalse(panel.elements["checkNetworkDiskFile"].isEnabled())
+        self.assertEqual(panel.elements["checkNetworkDiskFile"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
         self.assertTrue(panel.elements["showWhitespace"].isEnabled())
 
     def test_filter(self):
