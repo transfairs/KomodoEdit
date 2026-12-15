@@ -4150,13 +4150,23 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _store_view_settings(editor):
         """koDocumentSettingsManager.applyViewSettingsToDocument's fold
-        points (editRestoreFoldPoints), into the file's prefs."""
+        points (editRestoreFoldPoints) and bookmarks, into the file's prefs."""
         prefs = editor.prefs
         points = folding.contracted_fold_points(editor) if prefs.get("editRestoreFoldPoints") else None
         if points:
             prefs.set("foldPoints", points)
         elif prefs.has_local("foldPoints"):
             prefs.delete("foldPoints")
+        # The bookmarked lines (not the quick bookmarks).
+        bookmarks, mask = [], 1 << editor_commands.MARKNUM_BOOKMARK
+        line = editor.markerNext(0, mask)
+        while line >= 0:
+            bookmarks.append(line)
+            line = editor.markerNext(line + 1, mask)
+        if bookmarks:
+            prefs.set("bookmarks", bookmarks)
+        elif prefs.has_local("bookmarks"):
+            prefs.delete("bookmarks")
 
     def _decode_file(self, data, path):
         prefs = get_document_store().prefs_for(os.path.abspath(path), self._prefs_parent_for(path))
@@ -4220,6 +4230,9 @@ class MainWindow(QMainWindow):
         points = editor.prefs.get("foldPoints")
         if editor.prefs.get("editRestoreFoldPoints") and points:
             folding.restore_fold_points(editor, points)
+        for line in editor.prefs.get("bookmarks") or []:
+            if isinstance(line, int):
+                editor.markerAdd(line, editor_commands.MARKNUM_BOOKMARK)
         if not remote:
             abspath = os.path.abspath(path)
             editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))

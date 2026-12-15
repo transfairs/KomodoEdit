@@ -44,6 +44,26 @@ class FoldPointsTestCase(unittest.TestCase):
         self.assertTrue(editor.foldExpanded(0))
         self.assertEqual(editor.prefs.get("foldPoints"), [4])
 
+    def test_bookmarks_come_back(self):
+        from qtedit import editor_commands
+        self.window.open_file(self.path)
+        editor = self.window._editor()
+        for line in (1, 4):
+            editor.gotoLine(line)
+            editor_commands.toggle_bookmark(editor)
+        editor_commands.toggle_quick_bookmark(editor, 2)  # quick ones are for the session
+        self.window._close_tab(self.window.tabs.currentIndex(), offer_to_save=False)
+        self.window.open_file(self.path)
+        editor = self.window._editor()
+        self.assertEqual(editor.prefs.get("bookmarks"), [1, 4])
+        mask = 1 << editor_commands.MARKNUM_BOOKMARK
+        self.assertEqual([editor.markerNext(0, mask), editor.markerNext(2, mask)], [1, 4])
+        self.assertEqual(editor.markerGet(4), mask)
+        editor_commands.remove_all_bookmarks(editor)
+        self.window._close_tab(self.window.tabs.currentIndex(), offer_to_save=False)
+        self.window.open_file(self.path)
+        self.assertIsNone(self.window._editor().prefs.get("bookmarks"))
+
     def test_mouse_zoom_off_scrolls(self):
         self.window.open_file(self.path)
         editor = self.window._editor()
