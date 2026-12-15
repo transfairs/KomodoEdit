@@ -3353,6 +3353,10 @@ class MainWindow(QMainWindow):
     # Characters that end an identifier being completed (Scintilla's own
     # list closes on them, so they still reach the buffer).
     AUTOC_STOPS = " \t\n()[]{}.,;:+-*/%=<>!&|^~'\"@#\\"
+    # codeintel2 PythonBuffer.cpln_fillup_chars: with
+    # codeintel_completion_auto_fillups_enabled, typing one of them takes
+    # the selected completion first (CompletionUIHandler's applyCompletion).
+    AUTOC_FILLUPS = "~`!@#$%^&()-=+{}[]|\\;:'\",.<>?/ "
 
     def _show_auto_completions(self, editor, pos, cplns):
         """CompletionUIHandler._setAutoCompleteInfo for an implicit
@@ -3367,6 +3371,8 @@ class MainWindow(QMainWindow):
         editor.autoCSetOrder(int(Scintilla.Ordering.PerformSort))
         editor.autoCSetMaxHeight(int(editor.prefs.get("codeintel_autocomplete_max_rows") or 8))
         editor.autoCStops(self.AUTOC_STOPS)
+        editor.autoCSetFillUps(self.AUTOC_FILLUPS if editor.prefs.get("codeintel_completion_auto_fillups_enabled")
+                               else "")
         editor.autoCSetSeparator(ord("\n"))
         editor.autoCShow(caret - pos, "\n".join(names))
 

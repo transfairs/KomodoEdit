@@ -207,7 +207,7 @@ class StartupWizard(QDialog):
         behavior.group = group
         f["snippetBehavior"] = behavior
         self._check("autofill", "Automatically pick code completions using delimiters",
-                    prefs.get("codeintel_completion_auto_fillups_enabled"), supported=False)
+                    prefs.get("codeintel_completion_auto_fillups_enabled"))
         self._check("softchars", "Automatically insert ending delimiters and tags",
                     prefs.get("editSmartSoftCharacters"))
         self._check("autoDelimiters", "Wrap selection with typed delimiters (eg. quotes)",
@@ -303,6 +303,7 @@ class StartupWizard(QDialog):
         prefs.set(minimap.PREF, f["minimap"].isChecked())
         prefs.set("useTabs", f["taborspace"].isChecked())
         prefs.set("showLineNumbers", f["showLineNumbers"].isChecked())
+        prefs.set("codeintel_completion_auto_fillups_enabled", f["autofill"].isChecked())
         prefs.set("codeintelAutoInsertEndTag", f["softchars"].isChecked())
         prefs.set("editSmartSoftCharacters", f["softchars"].isChecked())
         prefs.set("tabWidth", f["indentWidth"].value())

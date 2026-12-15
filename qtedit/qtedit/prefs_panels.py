@@ -97,6 +97,7 @@ SUPPORTED_PREFS = {
     "donotask_treat_large_documents_as_text",
     "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame", "repositionCaretAfterTab",
     "checkNetworkDiskFile", "DefaultHelpCommand", "OtherHelpCommand", "browser", "phpCommentStyle",
+    "codeintel_completion_auto_fillups_enabled",
     "donotask_placesAllowDragDropItemsToFolders", "donotask_action_placesAllowDragDropItemsToFolders",
     "phpDoubleClickSelectsEntireVariable",
     "donotask_open_recent_files_on_project_open", "donotask_action_open_recent_files_on_project_open",

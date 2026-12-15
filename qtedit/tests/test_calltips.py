@@ -77,6 +77,18 @@ class AutoCompletionTestCase(unittest.TestCase):
         self.window._show_auto_completions(self.editor, 3, [("function", "path")])
         self.assertFalse(self.editor.autoCActive())
 
+    def test_fillups(self):
+        from PySide6.QtTest import QTest
+        for enabled, expected in ((True, "os.path("), (False, "os.pa(")):
+            self.editor.prefs.set("codeintel_completion_auto_fillups_enabled", enabled)
+            self.editor.setText("os.pa")
+            self.editor.gotoPos(5)
+            self.window._show_auto_completions(self.editor, 3, [("function", "path"), ("function", "pathsep")])
+            self.assertTrue(self.editor.autoCActive())
+            QTest.keyClick(self.editor, "(")
+            self.assertFalse(self.editor.autoCActive())
+            self.assertTrue(self.editor.current_text().startswith(expected), self.editor.current_text())
+
     def test_triggering_prefs(self):
         calls = []
         self.window._codeintel_trigger = calls.append
