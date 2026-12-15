@@ -326,6 +326,31 @@ class RepositionCaretAfterTabTestCase(EditorTestCase):
         self.assertEqual(self.column_after(dedent, False, "    ab"), 4)
 
 
+class WordCharsTestCase(EditorTestCase):
+    """koDocumentSettingsManager: variableIndicators join the word chars."""
+
+    def word_at(self, text, pos):
+        self.set_text(text)
+        return self.editor.current_text()[self.editor.wordStartPosition(pos, True):
+                                          self.editor.wordEndPosition(pos, True)]
+
+    def test_languages(self):
+        from qtedit.prefs import get_global_prefs
+        self.editor.set_komodo_language("Perl")
+        self.assertEqual(self.word_at("print @list;", 8), "@list")
+        self.editor.set_komodo_language("Python")
+        self.assertEqual(self.word_at("x = $abc", 6), "abc")
+        self.editor.set_komodo_language("PHP")
+        self.assertEqual(self.word_at("<?php $abc;", 8), "$abc")
+        prefs = get_global_prefs()
+        prefs.set("phpDoubleClickSelectsEntireVariable", False)
+        try:
+            self.editor._on_pref_changed("phpDoubleClickSelectsEntireVariable")
+            self.assertEqual(self.word_at("<?php $abc;", 8), "abc")
+        finally:
+            prefs.set("phpDoubleClickSelectsEntireVariable", True)
+
+
 class CutCopyTestCase(EditorTestCase):
     """koScintillaController's cut/copy without a selection."""
 

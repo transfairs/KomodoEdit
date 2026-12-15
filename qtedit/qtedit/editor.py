@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import re
+import string
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
@@ -332,6 +333,20 @@ def language_for_filename(filename):
     except ClassNotFound:
         return None
     return editor_commands.komodo_language_name([lexer.name, *lexer.aliases]) or lexer.name
+
+
+_WORD_LETTERS = string.ascii_letters + string.digits + "_"
+# koLanguageBase.variableIndicators of the languages that have some.
+_VARIABLE_INDICATORS = {"JavaScript": "$", "Node.js": "$", "JSON": "$", "TypeScript": "$", "CoffeeScript": "$",
+                        "Perl": "$@%", "Ruby": "$@", "Tcl": "$"}
+
+
+def variable_indicators(language, prefs):
+    """The characters marking variables in `language` (PHP's "$" only
+    with phpDoubleClickSelectsEntireVariable)."""
+    if language == "PHP":
+        return "$" if prefs.get("phpDoubleClickSelectsEntireVariable", True) else ""
+    return _VARIABLE_INDICATORS.get(language, "")
 
 
 def language_for_file(filename, text):
@@ -706,6 +721,15 @@ class CodeEditor(ScintillaEdit):
         if e._lexer is not None or e._udl_interpreter is not None:
             e._rehighlight()
 
+    def _apply_word_chars(e, p=None):
+        """koDocumentSettingsManager: a language's variableIndicators are
+        word characters too (double-click selects "$var")."""
+        indicators = variable_indicators(e.language_name(), get_global_prefs())
+        if indicators:
+            e.setWordChars(_WORD_LETTERS + indicators)
+        else:
+            e.setCharsDefault()
+
     _PREF_APPLIERS = {
         "editor-scheme": lambda e, p: e.apply_scheme(),
         "editor-font-defer": _apply_font,
@@ -746,6 +770,7 @@ class CodeEditor(ScintillaEdit):
         # and fold.at.else; one applier, so the view lexes once on setup.
         "colorizing_enabled": _relex,
         "foldSeparateBlockParts": _relex,
+        "phpDoubleClickSelectsEntireVariable": _apply_word_chars,
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
 
@@ -1321,6 +1346,7 @@ class CodeEditor(ScintillaEdit):
         self.setMarginWidthN(LINE_NUMBER_MARGIN, width)
 
     def _rehighlight(self):
+        self._apply_word_chars()
         if self._scheme_applied is not None and self._scheme_applied[1] != self.language_name():
             self.apply_scheme()  # LanguageStyles are per language
         self.setMarginWidthN(
