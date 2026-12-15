@@ -398,8 +398,8 @@ class GotoDefinitionHandler(Handler):
     @staticmethod
     def _codeintel_enabled(ed):
         """view.isCICitadelStuffEnabled."""
-        languages = getattr(ed.window(), "CODEINTEL_LANGUAGES", ())
-        return bool(ed.filepath) and ed.language_name() in languages
+        enabled = getattr(ed.window(), "codeintel_enabled", None)
+        return bool(enabled and enabled(ed))
 
     def show(self, ed, position, line, line_start, line_end, reason):
         if not ed.prefs.get("hyperlinksEnableGotoDefinition") or not self._codeintel_enabled(ed):

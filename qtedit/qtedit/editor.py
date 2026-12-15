@@ -812,7 +812,8 @@ class CodeEditor(ScintillaEdit):
     # Variable highlighting (codeintel.p.js) -----------------------------
 
     def _codeintel_enabled(self):
-        return bool(self.filepath) and self.language_name() in getattr(self.window(), "CODEINTEL_LANGUAGES", ())
+        enabled = getattr(self.window(), "codeintel_enabled", None)
+        return bool(enabled and enabled(self))
 
     def _definitions_at(self, pos, callback):
         info = getattr(self.window(), "definition_info", None)

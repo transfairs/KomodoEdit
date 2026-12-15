@@ -89,6 +89,20 @@ class AutoCompletionTestCase(unittest.TestCase):
         self.window.codeintel_char_added(self.editor, "(")
         self.assertEqual(calls, [self.editor])
 
+    def test_codeintel_off_for_the_file(self):
+        # File Properties > Advanced: codeintel_enabled.
+        calls, defns = [], []
+        self.window._codeintel_trigger = calls.append
+        self.editor.filepath = "/tmp/x.py"
+        self.editor.prefs.set("codeintel_enabled", False)
+        self.window.codeintel_char_added(self.editor, "(")
+        self.assertEqual(calls, [])
+        self.assertFalse(self.window.codeintel_enabled(self.editor))
+        self.window.definition_info(self.editor, 0, lambda d, m: defns.append((d, m)))
+        self.assertEqual(defns, [([], None)])
+        self.window.go_to_definition(self.editor)
+        self.assertEqual(self.window.status_bar.currentMessage(), "Go to definition not available for this file")
+
 
 if __name__ == "__main__":
     unittest.main()

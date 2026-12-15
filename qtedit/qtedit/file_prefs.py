@@ -34,6 +34,7 @@ SUPPORTED_PREFS.update({
     "preview_path",  # main_window._preview_in_browser
     "import_dirname",  # projects.model.contains_path, Places
     "colorizing_enabled",  # editor.CodeEditor._rehighlight
+    "codeintel_enabled",  # main_window.codeintel_view_enabled
 })
 
 _EOL_VALUES = {eol.EOL_LF: "EOL_LF", eol.EOL_CR: "EOL_CR", eol.EOL_CRLF: "EOL_CRLF"}

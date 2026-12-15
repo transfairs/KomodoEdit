@@ -3041,6 +3041,8 @@ class MainWindow(QMainWindow):
         if editor is None:
             return
         path = editor.filepath
+        if not self.codeintel_view_enabled(editor):
+            return
         if not path:
             self.status_bar.showMessage(
                 "Autocomplete nur für gespeicherte Python-Dateien (Datei erst speichern)",
@@ -3065,6 +3067,18 @@ class MainWindow(QMainWindow):
 
     CODEINTEL_LANGUAGES = ("Python", "Python3")
 
+    @staticmethod
+    def codeintel_view_enabled(editor):
+        """views-editor's _isCICplnEnabledViewPref: File Properties >
+        Advanced can turn code intelligence off for one file."""
+        return editor.prefs.get("codeintel_enabled") is not False
+
+    def codeintel_enabled(self, editor):
+        """isCICitadelStuffEnabled: a saved file in a language codeintel3
+        serves, with code intelligence on for it."""
+        return (bool(editor.filepath) and editor.language_name() in self.CODEINTEL_LANGUAGES
+                and self.codeintel_view_enabled(editor))
+
     def codeintel_char_added(self, editor, char):
         """views-buffer onModified's ko.codeintel.trigger(view, true): a
         typed character may start completions or a calltip."""
@@ -3072,7 +3086,7 @@ class MainWindow(QMainWindow):
         if not (prefs.get("codeintel_completion_triggering_enabled")
                 or prefs.get("codeintel_calltip_triggering_enabled")):
             return
-        if (not editor.filepath or editor.language_name() not in self.CODEINTEL_LANGUAGES
+        if (not self.codeintel_enabled(editor)
                 or self.completion_popup.isVisible() or editor.autoCActive()):
             return
         self._codeintel_trigger(editor)
@@ -3209,6 +3223,9 @@ class MainWindow(QMainWindow):
         codeintel3 serves saved Python files only."""
         if not editor.filepath:
             return
+        if not self.codeintel_view_enabled(editor):
+            self.status_bar.showMessage("Go to definition not available for this file", 4000)
+            return
         pos = editor.currentPos()
 
         def on_defns(defns, message):
@@ -3220,7 +3237,8 @@ class MainWindow(QMainWindow):
     def definition_info(self, editor, pos, callback):
         """The definitions codeintel finds for the symbol at byte `pos`:
         callback(defns, message)."""
-        if not editor.filepath:
+        if not editor.filepath or not self.codeintel_view_enabled(editor):
+            callback([], None)
             return
         path = editor.filepath
 

@@ -135,7 +135,7 @@ class HandlersTestCase(unittest.TestCase):
         self.assertFalse(hyperlinks.parse_color("rgb(300, 0, 0)").isValid())
 
     def test_goto_definition(self):
-        self.ed.CODEINTEL_LANGUAGES = ("Python", "Python3")
+        self.ed.codeintel_enabled = lambda ed: ed.language_name() in ("Python", "Python3")
         self.ed.go_to_definition = mock.Mock()
         self.ed.filepath = "/tmp/x.py"
         self.ed.set_lexer_for_filename(self.ed.filepath, "")
@@ -150,7 +150,7 @@ class HandlersTestCase(unittest.TestCase):
         self.assertIsNone(self.ed.hyperlink)
 
     def test_goto_definition_not_in_strings(self):
-        self.ed.CODEINTEL_LANGUAGES = ("Python", "Python3")
+        self.ed.codeintel_enabled = lambda ed: ed.language_name() in ("Python", "Python3")
         self.ed.filepath = "/tmp/x.py"
         self.ed.set_lexer_for_filename(self.ed.filepath, "")
         self.assertIsNone(self.show("x = 'word'\n", 6))
