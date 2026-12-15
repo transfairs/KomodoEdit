@@ -405,6 +405,7 @@ class PythonLangIntel(CitadelLangIntel, ParenStyleCalltipIntelMixin,
         r"import sys;"
         r"sys.stdout.write('.'.join(map(str, sys.version_info))+'\n');"
         r"sys.stdout.write(sys.prefix+'\n');"
+        r"sys.stdout.write(getattr(sys, 'base_prefix', sys.prefix)+'\n');"
         r"sys.stdout.write('\n'.join(sys.path));")
 
     def _python_info_from_python(self, python, env):
@@ -436,12 +437,16 @@ class PythonLangIntel(CitadelLangIntel, ParenStyleCalltipIntelMixin,
         else:
             ver = None
         prefix = stdout_lines[1]
+        # A virtualenv's standard library stays in the base installation
+        # (sys.base_prefix); only its site-packages is under sys.prefix.
+        base_prefix = stdout_lines[2] or prefix
         if sys.platform == "win32":
-            libdir = join(prefix, "Lib")
+            libdir = join(base_prefix, "Lib")
+            sitelibdir = join(prefix, "Lib", "site-packages")
         else:
-            libdir = join(prefix, "lib", "python"+ver)
-        sitelibdir = join(libdir, "site-packages")
-        sys_path = stdout_lines[2:]
+            libdir = join(base_prefix, "lib", "python"+ver)
+            sitelibdir = join(prefix, "lib", "python"+ver, "site-packages")
+        sys_path = stdout_lines[3:]
         return ver, prefix, libdir, sitelibdir, sys_path
 
     def _gen_python_import_paths_from_dirs(self, dirs):
