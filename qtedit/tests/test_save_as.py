@@ -101,6 +101,16 @@ class OfferToSaveTestCase(unittest.TestCase):
                                      "save_buffer_before_preview"))
         self.assertEqual(kwargs["buttons"], ["Save", "Do Not Save", "Cancel"])
 
+    def test_revert_with_a_stored_answer(self):
+        self.prefs.set("donotask_revert_buffer", True)
+        self.prefs.set("donotask_action_revert_buffer", "Yes")
+        try:
+            self.window._revert()
+        finally:
+            self.prefs.set("donotask_revert_buffer", False)
+            self.prefs.set("donotask_action_revert_buffer", "")
+        self.assertEqual(self.editor.current_text(), "<p>")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3625,12 +3625,9 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         if editor is None or not editor.filepath:
             return
-        answer = QMessageBox.question(
-            self, "Komodo",
-            f"Do you wish to revert to the last saved version of '{os.path.basename(editor.filepath)}'?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes)
-        if answer == QMessageBox.StandardButton.Yes:
+        if yes_no(get_global_prefs(),
+                  f"Do you wish to revert to the last saved version of '{os.path.basename(editor.filepath)}'?",
+                  "Yes", do_not_ask_pref="revert_buffer", parent=self) == "Yes":
             self._revert_unconditionally(editor)
 
     def _revert_unconditionally(self, editor):
