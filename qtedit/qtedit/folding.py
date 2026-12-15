@@ -9,8 +9,9 @@ Scintilla's lexer for the language sets the levels. Ported here:
   LexPython.cxx) with Komodo's fold.quotes.python=1 for Python and
   without it for YAML (FoldYAMLDoc folds the same way)
 - brace folding, LexerCPP::Fold (LexCPP.cxx) with Komodo's
-  fold.comment=1 and fold.at.else=0 (foldSeparateBlockParts): "{" "["
-  open and "}" "]" close a fold, so do multi-line "/* */" comments and
+  fold.comment=1 and fold.at.else from foldSeparateBlockParts (a
+  "} else {" line heads its own fold): "{" "[" open and "}" "]" close a
+  fold, so do multi-line "/* */" comments and
   "//{" "//}" markers. Also used for the other brace languages (CSS,
   Perl, Tcl, Bash, PowerShell), whose lexers fold their braces as well.
 
@@ -53,10 +54,11 @@ def foldable(language):
     return bool(_language_folding(language).get("foldable"))
 
 
-def fold_levels(language, text, tokens):
+def fold_levels(language, text, tokens, at_else=False):
     """Scintilla fold levels, one per line of `text`, from its Pygments
     `tokens` ((token_type, value) pairs covering `text`); None when
-    Komodo's lexer for the language doesn't fold (flat levels)."""
+    Komodo's lexer for the language doesn't fold (flat levels). `at_else`
+    is brace folding's fold.at.else."""
     info = _language_folding(language)
     if not info.get("foldable"):
         return None
@@ -66,7 +68,7 @@ def fold_levels(language, text, tokens):
         quotes = _triple_quote_ranges(tokens) if INDENT_LEXERS[lexer] else []
         levels = _IndentFolder(text, quotes).levels()
     elif lexer in BRACE_LEXERS:
-        levels = _brace_levels(tokens)
+        levels = _brace_levels(tokens, at_else)
     else:
         return None
     levels = levels[:lines]
@@ -209,16 +211,21 @@ def _kind(token_type, value):
     return _OTHER
 
 
-def _brace_levels(tokens):
+def _brace_levels(tokens, at_else=False):
     pieces = [(_kind(t, v), v) for t, v in tokens if v]
     levels = []
-    current = following = BASE
+    current = following = minimum = BASE
     in_line_comment = False
 
+    def level():
+        # fold.at.else: the lowest level before a "{" on the line.
+        use = minimum if at_else else current
+        return use | (HEADER if use < following else 0)
+
     def end_line():
-        nonlocal current, in_line_comment
-        levels.append(current | (HEADER if current < following else 0))
-        current = following
+        nonlocal current, minimum, in_line_comment
+        levels.append(level())
+        current = minimum = following
         in_line_comment = False
 
     prev_kind = _OTHER
@@ -234,6 +241,7 @@ def _brace_levels(tokens):
         if kind == _OPERATOR:
             for ch in value:
                 if ch in "{[":
+                    minimum = min(minimum, following)
                     following += 1
                 elif ch in "}]":
                     if following > BASE:
@@ -248,7 +256,7 @@ def _brace_levels(tokens):
             if next_kind != _STREAM_COMMENT and not value.endswith("\n"):
                 following -= 1
         prev_kind = kind
-    levels.append(current | (HEADER if current < following else 0))
+    levels.append(level())
     return levels
 
 

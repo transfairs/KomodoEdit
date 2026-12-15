@@ -702,6 +702,10 @@ class CodeEditor(ScintillaEdit):
         if getattr(self, "minimap", None) is not None:
             self.minimap.copy_styles()
 
+    def _relex(e, p):
+        if e._lexer is not None or e._udl_interpreter is not None:
+            e._rehighlight()
+
     _PREF_APPLIERS = {
         "editor-scheme": lambda e, p: e.apply_scheme(),
         "editor-font-defer": _apply_font,
@@ -738,9 +742,10 @@ class CodeEditor(ScintillaEdit):
             e.setMultipleSelection(bool(p.get("enableMultipleSelectionMouse"))),
             e.setAdditionalSelectionTyping(True)),
         "enableElasticTabstops": lambda e, p: e._apply_elastic_tabstops(),
-        # File Preferences > Advanced (koDocument's colorizing_enabled).
-        "colorizing_enabled": lambda e, p: (
-            e._rehighlight() if e._lexer is not None or e._udl_interpreter is not None else None),
+        # File Preferences > Advanced (koDocument's colorizing_enabled),
+        # and fold.at.else; one applier, so the view lexes once on setup.
+        "colorizing_enabled": _relex,
+        "foldSeparateBlockParts": _relex,
     }
     EDITOR_PREFS = frozenset(_PREF_APPLIERS)
 
@@ -1371,7 +1376,8 @@ class CodeEditor(ScintillaEdit):
             if udl_spans is not None:
                 levels = self._udl_interpreter.compute_fold_levels(text, udl_spans)
             elif tokens is not None:
-                levels = folding.fold_levels(self.language_name(), text, tokens)
+                levels = folding.fold_levels(self.language_name(), text, tokens,
+                                             bool(self._prefs.get("foldSeparateBlockParts")))
             if levels is None:
                 # Flat, headerless levels rather than stale fold markers
                 # from a previous language.

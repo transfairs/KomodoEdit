@@ -56,6 +56,15 @@ class FoldingTestCase(unittest.TestCase):
         self.assertEqual(self.levels("JavaScript", text), "0H 1 0H 1 1H 2 2 2 2 1 0")
         self.assertEqual(self.levels("CSS", "a {\n  color: red;\n}"), "0H 1 1")
 
+    def test_fold_at_else(self):
+        # foldSeparateBlockParts: "} else {" heads its own fold, at the
+        # level before its "{" (LexCPP's levelMinCurrent).
+        text = "if (a) {\n    x();\n} else {\n    y();\n}\n"
+        self.assertEqual(self.levels("JavaScript", text), "0H 1 1 1 1 0")
+        prefs.get_global_prefs().set("foldSeparateBlockParts", True)
+        self.assertEqual(self.levels("JavaScript", text), "0H 1 0H 1 1 0")
+        self.assertEqual(self.levels("CSS", "a {\n  color: red;\n}"), "0H 1 1")
+
     def test_fold_margin_for_foldable_languages(self):
         for language, width in (("Python", 15), ("C++", 15), ("Ruby", 15), ("Text", 0),
                                 ("JavaScript", 15), ("Makefile", 0)):
