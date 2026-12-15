@@ -47,6 +47,21 @@ class FindFrameTestCase(unittest.TestCase):
         self.frame.find_next()
         self.assertEqual(self._selection(), (12, 15))
 
+    def highlighted(self):
+        return [pos for pos in range(self.editor.length()) if self.editor.indicatorValueAt(27, pos)]
+
+    def test_find_next_highlights_all_matches(self):
+        self.frame._pattern.setText("bar")
+        self.frame.find_next()
+        self.assertEqual(self.highlighted(), [12, 13, 14])
+        self.frame._pattern.setText("nothing")
+        self.frame.find_next()
+        self.assertEqual(self.highlighted(), [])
+        self.editor.prefs.set("find-highlightEnabled", False)
+        self.frame._pattern.setText("bar")
+        self.frame.find_next()
+        self.assertEqual(self.highlighted(), [])
+
     def test_case_option_cycles_like_komodo(self):
         case = self.frame._opt_case
         self.assertEqual(case.value, CASE_IGNORE)

@@ -80,6 +80,7 @@ SUPPORTED_PREFS = {
     "showMatchingTags_constrainSearchInViewPort", "editMatchingDelimiter", "editTabCompletes",
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
+    "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py

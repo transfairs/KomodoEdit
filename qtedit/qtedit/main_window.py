@@ -48,7 +48,7 @@ from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
-from qtedit import abbrev, snippets
+from qtedit import abbrev, folding, snippets
 from qtedit import file_prefs, preview
 from qtedit import printing
 from qtedit import run
@@ -3207,6 +3207,7 @@ class MainWindow(QMainWindow):
         # views.p.xml: the changes the user chose not to save have no backup.
         for editor in self._file_editors():
             autosave.remove(editor.filepath)
+            self._store_view_settings(editor)
         self._save_workspace()
         # Quitting, or closing the last window, reopens it at the next
         # start; a window closed beside others goes to Recent Windows.
@@ -3666,6 +3667,17 @@ class MainWindow(QMainWindow):
                 result.append(widget)
         return result
 
+    @staticmethod
+    def _store_view_settings(editor):
+        """koDocumentSettingsManager.applyViewSettingsToDocument's fold
+        points (editRestoreFoldPoints), into the file's prefs."""
+        prefs = editor.prefs
+        points = folding.contracted_fold_points(editor) if prefs.get("editRestoreFoldPoints") else None
+        if points:
+            prefs.set("foldPoints", points)
+        elif prefs.has_local("foldPoints"):
+            prefs.delete("foldPoints")
+
     def open_file(self, path):
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
@@ -3713,6 +3725,9 @@ class MainWindow(QMainWindow):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
         disk_check.note_disk_state(editor)
+        points = editor.prefs.get("foldPoints")
+        if editor.prefs.get("editRestoreFoldPoints") and points:
+            folding.restore_fold_points(editor, points)
         if not remote:
             abspath = os.path.abspath(path)
             editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
@@ -4018,6 +4033,8 @@ class MainWindow(QMainWindow):
         if widget.filepath and not self._doc_peers(widget):
             # Closed without saving: the changes are discarded.
             autosave.remove(widget.filepath)
+        if isinstance(widget, CodeEditor) and widget.filepath:
+            self._store_view_settings(widget)
         if widget.filepath:
             # views-editor.p.xml closeUnconditionally: files enter the MRU
             # when their view closes.

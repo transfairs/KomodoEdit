@@ -47,6 +47,49 @@ FIND_HIGHLIGHT_INDICATOR = 27
 FIND_HIGHLIGHT_COLOR = 12493441  # BGR, as stored in the .ksf
 FIND_HIGHLIGHT_ALPHA = 100
 
+
+def highlighting_enabled(prefs):
+    """ko.find.highlightingEnabled."""
+    return prefs.get("find-highlightEnabled") is not False
+
+
+def highlight_all_matches(editor, find, start, end, prefs):
+    """ko.find.highlightAllMatches (koFindService.highlightall): every
+    match of find(pos, end) -> (start, stop) in [start, end), for at most
+    find-highlightTimeout ms (0: half a second). Whether any was found."""
+    import time
+    from qtedit import schemes
+    timeout = int(prefs.get("find-highlightTimeout") or 0)
+    deadline = time.monotonic() + (timeout if timeout > 0 else 500) / 1000
+    indic = schemes.current(prefs).indicator("find_highlighting")
+    style, color, alpha, outline, under = indic or (
+        Scintilla.IndicatorStyle.StraightBox, FIND_HIGHLIGHT_COLOR, FIND_HIGHLIGHT_ALPHA,
+        FIND_HIGHLIGHT_ALPHA, True)
+    editor.indicSetStyle(FIND_HIGHLIGHT_INDICATOR, style)
+    editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, color)
+    editor.indicSetAlpha(FIND_HIGHLIGHT_INDICATOR, alpha)
+    editor.indicSetOutlineAlpha(FIND_HIGHLIGHT_INDICATOR, outline)
+    editor.indicSetUnder(FIND_HIGHLIGHT_INDICATOR, under)
+    editor.setIndicatorCurrent(FIND_HIGHLIGHT_INDICATOR)
+    editor.indicatorClearRange(0, editor.length())
+    found = False
+    pos = start
+    while pos < end and time.monotonic() < deadline:
+        hit, stop = find(pos, end)
+        if hit == -1:
+            break
+        found = True
+        editor.indicatorFillRange(hit, max(stop - hit, 1))
+        pos = max(stop, hit + 1)
+    return found
+
+
+def clear_highlight(editor):
+    """ko.find.highlightClearAll."""
+    editor.setIndicatorCurrent(FIND_HIGHLIGHT_INDICATOR)
+    editor.indicatorClearRange(0, editor.length())
+
+
 PREF_CASE = "isearchCaseSensitivity"
 PREF_TYPE = "isearchType"
 
@@ -278,30 +321,14 @@ class IncrementalSearchBar(QWidget):
 
     def _highlight_all(self, pattern):
         editor = self._editor
-        from qtedit import schemes
-        indic = schemes.current(getattr(editor, "prefs", None)).indicator("find_highlighting")
-        style, color, alpha, outline, under = indic or (
-            Scintilla.IndicatorStyle.StraightBox, FIND_HIGHLIGHT_COLOR, FIND_HIGHLIGHT_ALPHA,
-            FIND_HIGHLIGHT_ALPHA, True)
-        editor.indicSetStyle(FIND_HIGHLIGHT_INDICATOR, style)
-        editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, color)
-        editor.indicSetAlpha(FIND_HIGHLIGHT_INDICATOR, alpha)
-        editor.indicSetOutlineAlpha(FIND_HIGHLIGHT_INDICATOR, outline)
-        editor.indicSetUnder(FIND_HIGHLIGHT_INDICATOR, under)
-        editor.setIndicatorCurrent(FIND_HIGHLIGHT_INDICATOR)
-        editor.indicatorClearRange(0, editor.length())
-        pos, end = 0, editor.length()
-        while pos < end:
-            start, stop = self._find(pattern, pos, end)
-            if start == -1:
-                break
-            editor.indicatorFillRange(start, max(stop - start, 1))
-            pos = max(stop, start + 1)
+        prefs = getattr(editor, "prefs", None) or get_global_prefs()
+        if not highlighting_enabled(prefs):
+            return
+        highlight_all_matches(editor, lambda pos, end: self._find(pattern, pos, end), 0, editor.length(), prefs)
 
     def _clear_highlight(self):
         if self._editor is not None:
-            self._editor.setIndicatorCurrent(FIND_HIGHLIGHT_INDICATOR)
-            self._editor.indicatorClearRange(0, self._editor.length())
+            clear_highlight(self._editor)
 
     # --- keys (findbar.xml <handlers>)
 

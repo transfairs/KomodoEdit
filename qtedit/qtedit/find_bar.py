@@ -33,7 +33,8 @@ from PySide6.QtWidgets import (
 from pyside6_scintilla import Scintilla
 
 from qtedit import find_in_files as fif
-from qtedit import icons
+from qtedit import icons, incremental_search
+from qtedit.prefs import get_global_prefs
 from qtedit.find_in_files_ui import PlanWorker, ReplacePreviewDialog, SearchWorker
 from qtedit.skin.css import komodo_stylesheet, load_colors
 from qtedit.skin.menulist import Menulist
@@ -419,11 +420,19 @@ class FindFrame(QWidget):
             start, end = editor.findText(flags, text, here, hi)
             if start == -1:
                 start, end = editor.findText(flags, text, lo, here)
+        prefs = getattr(editor, "prefs", None) or get_global_prefs()
+        highlight = incremental_search.highlighting_enabled(prefs)
         if start == -1:
+            if highlight:
+                incremental_search.clear_highlight(editor)
             self.message.emit(f'"{text}" was not found')
             return
         editor.setSel(start, end)
         editor.scrollRange(start, end)
+        if highlight:
+            # ko.find.findNext: the other matches too.
+            incremental_search.highlight_all_matches(
+                editor, lambda pos, stop: editor.findText(flags, text, pos, stop), lo, hi, prefs)
 
     def replace(self):
         editor = self._editor

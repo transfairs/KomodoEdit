@@ -17,7 +17,7 @@ import re
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
-from PySide6.QtWidgets import QApplication, QToolTip
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QToolTip
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 from pygments.token import Token
@@ -864,6 +864,15 @@ class CodeEditor(ScintillaEdit):
                 event.ignore()
             return True
         return super().event(event)
+
+    def wheelEvent(self, event):
+        # editEnableMouseZoom off (suppressZoomOnScrollWheel): Ctrl+wheel
+        # scrolls; ScintillaEditBase zooms whenever Ctrl is down.
+        ctrl = (event.modifiers() | QApplication.keyboardModifiers()) & Qt.KeyboardModifier.ControlModifier
+        if ctrl and self._prefs.get("editEnableMouseZoom") is False:
+            QAbstractScrollArea.wheelEvent(self, event)
+            return
+        super().wheelEvent(event)
 
     def mousePressEvent(self, event):
         soft_chars.harden(self)  # scintilla.xml mouseup

@@ -22,6 +22,7 @@ import bisect
 import json
 
 from pygments.token import Comment, Operator, Punctuation, String
+from pyside6_scintilla import Scintilla
 
 from qtedit.indentation import LANGUAGES_PATH
 
@@ -249,3 +250,22 @@ def _brace_levels(tokens):
         prev_kind = kind
     levels.append(current | (HEADER if current < following else 0))
     return levels
+
+
+def contracted_fold_points(ed):
+    """koDocumentSettingsManager.applyViewSettingsToDocument's
+    foldPoints: the lines of the contracted folds."""
+    points = []
+    line = ed.contractedFoldNext(0)
+    while line != -1:
+        points.append(line)
+        line = ed.contractedFoldNext(line + 1)
+    return points
+
+
+def restore_fold_points(ed, points):
+    """applyDocumentSettingsToView (editRestoreFoldPoints)."""
+    header = int(Scintilla.FoldLevel.HeaderFlag)
+    for line in points:
+        if 0 <= line < ed.lineCount() and ed.foldLevel(line) & header and ed.foldExpanded(line):
+            ed.toggleFold(line)
