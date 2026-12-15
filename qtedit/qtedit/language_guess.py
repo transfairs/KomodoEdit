@@ -209,7 +209,14 @@ def guess_language(filename_language, text, prefs, report=None):
     anything (Komodo's "Text")."""
     content_langs = []
     if text:
-        content_langs = guess_from_contents(text[:HEAD_SIZE], text[-TAIL_SIZE:], prefs, report)[0]
+        # guessLanguageFromFullContents: a .js file is JavaScript or
+        # Node.js unless a mode or shebang line said otherwise. (Komodo
+        # also asks for Python 2 or 3, but *.py is Python3 in 12.10.)
+        content_langs, mode_langs, shebang_langs = guess_from_contents(
+            text[:HEAD_SIZE], text[-TAIL_SIZE:], prefs, report)
+        if filename_language == "JavaScript" and not mode_langs and not shebang_langs:
+            from qtedit import js_distinguisher
+            content_langs.insert(0, js_distinguisher.distinguish(text, prefs))
     if (content_langs and filename_language in content_langs
             and (filename_language not in COMMON_MARKUP_FORMATS or filename_language == content_langs[0])):
         return filename_language  # both agree

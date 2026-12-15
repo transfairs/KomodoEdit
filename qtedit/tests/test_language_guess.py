@@ -82,6 +82,38 @@ class ChoiceTestCase(unittest.TestCase):
         self.assertEqual(self.choose("XML", '<?xml version="1.0"?><a/>'), "XML")
 
 
+class JavaScriptOrNodeTestCase(unittest.TestCase):
+    """_distinguishJavaScriptOrNode."""
+
+    NODE = 'var fs = require("fs");\nmodule.exports = fs;\n'
+    BROWSER = 'document.title = "x";\nalert("hi");\n'
+
+    def test_distinguish(self):
+        from qtedit.js_distinguisher import distinguish
+        prefs = PrefSet()
+        node = lambda: "/usr/bin/node"  # noqa: E731
+        self.assertEqual(distinguish(self.NODE, prefs, node), "Node.js")
+        self.assertEqual(distinguish(self.BROWSER, prefs, node), "JavaScript")
+        self.assertEqual(distinguish(self.NODE, prefs, lambda: None), "JavaScript")  # no Node.js around
+        prefs.set("autoDetectJSvsNode", False)
+        self.assertEqual(distinguish(self.NODE, prefs, node), "JavaScript")
+        prefs.set("preferJavaScriptOverNode", False)
+        self.assertEqual(distinguish(self.BROWSER, prefs, node), "Node.js")
+        self.assertEqual(distinguish("", prefs, node), "Node.js")
+
+    def test_guess_language(self):
+        from unittest import mock
+        prefs = PrefSet()
+        prefs.set("nodejsDefaultInterpreter", "/usr/bin/node")
+        self.assertEqual(language_guess.guess_language("JavaScript", self.NODE, prefs), "Node.js")
+        self.assertEqual(language_guess.guess_language("JavaScript", self.BROWSER, prefs), "JavaScript")
+        # A mode line decides by itself.
+        self.assertEqual(language_guess.guess_language(
+            "JavaScript", "// -*- mode: JavaScript -*-\n" + self.NODE, prefs), "JavaScript")
+        with mock.patch("qtedit.js_distinguisher.distinguish", side_effect=AssertionError):
+            language_guess.guess_language("Python3", self.NODE, prefs)
+
+
 class WindowTestCase(unittest.TestCase):
     def test_script_without_extension_opens_in_its_language(self):
         window = main_window.MainWindow()
