@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
+from qtedit import hyperlinks
 from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
@@ -595,6 +596,7 @@ class MainWindow(QMainWindow):
                                                enabled=has_selection),
             "menu_printSetup": Command(lambda: printing.page_setup(self)),
             "menu_PrintSettings": Command(lambda: self.open_preferences("printItem")),
+            "cmd_invokeHyperlink": Command(self._invoke_hyperlink, enabled=has_editor),
             "cmd_goToDefinition": Command(
                 self._go_to_definition,
                 enabled=lambda: editor() is not None and bool(editor().filepath)
@@ -3171,31 +3173,54 @@ class MainWindow(QMainWindow):
         self.open_file(path)
 
     def _go_to_definition(self):
+        editor = self._editor()
+        if editor is not None:
+            self.go_to_definition(editor)
+
+    def go_to_definition(self, editor):
         """views.p.js do_cmd_goToDefinition: the defn trigger at the
         caret, evaluated; dropped if the user moved on meanwhile.
         codeintel3 serves saved Python files only."""
-        editor = self._editor()
-        if editor is None or not editor.filepath:
+        if not editor.filepath:
             return
-        path, pos = editor.filepath, editor.currentPos()
+        pos = editor.currentPos()
 
-        def moved_on():
-            return self._editor() is not editor or editor.currentPos() != pos
+        def on_defns(defns, message):
+            if self._editor() is editor and editor.currentPos() == pos:
+                self._set_definitions_info(defns, message)
+
+        self.definition_info(editor, pos, on_defns)
+
+    def definition_info(self, editor, pos, callback):
+        """The definitions codeintel finds for the symbol at byte `pos`:
+        callback(defns, message)."""
+        if not editor.filepath:
+            return
+        path = editor.filepath
 
         def on_eval(resp):
-            if not moved_on():
-                self._set_definitions_info(resp.get("defns") or [], resp.get("message"))
+            callback(resp.get("defns") or [], resp.get("message"))
 
         def on_trg(resp):
             trg = resp.get("trg")
-            if trg and not moved_on():
+            if trg:
                 self.codeintel.eval_trigger(trg, on_eval)
 
         self.codeintel.scan_document(
             path, editor.current_text(), "Python",
             callback=lambda _resp: self.codeintel.request(
-                "trg-from-pos", path=path, pos=pos, type="defn", env=self.codeintel._env(),
-                callback=on_trg))
+                "trg-from-pos", path=path, pos=pos, type="defn",
+                env=self.codeintel._env(), callback=on_trg))
+
+    def _invoke_hyperlink(self):
+        """hyperlinks loader.js do_cmd_invokeHyperlink: the hyperlink at
+        the caret, followed."""
+        editor = self._editor()
+        if editor is None:
+            return
+        hyperlinks.show(editor, editor.currentPos(), "manual")
+        if editor.hyperlink is not None:
+            editor.hyperlink.jump(editor)
 
     def _set_definitions_info(self, defns, message=None):
         """codeintel.p.js CompletionUIHandler._setDefinitionsInfo."""

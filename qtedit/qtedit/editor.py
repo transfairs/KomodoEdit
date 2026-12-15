@@ -24,7 +24,7 @@ from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
 from qtedit import abbrev, editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops
-from qtedit import tag_match
+from qtedit import hyperlinks, tag_match
 from qtedit import xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
@@ -506,6 +506,16 @@ class CodeEditor(ScintillaEdit):
         self.tabstop_table = None
         self.in_linked_tabstop = False
         self.calltips = None  # calltips.CallTips, set by MainWindow
+        # views-buffer.p.xml hyperlinks: the one shown, whether Ctrl
+        # allows them, the mouse position, the selection before a click.
+        self.hyperlink = None
+        self._hyperlink_allowed = False
+        self.last_mouse_xy = (0, 0)
+        self._press_selection = None
+        self._dwell_timer = QTimer(self)
+        self._dwell_timer.setSingleShot(True)
+        self._dwell_timer.setInterval(500)
+        self._dwell_timer.timeout.connect(self._hyperlink_dwell)
 
         # editor_commands.cut/undo: where the last line cut happened and
         # what it collected (koScintillaController._lastcutposition).
@@ -772,9 +782,81 @@ class CodeEditor(ScintillaEdit):
         left = self.udl_style_at(pos - 1)
         return left if udl_styles.family(left) != udl_styles.family(right) else right
 
+    # Hyperlinks (views-buffer.p.xml) ------------------------------------
+
+    def set_hyperlink(self, link):
+        self.indicSetStyle(hyperlinks.INDICATOR, link.handler.indic_style)
+        self.indicSetFore(hyperlinks.INDICATOR, hyperlinks._bgr(link.handler.indic_color))
+        self.setIndicatorCurrent(hyperlinks.INDICATOR)
+        self.indicatorClearRange(0, self.length())
+        self.indicatorFillRange(link.start, link.end - link.start)
+        self.hyperlink = link
+
+    def check_hyperlinks(self, position, reason):
+        return hyperlinks.show(self, position, reason)
+
+    def remove_hyperlinks(self, reason):
+        if self.hyperlink is not None and self.hyperlink.remove(self, reason):
+            self.setIndicatorCurrent(hyperlinks.INDICATOR)
+            self.indicatorClearRange(0, self.length())
+            self.hyperlink = None
+
+    def _hyperlink_at_mouse(self, reason):
+        x, y = self.last_mouse_xy
+        pos = self.positionFromPointClose(x, y)
+        if pos >= 0 and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            self.check_hyperlinks(pos, reason)
+        if self.hyperlink is not None:
+            self._dwell_timer.start()
+
+    def _hyperlink_dwell(self):
+        if self.hyperlink is not None and self._hyperlink_allowed:
+            self.hyperlink.dwell(self)
+
+    def mouseMoveEvent(self, event):
+        point = event.position().toPoint()
+        self.last_mouse_xy = (point.x(), point.y())
+        if self._hyperlink_allowed:
+            self.remove_hyperlinks("mousemove")
+            self._hyperlink_at_mouse("mousemove")
+        super().mouseMoveEvent(event)
+
+    def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key.Key_Control:
+            self._hyperlink_allowed = False
+        if not self._hyperlink_allowed:
+            self.remove_hyperlinks("keyup")
+        super().keyReleaseEvent(event)
+
+    def _hyperlink_click(self, event):
+        """The click handler: Ctrl+click jumps, unless it is in the
+        selection (drag-copying it) or adds to a multiple selection."""
+        link, before = self.hyperlink, self._press_selection
+        self._press_selection = None
+        if event.button() != Qt.MouseButton.LeftButton or link is None:
+            return
+        point = event.position().toPoint()
+        pos = self.positionFromPointClose(point.x(), point.y())
+        if pos < 0 or before is None:
+            return
+        anchor, caret, selections = before
+        anchor, caret = min(anchor, caret), max(anchor, caret)
+        if selections > 1:
+            return
+        if anchor == caret or pos < anchor or pos > caret:
+            self.setEmptySelection(pos)
+            link.jump(self)
+
     def keyPressEvent(self, event):
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         key = event.key()
+        if key == Qt.Key.Key_Control:
+            self._hyperlink_allowed = True
+            self._hyperlink_at_mouse("keydown")
+        elif key not in (Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr):
+            # bug 89246: other keys end hyperlinks
+            self.remove_hyperlinks("keydown")
+            self._hyperlink_allowed = False
         old_pos = self.currentPos()
         text = event.text()
         typed = (len(text) == 1 and text.isprintable() and not modifiers & (
@@ -877,6 +959,8 @@ class CodeEditor(ScintillaEdit):
 
     def mousePressEvent(self, event):
         soft_chars.harden(self)  # scintilla.xml mouseup
+        # Before Scintilla adds a caret or selects for the Ctrl+click.
+        self._press_selection = (self.anchor(), self.currentPos(), self.selections())
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -884,11 +968,16 @@ class CodeEditor(ScintillaEdit):
         if event.button() == Qt.MouseButton.LeftButton:
             # views-buffer.p.xml click: _flashMatchingTag
             self._flash_matching_tag()
+        self._hyperlink_click(event)
+        self.remove_hyperlinks("mouseup")
+        self._hyperlink_allowed = False
         # views-editor.p.xml mouseup: after Scintilla's own handling.
         QTimer.singleShot(50, self._edit_matching)
 
     def focusOutEvent(self, event):
         tag_match.clear(self)  # views-buffer.p.xml blur: clearMatchingTag
+        self.remove_hyperlinks("blur")
+        self._hyperlink_allowed = False
         super().focusOutEvent(event)
 
     def _on_update_ui(self, updated):

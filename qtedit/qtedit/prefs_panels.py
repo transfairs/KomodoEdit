@@ -78,6 +78,7 @@ SUPPORTED_PREFS = {
     "autoSaveSeconds",
     "editMatchingTags", "showMatchingTagsOnClick", "showMatchingTags_clearInterval",
     "showMatchingTags_constrainSearchInViewPort", "editMatchingDelimiter", "editTabCompletes",
+    "hyperlinksEnabled", "hyperlinksEnableGotoDefinition", "hyperlinksEnableColorPicker",
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
