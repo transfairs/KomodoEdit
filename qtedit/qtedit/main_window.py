@@ -782,6 +782,11 @@ class MainWindow(QMainWindow):
                 self._on_editor(editor_commands.goto_quick_bookmark, number),
                 enabled=lambda n=number: editor() is not None
                 and editor_commands.quick_bookmark_line(editor(), n) is not None)
+        can_open_elsewhere = lambda: (  # noqa: E731  canBeOpenedInAnotherWindow
+            isinstance(editor(), CodeEditor) and bool(editor().filepath) and editor().toolbox_item is None)
+        self._commands["cmd_openTabInNewWindow"] = Command(self.open_tab_in_new_window, enabled=can_open_elsewhere)
+        self._commands["cmd_moveTabToNewWindow"] = Command(lambda: self.open_tab_in_new_window(move=True),
+                                                           enabled=can_open_elsewhere)
         self._commands["cmd_createMappedURI"] = Command(self.create_mapped_uri, enabled=has_file)
         self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
                                                                  enabled=has_selection)
@@ -3110,6 +3115,23 @@ class MainWindow(QMainWindow):
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
                                   options.get("cwd", ""))
         self._refresh_toolbox()
+
+    def open_tab_in_new_window(self, move=False):
+        """views.p.js do_cmd_openTabInNewWindow / do_cmd_moveTabToNewWindow
+        (ko.launch.newWindow(uri)): the file in a new window; moving closes
+        the tab here first, so unsaved changes can be saved."""
+        editor = self._editor()
+        if not isinstance(editor, CodeEditor) or not editor.filepath:
+            return None
+        path = editor.filepath
+        if move and not self._close_tab(self.tabs.indexOf(editor)):
+            return None
+        window = open_window(restore=False)
+        window.open_file(path)
+        for i in reversed(range(window.tabs.count())):
+            if isinstance(window.tabs.widget(i), QuickStartView):
+                window._close_tab(i, offer_to_save=False)
+        return window
 
     def create_mapped_uri(self, ask=None):
         """views.p.js do_cmd_createMappedURI: map a URI to the local file
