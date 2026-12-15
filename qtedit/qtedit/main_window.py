@@ -103,6 +103,10 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 # the xulstore widths. Defaults match a Komodo 12 classic-mode profile with
 # all panes and the toolbar row collapsed; sizes are komodo.p.xul's.
 WORKSPACE_PREF = "ui.workspace"
+
+# The global prefs the Python code intelligence gets (_send_catalog_selections).
+CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
+                   "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths", "python3ExcludePaths")
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
@@ -384,7 +388,7 @@ class MainWindow(QMainWindow):
     def _on_global_pref_changed(self, name):
         if name == keybindings.PREF:
             self._apply_keybindings()
-        elif name == catalogs.PREF and hasattr(self, "codeintel"):
+        elif name in CODEINTEL_PREFS and hasattr(self, "codeintel"):
             self._send_catalog_selections()
 
     def _apply_keybindings(self):
@@ -2848,7 +2852,20 @@ class MainWindow(QMainWindow):
 
 
     def _send_catalog_selections(self):
-        self.codeintel.prefs[catalogs.PREF] = catalogs.selections(get_global_prefs())
+        """The prefs codeintel3 reads: the selected API catalogs, and
+        for Python the interpreter and import directories of both
+        Python pages (one analyzer serves Python and Python 3)."""
+        prefs = get_global_prefs()
+        self.codeintel.prefs[catalogs.PREF] = catalogs.selections(prefs)
+        self.codeintel.prefs["python"] = (prefs.get("python3DefaultInterpreter")
+                                          or prefs.get("pythonDefaultInterpreter") or "")
+        for kind in ("Extra", "Exclude"):
+            paths = []
+            for pref in (f"python3{kind}Paths", f"python{kind}Paths"):
+                for path in (prefs.get(pref) or "").split(os.pathsep):
+                    if path.strip() and path not in paths:
+                        paths.append(path)
+            self.codeintel.prefs[f"python{kind}Paths"] = os.pathsep.join(paths)
 
     def _rescan_catalogs(self):
         """koCatalogsTree's adder and remover: no new dirs, a rescan."""

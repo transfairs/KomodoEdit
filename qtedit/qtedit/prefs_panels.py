@@ -15,8 +15,8 @@ import json
 import os
 import re
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QFontInfo, QKeySequence, QShortcut
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFontInfo, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import catalogs, file_associations, icons, keybindings, schemes
+from qtedit import catalogs, environ, file_associations, icons, keybindings, schemes
 from qtedit.key_prefs import KeyBindingEditor
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
@@ -106,6 +106,13 @@ SUPPORTED_PREFS = {
     "lint_coffee_script", "lint_typescript", "tslintConfigFile",
     "lint_eslint_enabled", "eslint_binary", "eslint_config",
     "perl_lintOption_perlCriticLevel", "perlcritic_checking_rcfile",
+    # linters.py, interpolate.py %(perl) ..., codeintel3 (Python):
+    # the interpreter pages (InterpreterPanelScript)
+    "perlDefaultInterpreter", "pythonDefaultInterpreter", "python3DefaultInterpreter",
+    "phpDefaultInterpreter", "rubyDefaultInterpreter", "nodejsDefaultInterpreter",
+    "golangDefaultLocation",
+    "perlExtraPaths", "rubyExtraPaths", "pythonExtraPaths", "python3ExtraPaths",
+    "pythonExcludePaths", "python3ExcludePaths",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -1850,6 +1857,180 @@ class IndentationPanelScript(QObject):
         return result
 
 
+class InterpreterPanelScript(QObject):
+    """pref-perl.js, pref-python.js, pref-python3.js, pref-php.p.js,
+    pref-ruby.js, pref-nodejs.js, pref-golang.js: the interpreter lists
+    (koAppInfoEx.FindExecutables, after "Find on Path"), their Browse
+    buttons (loadExecutableIntoInterpreterList), the "none found" and
+    "unsupported version" notes with their links, and, on OK, the
+    "Interpreter not found" question (checkValidInterpreterSetting)."""
+
+    # page -> (language shown, [(menulist id, koAppInfoEx app)],
+    #          version note app, python major checked on Browse, OK check)
+    PAGES = {
+        "pref-perl.xul": ("Perl", [("perlDefaultInterpreter", "Perl")], None, None, True),
+        "pref-python.xul": ("Python", [("pythonDefaultInterpreter", "Python")], None, 2, False),
+        "pref-python3.xul": ("Python3", [("python3DefaultInterpreter", "Python3")], None, 3, False),
+        "pref-php.xul": ("PHP", [("phpDefaultInterpreter", "PHP")], None, None, True),
+        "pref-ruby.xul": ("Ruby", [("rubyDefaultInterpreter", "Ruby")], "Ruby", None, True),
+        "pref-nodejs.xul": ("NodeJS", [("nodejsDefaultInterpreter", "NodeJS")], None, None, False),
+        "pref-golang.xul": ("Go", [("golangDefaultLocation", "Go"), ("gocodeDefaultLocation", "Gocode"),
+                                   ("godefDefaultLocation", "Godef")], "Go", None, True),
+    }
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        (self.language, self.lists, self.version_app, self.python_major,
+         self.check_on_ok) = self.PAGES[os.path.basename(panel.url)]
+        self._hooked = False
+
+    def _binding(self, widget):
+        return next((b for b in self.panel.bindings if b.widget is widget), None)
+
+    def _supported(self, widget):
+        binding = self._binding(widget)
+        return binding is not None and binding.supported
+
+    def loaded(self):
+        from qtedit import interpreters
+        prefs = self.panel.prefs
+        for list_id, app in self.lists:
+            combo = self.panel.elements.get(list_id)
+            if combo is None:
+                continue
+            found = interpreters.APP_INFOS[app].find_executables(prefs)
+            pref_exe = prefs.get(list_id) or "" if prefs is not None else ""
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem("Find on Path", "")
+            for exe in found:
+                combo.addItem(exe, exe)
+            if pref_exe and pref_exe not in found:
+                combo.addItem(pref_exe, pref_exe)
+            combo.blockSignals(False)
+            binding = self._binding(combo)
+            if binding is not None:
+                binding.load(prefs)
+            if list_id == self.lists[0][0]:
+                self._set_shown("no-avail-interps-message", not found and not pref_exe)
+        if not self._hooked:
+            self._hooked = True
+            self.hook_buttons()
+        self.check_version()
+        gopath = self.panel.elements.get("gopath-not-set")
+        if gopath is not None:
+            gopath.setVisible(not environ.user_environment(prefs).get("GOPATH"))
+
+    def _set_shown(self, element_id, shown):
+        widget = self.panel.elements.get(element_id)
+        if widget is not None:
+            widget.setVisible(shown)
+
+    def hook_buttons(self):
+        for list_id, _app in self.lists:
+            combo = self.panel.elements.get(list_id)
+            if combo is None or not self._supported(combo):
+                continue
+            row = combo.parentWidget().layout()
+            for i in range(row.count()):
+                button = row.itemAt(i).widget()
+                if isinstance(button, QPushButton) and button.toolTip() == NOT_SUPPORTED_TIP:
+                    button.setEnabled(True)
+                    button.setToolTip("")
+                    button.clicked.connect(lambda _=False, c=combo: self.browse(c))
+            if list_id == self.lists[0][0]:
+                combo.currentIndexChanged.connect(self.check_version)
+        for note_id in ("no-avail-interps-message", "invalid-version-message", "gopath-not-set"):
+            note = self.panel.elements.get(note_id)
+            if note is None:
+                continue
+            for button in note.findChildren(QPushButton):
+                label = button.text().replace("&", "")
+                button.setEnabled(True)
+                button.setToolTip("")
+                if label.startswith("http"):
+                    button.clicked.connect(lambda _=False, url=label: QDesktopServices.openUrl(QUrl(url)))
+                else:  # switchToEnvironmentTab
+                    button.clicked.connect(self.show_environment)
+
+    def show_environment(self):
+        dialog = self.panel.window()
+        if hasattr(dialog, "show_panel"):
+            dialog.show_panel("environItem")
+
+    def browse(self, combo):
+        """loadExecutableIntoInterpreterList: a file picker from the
+        current interpreter's directory; the pick is added and chosen."""
+        current = combo.currentData() or ""
+        start = os.path.dirname(current) if current and os.path.isdir(os.path.dirname(current)) else ""
+        path, _ = QFileDialog.getOpenFileName(self.panel, "Browse for Executable", start)
+        if not path:
+            return
+        combo.addItem(path, path)
+        combo.setCurrentIndex(combo.count() - 1)
+        self._set_shown("no-avail-interps-message", False)
+        if self.python_major is not None:
+            self.check_python(combo, path)
+
+    def check_python(self, combo, exe):
+        """checkValidPythonInterpreter."""
+        from qtedit import interpreters
+        app = interpreters.APP_INFOS[self.language]
+        if app.is_supported(exe, self.panel.prefs):
+            return
+        version = app.version(exe, self.panel.prefs) or "<unknown>"
+        answer = QMessageBox.question(
+            self.panel, "Invalid Python Interpreter",
+            f"The chosen Python has version {version}, which should not work as a "
+            f"Python {self.python_major} interpreter.  Do you still want to use it?")
+        if answer != QMessageBox.StandardButton.Yes:
+            combo.setCurrentIndex(0)
+
+    def check_version(self, *_args):
+        """PrefRuby_checkVersion / PrefGolang_checkVersion: the note
+        when the chosen interpreter (or the first found, for "Find on
+        Path") is too old."""
+        if self.version_app is None:
+            return
+        from qtedit import interpreters
+        combo = self.panel.elements.get(self.lists[0][0])
+        if combo is None:
+            return
+        exe = combo.currentData() or ""
+        if not exe and combo.count() > 1:
+            exe = combo.itemData(1)
+        app = interpreters.APP_INFOS[self.version_app]
+        self._set_shown("invalid-version-message", bool(exe) and not app.is_supported(exe, self.panel.prefs))
+
+    def ok(self):
+        """checkValidInterpreterSetting: a chosen interpreter that isn't
+        a file asks Fix (stay on this page) or Ignore."""
+        if not self.check_on_ok:
+            return True
+        combo = self.panel.elements.get(self.lists[0][0])
+        if combo is None or not self._supported(combo):
+            return True
+        exe = combo.currentData() if combo.currentIndex() >= 0 else combo.currentText()
+        if not exe or os.path.isfile(exe):
+            return True
+        language = "Golang" if self.language == "Go" else self.language
+        box = QMessageBox(QMessageBox.Icon.Warning, "Interpreter not found",
+                          f"No {language} interpreter could be found at '{exe}'.",
+                          parent=self.panel)
+        fix = box.addButton("Fix", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Ignore", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(fix)
+        box.exec()
+        if box.clickedButton() is not fix:
+            return True
+        dialog = self.panel.window()
+        if hasattr(dialog, "show_url"):
+            dialog.show_url(self.panel.url)
+        combo.setFocus()
+        return False
+
+
 PANEL_SCRIPTS = {
     "pref-indentation.xul": IndentationPanelScript,
     "pref-keys.xul": KeysPanelScript,
@@ -1861,4 +2042,5 @@ PANEL_SCRIPTS = {
     "pref-association.xul": AssociationPanelScript,
     "pref-ui.xul": AppearancePanelScript,
     "pref-alllangfonts.xul": ColorSchemePanelScript,
+    **{name: InterpreterPanelScript for name in InterpreterPanelScript.PAGES},
 }

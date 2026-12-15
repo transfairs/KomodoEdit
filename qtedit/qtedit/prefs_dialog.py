@@ -227,6 +227,13 @@ class PreferencesDialog(QDialog):
         if item is not None:
             self.tree.setCurrentItem(item)
 
+    def show_url(self, url):
+        """selectRowById for a panel's page: show the category of a URL."""
+        item = next((i for i in self._items() if i.data(0, URL_ROLE) == url), None)
+        if item is not None:
+            item.setHidden(False)
+            self.tree.setCurrentItem(item)
+
     def _items(self):
         stack = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
         while stack:
