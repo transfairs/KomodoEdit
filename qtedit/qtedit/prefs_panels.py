@@ -96,7 +96,7 @@ SUPPORTED_PREFS = {
     "donotask_revert_buffer", "donotask_dragdrop_uri", "donotask_action_dragdrop_uri",
     "donotask_treat_large_documents_as_text",
     "remotefiles_defaultConnectionTimeout", "foldSeparateBlockParts", "pin_find_frame", "repositionCaretAfterTab",
-    "checkNetworkDiskFile", "DefaultHelpCommand", "OtherHelpCommand",
+    "checkNetworkDiskFile", "DefaultHelpCommand", "OtherHelpCommand", "browser",
     "phpDoubleClickSelectsEntireVariable",
     "donotask_open_recent_files_on_project_open", "donotask_action_open_recent_files_on_project_open",
     "donotask_close_all_files_on_project_close", "donotask_action_close_all_files_on_project_close",
@@ -2106,7 +2106,60 @@ class InterpreterPanelScript(QObject):
         return False
 
 
+class WebPanelScript(QObject):
+    """pref-web.p.js: the browsers found (koWebbrowser), the pref's own
+    browser if it isn't one of them, and Browse (browseForBrowser)."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.combo = panel.elements.get("selectedbrowser")
+        if self.combo is None:
+            return
+        row = self.combo.parentWidget().layout()
+        for i in range(row.count()):
+            button = row.itemAt(i).widget()
+            if isinstance(button, QPushButton) and button.toolTip() == NOT_SUPPORTED_TIP:
+                button.setEnabled(True)
+                button.setToolTip("")
+                button.clicked.connect(self.browse)
+
+    def loaded(self, browsers=None):
+        from qtedit import preview
+        if self.combo is None:
+            return
+        prefs = self.panel.prefs
+        pref_browser = (prefs.get("browser") or "") if prefs is not None else ""
+        found = [path for path, _type in (preview.possible_browsers() if browsers is None else browsers)]
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        self.combo.addItem("Ask when browser is launched the next time", "")
+        for path in found:
+            self.combo.addItem(path, path)
+        if pref_browser and pref_browser not in found:
+            self.combo.addItem(pref_browser, pref_browser)
+        self.combo.blockSignals(False)
+        binding = next((b for b in self.panel.bindings if b.widget is self.combo), None)
+        if binding is not None:
+            binding.load(prefs)
+
+    def browse(self):
+        """browseForBrowser: an executable, quoted when it has a space."""
+        current = self.combo.currentData() or ""
+        start = os.path.dirname(current.strip('"')) if current else ""
+        path, _ = QFileDialog.getOpenFileName(self.panel, "Browse for Executable",
+                                              start if os.path.isdir(start) else "")
+        if not path:
+            return
+        path = path.replace('"', '\\"')
+        if " " in path:
+            path = f'"{path}"'
+        self.combo.addItem(path, path)
+        self.combo.setCurrentIndex(self.combo.count() - 1)
+
+
 PANEL_SCRIPTS = {
+    "pref-web.xul": WebPanelScript,
     "pref-indentation.xul": IndentationPanelScript,
     "pref-keys.xul": KeysPanelScript,
     "pref-editor.xul": EditorPanelScript,

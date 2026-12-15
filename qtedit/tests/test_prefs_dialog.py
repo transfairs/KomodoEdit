@@ -82,6 +82,20 @@ class DialogTestCase(unittest.TestCase):
         self.assertEqual(self.dialog.changes(), {"find-skipLargeFilesEnabled": False,
                                                  "find-skipFileSizesLargerThan": 10})
 
+    def test_web_panel_browsers(self):
+        from unittest import mock
+        self.prefs.set("browser", "/opt/my browser/run")
+        with mock.patch("qtedit.preview.possible_browsers", return_value=[("/usr/bin/firefox", "firefox")]):
+            panel = self.dialog.panel("chrome://komodo/content/pref/pref-web.xul")
+        combo = panel.elements["selectedbrowser"]
+        self.assertTrue(combo.isEnabled())
+        self.assertEqual([combo.itemData(i) for i in range(combo.count())],
+                         ["", "/usr/bin/firefox", "/opt/my browser/run"])
+        self.assertEqual(combo.currentData(), "/opt/my browser/run")
+        with mock.patch("qtedit.prefs_panels.QFileDialog.getOpenFileName", return_value=("/x y/b", "")):
+            panel._script.browse()
+        self.assertEqual(self.dialog.changes(), {"browser": '"/x y/b"'})
+
     def test_two_prefs_per_widget(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()
