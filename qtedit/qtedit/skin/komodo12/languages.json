@@ -820,6 +820,184 @@
    ]
   }
  },
+ "detection": {
+  "Bash": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*/(ba)?sh.*$",
+     10
+    ]
+   ]
+  },
+  "C++": {
+   "modeNames": [
+    "c",
+    "c++"
+   ]
+  },
+  "CoffeeScript": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*(coffee).*$",
+     10
+    ]
+   ]
+  },
+  "Go": {
+   "modeNames": [
+    "go"
+   ]
+  },
+  "JSON": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*json.*$",
+     10
+    ]
+   ]
+  },
+  "JavaScript": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*(javascript).*$",
+     10
+    ]
+   ]
+  },
+  "MMIXAL": {
+   "modeNames": [
+    "mixal",
+    "mmixal"
+   ]
+  },
+  "MXML": {
+   "namespaces": [
+    "http://www.adobe.com/2006/mxml",
+    "http://www.macromedia.com/2003/mxml"
+   ],
+   "systemIdList": [
+    "http://www.adobe.com/2006/mxml",
+    "http://www.macromedia.com/2003/mxml"
+   ]
+  },
+  "Node.js": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*node\\b$",
+     10
+    ]
+   ]
+  },
+  "PHP": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*php.*$",
+     10
+    ]
+   ]
+  },
+  "Perl": {
+   "modeNames": [
+    "perl"
+   ],
+   "shebangPatterns": [
+    [
+     "\\A#!.*perl.*$",
+     10
+    ]
+   ]
+  },
+  "Python": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*python(?!3).*$",
+     10
+    ]
+   ]
+  },
+  "Python3": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*python3.*$",
+     10
+    ]
+   ]
+  },
+  "Ruby": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*ruby.*$",
+     10
+    ]
+   ]
+  },
+  "Swift": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*(swift).*$",
+     10
+    ]
+   ]
+  },
+  "Tcl": {
+   "shebangPatterns": [
+    [
+     "\\A#!.*tclsh.*$",
+     10
+    ],
+    [
+     "\\A#!.*wish.*$",
+     10
+    ],
+    [
+     "\\A#!.*expect.*$",
+     10
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?tclsh",
+     26
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?wish",
+     26
+    ],
+    [
+     "\\A#!.*^exec [^\\r\\n|\\n|\\r]*?expect",
+     26
+    ]
+   ]
+  },
+  "XBL": {
+   "namespaces": [
+    "http://www.mozilla.org/xbl"
+   ],
+   "publicIdList": [
+    "-//MOZILLA//DTD XBL V1.0//EN"
+   ],
+   "systemIdList": [
+    "http://www.mozilla.org/xbl"
+   ]
+  },
+  "XSLT": {
+   "namespaces": [
+    "http://www.w3.org/1999/XSL/Transform"
+   ],
+   "systemIdList": [
+    "http://www.w3.org/1999/XSL/Transform"
+   ]
+  },
+  "XUL": {
+   "namespaces": [
+    "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+   ],
+   "publicIdList": [
+    "-//MOZILLA//DTD XUL V1.0//EN"
+   ],
+   "systemIdList": [
+    "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+   ]
+  }
+ },
  "extensions": {
   "APDL": ".mac",
   "ASN1": "",

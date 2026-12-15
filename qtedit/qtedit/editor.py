@@ -26,7 +26,7 @@ from pyside6_scintilla import ScintillaEdit, Scintilla
 from qtedit import abbrev, editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops
 from qtedit import hyperlinks, tag_match, variable_highlight
 from qtedit import xml_indent
-from qtedit import file_associations, schemes
+from qtedit import file_associations, language_guess, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
 from qtedit.udl.interpreter import FOLD_LEVEL_BASE, UDLInterpreter
@@ -1124,9 +1124,13 @@ class CodeEditor(ScintillaEdit):
         self.apply_indentation()
 
     def set_lexer_for_filename(self, filename, text=""):
-        # koLanguageRegistryService.suggestLanguageForFile first ("*.conf"
-        # is Apache there), then the older UDL/Pygments guesses.
+        # koDocument._guessLanguage: koLanguageRegistryService's language
+        # for the name ("*.conf" is Apache there) against the one the
+        # contents suggest (shebang, mode line, XML), then the older
+        # UDL/Pygments guesses.
         language = file_associations.suggest_language_for_file(filename)
+        language = language_guess.guess_language(language, text, get_global_prefs(),
+                                                 self._report_language_guess)
         if language and self.set_komodo_language(language):
             return
         self._komodo_language = None
@@ -1141,6 +1145,12 @@ class CodeEditor(ScintillaEdit):
         except ClassNotFound:
             self._lexer = None
         self._rehighlight()
+
+    def _report_language_guess(self, message):
+        """koLanguageRegistryService._sendStatusMessage."""
+        status_bar = getattr(self.window(), "status_bar", None)
+        if status_bar is not None:
+            status_bar.showMessage(message, 3000)
 
     def set_komodo_language(self, language):
         """Lex as Komodo's `language`: its UDL definition, else the Pygments

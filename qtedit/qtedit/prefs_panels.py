@@ -89,6 +89,8 @@ SUPPORTED_PREFS = {
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
     "find-skipLargeFilesEnabled", "find-skipFileSizesLargerThan", "assignEmptyFilesSpecifiedEOL",
+    # language_guess.py
+    "emacsLocalModeVariableDetection", "xmlDeclDetection", "shebangDetection",
     "dedentOnColon", "indentStringsAfterParens",
     # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
     "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",

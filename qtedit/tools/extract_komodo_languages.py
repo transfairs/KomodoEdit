@@ -44,6 +44,13 @@ LEXER_RE = re.compile(r"SCLEX_([A-Z0-9_]+)")
 LEXER_CLASS_RE = re.compile(r"self\._lexer\s*=\s*(\w+LexerLanguageService)\(\)")
 SAMPLE_RE = re.compile(r"^    sample\s*=\s*", re.M)
 INDENT_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(INDENT_ATTRS), re.M)
+# What koLanguageRegistryService.guessLanguageFromContents detects a
+# language by: emacs mode names, shebang patterns, XML namespaces and
+# DOCTYPE ids. Like chromereg.py, each class's own attributes only.
+DETECTION_LISTS = ("modeNames", "namespaces", "publicIdList", "systemIdList")
+DETECTION_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(DETECTION_LISTS + ("shebangPatterns",)), re.M)
+RE_COMPILE_RE = re.compile(r"re\.compile\(\s*([uU]?[rR]?(['\"]).*?(?<!\\)\2)\s*,\s*([\w.|\s]+)\)")
+RE_FLAGS = {"I": "IGNORECASE", "M": "MULTILINE", "S": "DOTALL", "U": "UNICODE", "X": "VERBOSE"}
 
 # Test fixtures and the SDK template aren't real languages.
 SKIP_DIRS = ("/test/", "/sdk/")
@@ -82,6 +89,32 @@ def _string_literal(text):
 
 def _strip_comments(literal):
     return "\n".join(re.sub(r"#[^\"'\n]*$", "", line) for line in literal.splitlines())
+
+
+def _list_end(text):
+    """The end of the [...] literal text starts with."""
+    depth = 0
+    for i, char in enumerate(text):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return len(text)
+
+
+def _pattern(literal):
+    """A Python 2 ur'' literal's pattern."""
+    return ast.literal_eval(literal.lstrip("uU"))
+
+
+def _flags(expr):
+    """re flag names, as chromereg.py records them: the int value."""
+    value = 0
+    for name in re.findall(r"re\.(\w+)", expr):
+        value |= getattr(re, RE_FLAGS.get(name, name), 0)
+    return value
 
 
 def scan_file(path):
@@ -146,6 +179,17 @@ def scan_file(path):
                     _strip_comments(_balanced(body, body.index("{", family.end()))))
             except (ValueError, SyntaxError):
                 pass  # {'CSL': name, ...}
+        for match in DETECTION_RE.finditer(body):
+            rest = body[match.end():]
+            literal = _strip_comments(rest[:_list_end(rest)])
+            if match.group(1) == "shebangPatterns":
+                info["shebangPatterns"] = [[_pattern(m.group(1)), _flags(m.group(3))]
+                                           for m in RE_COMPILE_RE.finditer(literal)]
+            else:
+                try:
+                    info[match.group(1)] = ast.literal_eval(literal)
+                except (ValueError, SyntaxError):
+                    pass
         comment = COMMENT_RE.search(body)
         if comment:
             literal = _balanced(body, body.index("{", comment.end()))
@@ -272,13 +316,20 @@ def main(argv):
             sample = resolve(classes, class_name, "sample")
             if sample:
                 samples[info["name"]] = sample
+    detection = {}
+    for class_name, info in classes.items():
+        if "name" in info:
+            attrs = {attr: info[attr] for attr in DETECTION_LISTS + ("shebangPatterns",) if info.get(attr)}
+            if attrs:
+                detection[info["name"]] = attrs
     names = {info["name"] for info in classes.values() if "name" in info}
     for name in udl_languages(os.path.abspath(src)) - names:
         menu[name] = {}
     names = sorted(names | set(menu))
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
                "extensions": extensions, "indentation": indentation,
-               "folding": folding, "menu": menu, "samples": samples, "linters": linter_languages(os.path.abspath(src))},
+               "folding": folding, "menu": menu, "detection": detection, "samples": samples,
+               "linters": linter_languages(os.path.abspath(src))},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
 
