@@ -71,6 +71,17 @@ class DialogTestCase(unittest.TestCase):
         combo.setCurrentIndex(combo.findData("cp1252"))
         self.assertEqual(self.dialog.changes(), {"encodingDefault": "cp1252"})
 
+    def test_find_panel_enabling(self):
+        panel = self.dialog.panel("chrome://komodo/content/pref/pref-find.xul")
+        check, box = panel.elements["find-skipLargeFilesEnabled"], panel.elements["find-skipFileSizesLargerThan"]
+        self.assertTrue(check.isChecked() and box.isEnabled())
+        self.assertEqual(box.text(), "104857600")
+        check.setChecked(False)
+        self.assertFalse(box.isEnabled())  # pref_findSkipLargeFiles_doEnabling
+        box.setText("10")
+        self.assertEqual(self.dialog.changes(), {"find-skipLargeFilesEnabled": False,
+                                                 "find-skipFileSizesLargerThan": 10})
+
     def test_two_prefs_per_widget(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()

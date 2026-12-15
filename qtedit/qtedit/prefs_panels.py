@@ -88,6 +88,7 @@ SUPPORTED_PREFS = {
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
+    "find-skipLargeFilesEnabled", "find-skipFileSizesLargerThan", "assignEmptyFilesSpecifiedEOL",
     "dedentOnColon", "indentStringsAfterParens",
     # Already read elsewhere (commando, incremental_search, minimap, preview, lint, interpolate).
     "commando_files_max_depth", "commando_navigate_by_number", "commando_preserve_query",
@@ -987,6 +988,33 @@ class EditorPanelScript(QObject):
             binding = next((b for b in self.panel.bindings if b.widget is widget), None)
             if widget is not None and (binding is None or binding.supported):
                 widget.setEnabled(on)
+
+
+class FindPanelScript(QObject):
+    """pref-find.xul pref_findSkipLargeFiles_doEnabling and
+    pref_findHighlight_doEnabling: each box follows its checkbox."""
+
+    DEPENDENTS = {"find-skipLargeFilesEnabled": "find-skipFileSizesLargerThan",
+                  "find-highlightEnabled": "find-highlightTimeout"}
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        for name in self.DEPENDENTS:
+            check = panel.elements.get(name)
+            if check is not None:
+                check.toggled.connect(self.update)
+
+    def loaded(self):
+        self.update()
+
+    def update(self):
+        for check_name, box_name in self.DEPENDENTS.items():
+            check = self.panel.elements.get(check_name)
+            box = self.panel.elements.get(box_name)
+            binding = next((b for b in self.panel.bindings if b.widget is box), None)
+            if check is not None and box is not None and (binding is None or binding.supported):
+                box.setEnabled(check.isChecked())
 
 
 class LanguagesPanelScript(QObject):
@@ -2070,6 +2098,7 @@ PANEL_SCRIPTS = {
     "pref-indentation.xul": IndentationPanelScript,
     "pref-keys.xul": KeysPanelScript,
     "pref-editor.xul": EditorPanelScript,
+    "pref-find.xul": FindPanelScript,
     "pref-syntax-checking.xul": SyntaxCheckingPanelScript,
     "pref-languages.xul": LanguagesPanelScript,
     "pref-environ.xul": EnvironPanelScript,

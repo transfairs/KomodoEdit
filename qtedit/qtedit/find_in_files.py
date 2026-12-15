@@ -23,11 +23,22 @@ from dataclasses import dataclass
 from qtedit import file_encoding
 from qtedit.prefs import get_global_prefs
 
-# A fixed size cap and a null-byte sniff on the first chunk keep a
-# multi-file search fast and away from binaries. Text is decoded as the
-# editor decodes it (file_encoding).
-MAX_FILE_SIZE = 5 * 1024 * 1024
+# The size cap (findlib2's skip_filesizes_larger_than, from the
+# find-skipLargeFilesEnabled / find-skipFileSizesLargerThan prefs) and a
+# null-byte sniff on the first chunk keep a multi-file search fast and away
+# from binaries. Text is decoded as the editor decodes it (file_encoding).
 SNIFF_SIZE = 1024
+
+
+def size_limit(prefs=None):
+    """koFinder: the size above which files are skipped, or None."""
+    prefs = prefs if prefs is not None else get_global_prefs()
+    if not prefs.get("find-skipLargeFilesEnabled"):
+        return None
+    try:
+        return int(prefs.get("find-skipFileSizesLargerThan")) or None
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass
@@ -98,7 +109,13 @@ def read_document(path):
     """`path`'s text, encoding and BOM as the editor would read it
     (file_encoding.detect); None for binaries, oversized or unreadable
     files."""
-    if os.path.getsize(path) > MAX_FILE_SIZE or _is_binary(path):
+    limit = size_limit()
+    try:
+        if limit is not None and os.path.getsize(path) > limit:
+            return None
+    except OSError:
+        return None
+    if _is_binary(path):
         return None
     try:
         with open(path, "rb") as f:

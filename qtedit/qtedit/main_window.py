@@ -3917,7 +3917,7 @@ class MainWindow(QMainWindow):
             editor.mark_dirty()
         editor.filepath = path
         self._attach_file_prefs(editor, path)
-        editor.setEOLMode(eol.SCINTILLA_EOL[eol.file_line_endings(text, editor.prefs)])
+        editor.setEOLMode(eol.SCINTILLA_EOL[eol.file_line_endings(text, editor.prefs, get_global_prefs())])
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
