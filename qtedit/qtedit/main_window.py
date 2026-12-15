@@ -48,7 +48,7 @@ from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit import minimap
-from qtedit import snippets
+from qtedit import abbrev, snippets
 from qtedit import file_prefs, preview
 from qtedit import printing
 from qtedit import run
@@ -559,8 +559,8 @@ class MainWindow(QMainWindow):
                                    enabled=lambda: self._comment_delimiters() is not None),
             "cmd_uncomment": Command(lambda: self._comment(False),
                                      enabled=lambda: self._comment_delimiters() is not None),
-            "cmd_indent": Command(lambda: self._on_editor(
-                editor_commands.indent, bool(self._view_pref("editTabCompletes")))()),
+            "cmd_indent": Command(self._indent),
+            "cmd_expandAbbrev": Command(self.expand_abbreviation),
             "cmd_dedent": Command(self._editor_call("backTab")),
             "cmd_tabify": Command(lambda: self._on_editor(editor_commands.tabify, self._tab_width())()),
             "cmd_untabify": Command(lambda: self._on_editor(editor_commands.untabify, self._tab_width())()),
@@ -2707,6 +2707,8 @@ class MainWindow(QMainWindow):
         self._toolbox_root = os.path.join(config_dir, "toolbox")
         toolbox_model.ensure_default_toolbox(self._toolbox_root)
         toolbox_model.import_file_templates(self._toolbox_root)
+        toolbox_model.import_abbreviations(self._toolbox_root)
+        self._abbreviations = abbrev.Abbreviations(self._abbreviation_trees)
         self._session_path = os.path.join(config_dir, session.FILENAME)
         self._breakpoints_path = os.path.join(config_dir, breakpoint_store.FILENAME)
 
@@ -2738,6 +2740,48 @@ class MainWindow(QMainWindow):
         self._toolbox_view.setModel(
             build_toolbox_model(self._toolbox_root, project_toolbox_root)
         )
+        self._abbreviations.invalidate()
+
+    def _abbreviation_trees(self):
+        trees = [toolbox_model.scan_toolbox(self._toolbox_root)]
+        if self._project is not None:
+            trees.append(toolbox_model.scan_toolbox(os.path.join(self._project.base_dir, ".komodotools")))
+        return trees
+
+    def _insert_abbreviation(self, editor, item):
+        return abbrev.insert_item(
+            editor, item, prefs=editor.prefs, project=self._project, parent=self,
+            alert=lambda message, text=None: alert(get_global_prefs(), message, text, parent=self),
+            notify=lambda message: self.status_bar.showMessage(message, 5000))
+
+    def expand_abbreviation(self):
+        """cmd_expandAbbrev (ko.abbrev.expandAbbrev)."""
+        editor = self._editor()
+        if editor is None:
+            return False
+        inserted, message = self._abbreviations.expand(editor, self._insert_abbreviation)
+        if message:
+            self.status_bar.showMessage(message, 5000)
+        return inserted
+
+    def expand_auto_abbreviation(self, editor):
+        """A trigger character was typed (the editor's keypress handler)."""
+        if self._macro_recorder.mode == macros.RECORDING:
+            return False
+        item = self._abbreviations.expand_auto(editor, self._insert_abbreviation)
+        if item is None:
+            return False
+        self.status_bar.showMessage(abbrev.INSERTED_AUTO.format(item.name), 5000)
+        return True
+
+    def _indent(self):
+        """cmd_indent, after Tab's turn as an auto-abbreviation trigger."""
+        editor = self._editor()
+        if editor is None:
+            return
+        if editor._typed_trigger("\t"):
+            return
+        editor_commands.indent(editor, bool(editor.prefs.get("editTabCompletes")))
 
     def _on_toolbox_double_clicked(self, index):
         item = index.data(TOOLBOX_ITEM_ROLE)

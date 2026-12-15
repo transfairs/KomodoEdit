@@ -78,6 +78,8 @@ SUPPORTED_PREFS = {
     "autoSaveSeconds",
     "editMatchingTags", "showMatchingTagsOnClick", "showMatchingTags_clearInterval",
     "showMatchingTags_constrainSearchInViewPort", "editMatchingDelimiter", "editTabCompletes",
+    "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
+    "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py

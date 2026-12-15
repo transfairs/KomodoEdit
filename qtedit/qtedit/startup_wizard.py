@@ -16,6 +16,7 @@ desktop's default browser, which is what qtedit then uses.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QDialog,
     QFrame,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QRadioButton,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -191,12 +193,25 @@ class StartupWizard(QDialog):
         width.setValue(int(prefs.get("tabWidth") or 4))
         f["indentWidth"] = width
         self._check("taborspace", "Prefer tabs over spaces for indentation", prefs.get("useTabs"))
+        # "This is hard to detect given the way this is currently stored."
+        behavior = QWidget()
+        behavior_layout = QVBoxLayout(behavior)
+        behavior_layout.setContentsMargins(0, 0, 0, 0)
+        group = QButtonGroup(behavior)
+        for value, label in (("auto", "Trigger automatically while typing"), ("tab", "Insert using TAB key")):
+            radio = QRadioButton(label)
+            radio.setProperty("value", value)
+            radio.setChecked(value == "auto")
+            group.addButton(radio)
+            behavior_layout.addWidget(radio)
+        behavior.group = group
+        f["snippetBehavior"] = behavior
         self._check("autofill", "Automatically pick code completions using delimiters",
                     prefs.get("codeintel_completion_auto_fillups_enabled"), supported=False)
         self._check("softchars", "Automatically insert ending delimiters and tags",
                     prefs.get("editSmartSoftCharacters"))
         self._check("autoDelimiters", "Wrap selection with typed delimiters (eg. quotes)",
-                    prefs.get("editSmartWrapSelection"), supported=False)
+                    prefs.get("editSmartWrapSelection"))
         self._check("showLineNumbers", "Show line numbers in Editor", prefs.get("showLineNumbers"))
         self._check("analytics", "Help make Komodo even better by providing anonymous statistics "
                     "about your usage", False, supported=False, tip=ANALYTICS_TIP)
@@ -237,6 +252,7 @@ class StartupWizard(QDialog):
         indent.add_row("Indentation Width: ", f["indentWidth"])
         indent.add_row(None, f["taborspace"])
         auto = _Groupbox("Automation")
+        auto.add_row("Snippet Behavior: ", f["snippetBehavior"])
         for name in ("autofill", "softchars", "autoDelimiters", "showLineNumbers"):
             auto.add_row(None, f[name])
         analytics = _Groupbox("Analytics (Attention!)")
@@ -291,6 +307,12 @@ class StartupWizard(QDialog):
         prefs.set("editSmartSoftCharacters", f["softchars"].isChecked())
         prefs.set("tabWidth", f["indentWidth"].value())
         prefs.set("indentWidth", f["indentWidth"].value())
+        prefs.set("editSmartWrapSelection", f["autoDelimiters"].isChecked())
+        prefs.set("enableAutoAbbreviations", True)
+        if f["snippetBehavior"].group.checkedButton().property("value") == "auto":
+            prefs.delete("autoAbbreviationTriggerCharacters")
+        else:
+            prefs.set("autoAbbreviationTriggerCharacters", "\\t")
         super().accept()
 
 

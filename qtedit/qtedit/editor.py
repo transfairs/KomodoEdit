@@ -23,7 +23,8 @@ from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops, tag_match
+from qtedit import abbrev, editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops
+from qtedit import tag_match
 from qtedit import xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
@@ -778,6 +779,8 @@ class CodeEditor(ScintillaEdit):
         typed = (len(text) == 1 and text.isprintable() and not modifiers & (
             Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
             | Qt.KeyboardModifier.MetaModifier))
+        if typed and self._typed_trigger(text, modifiers):
+            return
         if typed and soft_chars.type_over(self, text):
             return
         if (key == Qt.Key.Key_Tab and modifiers == Qt.KeyboardModifier.NoModifier
@@ -808,6 +811,39 @@ class CodeEditor(ScintillaEdit):
         super().keyPressEvent(event)
         if not typed:
             soft_chars.caret_moved(self, old_pos)
+
+    _WRAP_PAIRS = {"(": ")", "[": "]", "{": "}", "<": ">"}
+
+    def _typed_trigger(self, char, modifiers=Qt.KeyboardModifier.NoModifier):
+        """views-editor's keypress handler: a typed delimiter wraps the
+        selection (editSmartWrapSelection), else a trigger character
+        expands an auto-abbreviation. True when the key is used up."""
+        prefs = self._prefs
+        if (prefs.get("editSmartWrapSelection") and self.selections() == 1
+                and not self.selectionEmpty() and char in (prefs.get("wrapSelectionDelimiters") or "")):
+            start, end = self.selectionStart(), self.selectionEnd()
+            if prefs.get("wrapSelectionOnlyPlainText"):
+                # Plain text: all of the selection in one style.
+                style = self.styleAt(start)
+                if any(self.styleAt(i) != style for i in range(start + 1, end)):
+                    return False
+            selected = bytes(self.textRange(start, end)).decode("utf-8", "replace")
+            replacement = char + selected + self._WRAP_PAIRS.get(char, char)
+            if prefs.get("editSmartWrapSelectionKeep"):
+                self.targetFromSelection()
+                self.replaceTarget(len(replacement.encode("utf-8")), replacement)
+                self.setSel(self.targetStart() + 1, self.targetEnd() - 1)
+            else:
+                self.replaceSel(replacement)
+            return True
+        if (prefs.get("enableAutoAbbreviations") and not self.autoCActive() and self.selections() == 1
+                and self.selectionMode() not in (int(Scintilla.SelectionMode.Rectangle),
+                                                 int(Scintilla.SelectionMode.Thin))
+                and not (char == " " and modifiers & Qt.KeyboardModifier.ShiftModifier)
+                and char in abbrev.trigger_characters(prefs)):
+            expand = getattr(self.window(), "expand_auto_abbreviation", None)
+            return bool(expand and expand(self))
+        return False
 
     def event(self, event):
         # Tab is cmd_indent's window shortcut; over soft characters the

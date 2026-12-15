@@ -129,8 +129,10 @@ def _parse_item(path):
     item_type = data.get("type")
     if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE):
         return None
-    if item_type != TEMPLATE and path.endswith(CLEAN_EXTENSION):
-        return None  # clean-format snippets carry markup not handled here
+    if item_type in (COMMAND, MACRO) and path.endswith(CLEAN_EXTENSION):
+        return None  # clean-format commands and macros aren't read here
+    if item_type == SNIPPET and "language" not in data:
+        data["language"] = abbreviation_language(path)
     if item_type == MACRO and data.get("language", "JavaScript") != "JavaScript":
         return None  # Python macros need Komodo's XPCOM API
     value = data.get("value") or [""]
@@ -146,6 +148,24 @@ def _parse_item(path):
     )
 
 
+def abbreviation_language(path):
+    """koToolbox2 _add_lang_field_to_snippets: a snippet below an
+    "Abbreviations" folder without a language gets that of the nearest
+    folder named after a language (or a "-common" group)."""
+    from qtedit import language_menu
+    if "Abbreviations" not in path:
+        return ""
+    names = language_menu._languages()
+    folder = os.path.dirname(path)
+    while True:
+        base = os.path.basename(folder)
+        if base == "Abbreviations" or not base:
+            return ""
+        if base in names or "common" in base:
+            return base
+        folder = os.path.dirname(folder)
+
+
 def scan_toolbox(root_path):
     """Walk `root_path` into a ToolboxFolder tree. Only bare `.komodotool`
     files are read as items -- not the `.win`/`.std` platform-variant
@@ -154,10 +174,19 @@ def scan_toolbox(root_path):
     folder = ToolboxFolder(name=os.path.basename(root_path) or root_path, path=root_path)
     if not os.path.isdir(root_path):
         return folder
+    try:
+        # A folder's own name (the samples' "_" folders are "*").
+        with open(os.path.join(root_path, ".folderdata"), encoding="utf-8") as f:
+            folder.name = json.load(f).get("name") or folder.name
+    except (OSError, ValueError, AttributeError):
+        pass
     for entry in sorted(os.listdir(root_path)):
         full_path = os.path.join(root_path, entry)
         if os.path.isdir(full_path):
             folder.folders.append(scan_toolbox(full_path))
+        elif entry.endswith(ITEM_EXTENSION) and os.path.exists(
+                full_path[:-len(ITEM_EXTENSION)] + CLEAN_EXTENSION):
+            continue  # the same tool in both formats: the clean one
         elif entry.endswith((ITEM_EXTENSION, CLEAN_EXTENSION)):
             item = _parse_item(full_path)
             if item is not None:
@@ -232,6 +261,24 @@ def import_file_templates(root_path, src_dir=FILE_TEMPLATES_DIR):
     if os.path.exists(marker) or not os.path.isdir(src_dir):
         return False
     dest = os.path.join(root_path, "File Templates")
+    if not os.path.exists(dest):
+        shutil.copytree(src_dir, dest, ignore=shutil.ignore_patterns(".consign"))
+    with open(marker, "w", encoding="utf-8"):
+        pass
+    return True
+
+
+ABBREVIATIONS_DIR = os.path.join(os.path.dirname(FILE_TEMPLATES_DIR), "Abbreviations")
+_ABBREVIATIONS_IMPORTED = ".abbreviations-imported"
+
+
+def import_abbreviations(root_path, src_dir=ABBREVIATIONS_DIR):
+    """koInitService.installSampleTools' "Abbreviations" folder, copied
+    into the toolbox once (like import_file_templates)."""
+    marker = os.path.join(root_path, _ABBREVIATIONS_IMPORTED)
+    if os.path.exists(marker) or not os.path.isdir(src_dir):
+        return False
+    dest = os.path.join(root_path, "Abbreviations")
     if not os.path.exists(dest):
         shutil.copytree(src_dir, dest, ignore=shutil.ignore_patterns(".consign"))
     with open(marker, "w", encoding="utf-8"):

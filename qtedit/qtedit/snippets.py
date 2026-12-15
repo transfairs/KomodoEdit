@@ -93,7 +93,9 @@ def _text(ed, start, end):
 
 def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notify=None, ask=None):
     """snippetInsert: in one undo step, unless the snippet leaves the
-    caret in a linked tabstop field (which keeps the group open)."""
+    caret in a linked tabstop field (which keeps the group open).
+    Returns whether that happened, or None when the snippet was refused
+    or its interpolation cancelled."""
     alert = alert or (lambda message, text=None: None)
     notify = notify or (lambda message: None)
     tabstops.clear_info(ed)
@@ -103,10 +105,11 @@ def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notif
         try:
             entered = _insert(ed, snippet, prefs, project, parent, alert, notify, ask)
         except RejectedSnippet as ex:
-            reason = f" ({ex})" if str(ex) else ""
-            notify(f"Snippet '{snippet.name}' insertion deliberately suppressed{reason}")
+            reason = f": {ex}" if str(ex) else ""
+            notify(f"Insertion of snippet '{snippet.name}' deliberately suppressed{reason}")
+            return None
         except interpolate.InterpolationCancelled:
-            pass
+            return None
     finally:
         if not entered:
             ed.endUndoAction()

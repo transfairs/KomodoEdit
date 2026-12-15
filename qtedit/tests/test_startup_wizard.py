@@ -43,7 +43,7 @@ class StartupWizardTestCase(unittest.TestCase):
         self.assertFalse(f["showLineNumbers"].isChecked())
         self.assertEqual(f["browser"].currentData(), "/opt/b")
         self.assertEqual(f["colorScheme"].currentData(), "Default")
-        for name in ("classicMode", "nativeBorders", "autofill", "autoDelimiters", "analytics"):
+        for name in ("classicMode", "nativeBorders", "autofill", "analytics"):
             self.assertFalse(f[name].isEnabled(), name)
         self.assertFalse(f["analytics"].isChecked())
 
@@ -54,6 +54,8 @@ class StartupWizardTestCase(unittest.TestCase):
         f["taborspace"].setChecked(True)
         f["minimap"].setChecked(True)
         f["softchars"].setChecked(False)
+        f["autoDelimiters"].setChecked(False)
+        f["snippetBehavior"].group.buttons()[1].setChecked(True)
         f["browser"].setCurrentIndex(f["browser"].findData("/usr/bin/firefox"))
         names = keybindings.scheme_names()
         f["keybinding"].setCurrentIndex(f["keybinding"].findData(names[-1]))
@@ -67,6 +69,9 @@ class StartupWizardTestCase(unittest.TestCase):
         self.assertFalse(prefs.get("codeintelAutoInsertEndTag"))
         self.assertEqual(prefs.get("browser"), "/usr/bin/firefox")
         self.assertEqual(prefs.get(keybindings.PREF), names[-1])
+        self.assertFalse(prefs.get("editSmartWrapSelection"))
+        self.assertTrue(prefs.get("enableAutoAbbreviations"))
+        self.assertEqual(prefs.get("autoAbbreviationTriggerCharacters"), "\\t")
 
     def test_cancel_changes_nothing(self):
         wizard, prefs = self.make(tabWidth=4)
