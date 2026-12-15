@@ -10,24 +10,28 @@ which is fine for MVP-sized files but not incremental -- a known limitation
 to revisit once this grows beyond a spike.
 """
 import bisect
+import logging
 import math
 import os
 import re
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
-from PySide6.QtWidgets import QToolTip
+from PySide6.QtWidgets import QApplication, QToolTip
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 from pygments.token import Token
 from pyside6_scintilla import ScintillaEdit, Scintilla
 
-from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, xml_indent
+from qtedit import editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tag_match
+from qtedit import xml_indent
 from qtedit import file_associations, schemes
 from qtedit.prefs import PrefSet, get_global_prefs
 from qtedit.udl import styles as udl_styles
 from qtedit.udl.interpreter import FOLD_LEVEL_BASE, UDLInterpreter
 from qtedit.udl.lexres import LexResParseError, find_lexres_for_language, parse_lexres
+
+log = logging.getLogger(__name__)
 
 # File extensions that should try a UDL language definition before falling
 # back to Pygments -- see qtedit/qtedit/udl/. Only languages with a
@@ -433,8 +437,16 @@ class CodeEditor(ScintillaEdit):
         self._brace_timer = QTimer(self)
         self._brace_timer.setSingleShot(True)
         self._brace_timer.setInterval(BRACE_MATCH_DELAY_MS)
-        self._brace_timer.timeout.connect(lambda: editor_commands.brace_match(self))
-        self.updateUi.connect(lambda _updated: self._brace_timer.start())
+        self._brace_timer.timeout.connect(self._on_update_ui_debounced)
+        self._ui_updated = 0
+        self.updateUi.connect(self._on_update_ui)
+        # Matching tags (tag_match.py): the click mark and its timer, and
+        # the "lite multicaret" of a tag name selected with its match.
+        self._tag_flash_timer = QTimer(self)
+        self._tag_flash_timer.setSingleShot(True)
+        self._tag_flash_timer.timeout.connect(lambda: tag_match.clear(self))
+        self._lite_multicaret = False
+        self._lite_selections = None  # the selections as last seen in it
 
         self.setMarginTypeN(LINE_NUMBER_MARGIN, Scintilla.MarginType.Number)
         self.setMarginMaskN(LINE_NUMBER_MARGIN, 0)
@@ -812,6 +824,61 @@ class CodeEditor(ScintillaEdit):
     def mousePressEvent(self, event):
         soft_chars.harden(self)  # scintilla.xml mouseup
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            # views-buffer.p.xml click: _flashMatchingTag
+            self._flash_matching_tag()
+        # views-editor.p.xml mouseup: after Scintilla's own handling.
+        QTimer.singleShot(50, self._edit_matching_tag)
+
+    def focusOutEvent(self, event):
+        tag_match.clear(self)  # views-buffer.p.xml blur: clearMatchingTag
+        super().focusOutEvent(event)
+
+    def _on_update_ui(self, updated):
+        """onUpdateUI: the lite multicaret of a matching tag ends when only
+        the selection moves; the brace and tag guides wait 200 ms."""
+        updated = int(updated)
+        if self._lite_multicaret:
+            if self.selections() <= 1:
+                self._lite_multicaret = False
+            elif updated & int(Scintilla.Update.Content):
+                self._lite_selections = self._selection_state()
+            elif self._selection_state() != self._lite_selections:
+                # Only the selection moved: back to a single caret.
+                for n in range(self.selections() - 1, 0, -1):
+                    self.dropSelectionN(n)
+                self._lite_multicaret = False
+        if updated & int(Scintilla.Update.Selection) and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            self._edit_matching_tag()
+        self._ui_updated |= updated
+        self._brace_timer.start()
+
+    def _on_update_ui_debounced(self):
+        updated, self._ui_updated = self._ui_updated, 0
+        editor_commands.brace_match(self)
+        if updated & (int(Scintilla.Update.Content) | int(Scintilla.Update.Selection)):
+            tag_match.highlight_guide(self)
+
+    def _flash_matching_tag(self):
+        try:
+            found = tag_match.flash(self, self._prefs)
+        except Exception:  # never in the way of a click
+            log.exception("_flashMatchingTag")
+            return
+        interval = tag_match.clear_interval(self._prefs)
+        if found and interval > 0:
+            self._tag_flash_timer.start(interval)
+
+    def _edit_matching_tag(self):
+        if tag_match.edit_matching_tag(self, self._prefs):
+            self._lite_multicaret = True
+            self._lite_selections = self._selection_state()
+
+    def _selection_state(self):
+        return tuple((self.selectionNCaret(n), self.selectionNAnchor(n)) for n in range(self.selections()))
 
     def focusInEvent(self, event):
         soft_chars.harden(self)

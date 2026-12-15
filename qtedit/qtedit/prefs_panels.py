@@ -76,6 +76,8 @@ SUPPORTED_PREFS = {
     # save_cleanup.py
     "cleanLineEnds", "cleanLineEnds_ChangedLinesOnly", "cleanLineEnds_CleanCurrentLine", "ensureFinalEOL",
     "autoSaveSeconds",
+    "editMatchingTags", "showMatchingTagsOnClick", "showMatchingTags_clearInterval",
+    "showMatchingTags_constrainSearchInViewPort",
     # indentation.py
     "editAutoIndentStyle", "editBackspaceDedents", "editElectricBrace", "useSmartTabs",
     "enableElasticTabstops",  # elastic_tabstops.py
