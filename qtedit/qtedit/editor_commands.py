@@ -57,8 +57,20 @@ def _language_data():
             "names": {name.lower(): name for name in data["names"]},
             "comments": {name.lower(): info for name, info in data["comments"].items()},
             "extensions": {name.lower(): ext for name, ext in data["extensions"].items()},
+            "searchURLs": data.get("searchURLs", {}),
+            "variableIndicators": data.get("variableIndicators", {}),
         }
     return _languages
+
+
+def search_url(language):
+    """koLanguage.searchURL: where ko.help.language looks words up."""
+    return _language_data()["searchURLs"].get(language, "")
+
+
+def language_variable_indicators(language):
+    """koLanguage.variableIndicators."""
+    return _language_data()["variableIndicators"].get(language, "")
 
 
 def komodo_language_name(names):

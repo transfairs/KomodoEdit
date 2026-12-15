@@ -408,6 +408,7 @@ class MainWindow(QMainWindow):
                            "cmd_reopenLastClosedTab", "cmd_focusQuickCommando",
                            "cmd_bufferNext", "cmd_bufferPrevious",
                            "cmd_bufferNextMostRecent", "cmd_bufferNextLeastRecent",
+                           "cmd_helpLanguage", "cmd_helpLanguageAlternate",
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
@@ -742,6 +743,9 @@ class MainWindow(QMainWindow):
             "cmd_helpAbout": Command(self._about),
             "cmd_helpHelp": Command(lambda: help_menu.open_url(help_menu.help_url())),
             "menu_helpShowKeybindings": Command(help_menu.show_keybindings),
+            "cmd_helpLanguage": Command(self.language_help),
+            "cmd_helpLanguageAlternate": Command(lambda: self._run_help_command(
+                get_global_prefs().get("OtherHelpCommand", ""), "Alternate Help")),
             "cmd_helpViewErrorLog": Command(lambda: tail.view_error_log(self)),
             "menu_helpCheckConfig": Command(self._check_configuration),
             "cmd_komodoMemoryUsage": Command(self._memory_usage),
@@ -2974,6 +2978,22 @@ class MainWindow(QMainWindow):
                                   editor.current_text(), language=editor.language_name() or "")
         self._refresh_toolbox()
         self.pane_with("toolbox2viewbox").show_widget("toolbox2viewbox")
+
+    def language_help(self):
+        """ko.help.language: look the word at the caret up with the help
+        command of the language there (XML's primary language instead)."""
+        editor = self._editor()
+        language = None
+        if isinstance(editor, CodeEditor):
+            language = editor.sub_language()
+            if language == "XML":
+                language = editor.language_name()
+        command, name = help_menu.language_help_command(language, get_global_prefs())
+        self._run_help_command(command, name)
+
+    def _run_help_command(self, command, name):
+        if command:
+            self._runner.command(command, runIn=run.NO_CONSOLE, openOutputWindow=False, name=name)
 
     def _run_toolbox_command(self, item):
         """A toolbox command runs as ko.run.command does it (interpolated,

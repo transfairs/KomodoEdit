@@ -91,10 +91,10 @@ class DialogTestCase(unittest.TestCase):
                                                  "donotask_action_reload_changed_files": ""})
 
     def test_unsupported_prefs_are_disabled(self):
-        self.dialog.show_panel("helpItem")
+        self.dialog.show_panel("phpItem")
         panel = self.dialog.stack.currentWidget().widget()
-        self.assertFalse(panel.elements["DefaultHelpCommand"].isEnabled())
-        self.assertEqual(panel.elements["DefaultHelpCommand"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
+        self.assertFalse(panel.elements["phpConfigFile"].isEnabled())
+        self.assertEqual(panel.elements["phpConfigFile"].toolTip(), prefs_panels.NOT_SUPPORTED_TIP)
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()
         self.assertTrue(panel.elements["showWhitespace"].isEnabled())

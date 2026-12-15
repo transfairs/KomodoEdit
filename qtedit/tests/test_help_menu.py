@@ -29,6 +29,47 @@ class HelpUrlTestCase(unittest.TestCase):
         desktop.assert_called_once()
 
 
+class LanguageHelpTestCase(unittest.TestCase):
+    """ko.help.language / ko.help.alternate."""
+
+    def test_command_choice(self):
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+        self.assertEqual(help_menu.language_help_command("PHP", prefs, "linux"),
+                         ("%(browser) http://www.php.net/manual-lookup.php?pattern=%W", "PHP Help"))
+        # searchURL with a query: as it is; a bare site: through Google.
+        self.assertEqual(help_menu.language_help_command("SQL", prefs, "linux"),
+                         ("%(browser) http://www.google.com/search?q=sql+%W", "SQL Help"))
+        self.assertEqual(help_menu.language_help_command("Node.js", prefs, "darwin"),
+                         ("open http://www.google.com/search?q=site%3Ahttp%3A%2F%2Fnodejs.org%2Fdocs%2Flatest"
+                          "%2Fapi%2Findex.html+%W", "Node.js Help"))
+        self.assertEqual(help_menu.language_help_command("Diff", prefs, "linux"),
+                         ("%(browser) http://www.google.com/search?q=%W", "Help"))
+        self.assertEqual(help_menu.language_help_command(None, prefs, "linux")[1], "Help")
+
+    def test_window_runs_the_command(self):
+        from qtedit.main_window import MainWindow
+        window = MainWindow()
+        try:
+            editor = window.new_file("PHP")
+            editor.setText("<html><?php echo strlen($x); ?></html>")
+            with mock.patch.object(window._runner, "command") as command:
+                editor.gotoPos(2)
+                window._komodo_commands()["cmd_helpLanguage"].run()
+                editor.gotoPos(18)
+                window._komodo_commands()["cmd_helpLanguage"].run()
+                window._komodo_commands()["cmd_helpLanguageAlternate"].run()
+            names = [c.kwargs["name"] for c in command.call_args_list]
+            self.assertEqual(names, ["HTML Help", "PHP Help", "Alternate Help"])
+            self.assertEqual(command.call_args_list[1].args[0],
+                             "%(browser) http://www.php.net/manual-lookup.php?pattern=%W")
+            self.assertEqual(command.call_args_list[1].kwargs["runIn"], "no-console")
+        finally:
+            window.close_without_asking()
+            window.deleteLater()
+            _app.processEvents()
+
+
 class KeybindingTableTestCase(unittest.TestCase):
     def test_table_groups_by_category(self):
         b = keybindings.Bindings("binding cmd_save Ctrl+S\nbinding cmd_save F2\nbinding cmd_open Ctrl+O\n")

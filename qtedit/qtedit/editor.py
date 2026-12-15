@@ -336,9 +336,6 @@ def language_for_filename(filename):
 
 
 _WORD_LETTERS = string.ascii_letters + string.digits + "_"
-# koLanguageBase.variableIndicators of the languages that have some.
-_VARIABLE_INDICATORS = {"JavaScript": "$", "Node.js": "$", "JSON": "$", "TypeScript": "$", "CoffeeScript": "$",
-                        "Perl": "$@%", "Ruby": "$@", "Tcl": "$"}
 
 
 def variable_indicators(language, prefs):
@@ -346,7 +343,7 @@ def variable_indicators(language, prefs):
     with phpDoubleClickSelectsEntireVariable)."""
     if language == "PHP":
         return "$" if prefs.get("phpDoubleClickSelectsEntireVariable", True) else ""
-    return _VARIABLE_INDICATORS.get(language, "")
+    return editor_commands.language_variable_indicators(language)
 
 
 def language_for_file(filename, text):
@@ -807,16 +804,17 @@ class CodeEditor(ScintillaEdit):
         """The indentation rules at `pos` (default: the caret): in a UDL
         buffer those of the sub-language there (KoUDLLanguage's
         _getLangSvcAndStyleInfoFromScimoz), e.g. HTML's in PHP markup."""
+        return indentation.language_rules(self.sub_language(pos))
+
+    def sub_language(self, pos=None):
+        """koDocument.subLanguage: in a UDL buffer the language of the
+        family at `pos` (default: the caret), else the buffer's."""
         language = self.language_name()
-        rules = indentation.language_rules(language)
-        families = rules.get("udl_families")
+        families = indentation.language_rules(language).get("udl_families")
         if self._udl_interpreter is None or not families or not self.length():
-            return rules
+            return language
         pos = min(self.currentPos() if pos is None else pos, self.length() - 1)
-        sub_language = families.get(udl_styles.family(self._meaningful_udl_style(pos)))
-        if sub_language and sub_language != language:
-            return indentation.language_rules(sub_language)
-        return rules
+        return families.get(udl_styles.family(self._meaningful_udl_style(pos))) or language
 
     def udl_style_at(self, pos):
         """The UDL style number (SCE_UDL_*) the UDL lexer gave the byte at

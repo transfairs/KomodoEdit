@@ -52,6 +52,11 @@ DETECTION_RE = re.compile(r"^    (%s)\s*=\s*" % "|".join(DETECTION_LISTS + ("she
 RE_COMPILE_RE = re.compile(r"re\.compile\(\s*([uU]?[rR]?(['\"]).*?(?<!\\)\2)\s*,\s*([\w.|\s]+)\)")
 RE_FLAGS = {"I": "IGNORECASE", "M": "MULTILINE", "S": "DOTALL", "U": "UNICODE", "X": "VERBOSE"}
 
+# ko.help.language's fallback URL and the word characters marking
+# variables (koDocumentSettingsManager), both inherited.
+STRING_ATTRS = ("searchURL", "variableIndicators")
+STRING_ATTR_RE = re.compile(r"^    (%s)\s*=\s*([\"'])(.*?)\2" % "|".join(STRING_ATTRS), re.M)
+
 # Test fixtures and the SDK template aren't real languages.
 SKIP_DIRS = ("/test/", "/sdk/")
 
@@ -157,6 +162,8 @@ def scan_file(path):
             value = _string_literal(body[sample.end():])
             if value is not None:
                 info["sample"] = value
+        for match in STRING_ATTR_RE.finditer(body):
+            info.setdefault(match.group(1), match.group(3))
         accesskey = ACCESSKEY_RE.search(body)
         if accesskey:
             info["accesskey"] = accesskey.group(2)
@@ -322,6 +329,13 @@ def main(argv):
             attrs = {attr: info[attr] for attr in DETECTION_LISTS + ("shebangPatterns",) if info.get(attr)}
             if attrs:
                 detection[info["name"]] = attrs
+    strings = {attr: {} for attr in STRING_ATTRS}
+    for class_name, info in classes.items():
+        if "name" in info:
+            for attr in STRING_ATTRS:
+                value = resolve(classes, class_name, attr)
+                if value:
+                    strings[attr][info["name"]] = value
     names = {info["name"] for info in classes.values() if "name" in info}
     for name in udl_languages(os.path.abspath(src)) - names:
         menu[name] = {}
@@ -329,6 +343,7 @@ def main(argv):
     json.dump({"source": "Komodo 12.10 src/ language classes", "names": names, "comments": languages,
                "extensions": extensions, "indentation": indentation,
                "folding": folding, "menu": menu, "detection": detection, "samples": samples,
+               "searchURLs": strings["searchURL"], "variableIndicators": strings["variableIndicators"],
                "linters": linter_languages(os.path.abspath(src))},
               sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")

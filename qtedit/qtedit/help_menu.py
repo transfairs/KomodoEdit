@@ -54,6 +54,28 @@ URLS = {
 }
 
 
+def language_help_command(language, prefs, platform=None):
+    """ko.help.language: (command, name) for looking the word at the
+    caret up: the <language>HelpCommand pref, else the language's
+    searchURL (a bare site through Google), else DefaultHelpCommand."""
+    import sys
+    from urllib.parse import quote
+
+    from qtedit import editor_commands
+    command = None
+    if language:
+        command = prefs.get(f"{language}HelpCommand", None) or None
+        if command is None:
+            url = editor_commands.search_url(language)
+            if url:
+                if "?" not in url:
+                    url = "http://www.google.com/search?q=" + quote("site:" + url, safe="~()*!.'") + "+%W"
+                command = ("open " if (platform or sys.platform) == "darwin" else "%(browser) ") + url
+    if command:
+        return command, f"{language} Help"
+    return prefs.get("DefaultHelpCommand", "%(browser) http://www.google.com/search?q=%W"), "Help"
+
+
 def open_url(url, prefs=None):
     """ko.browse.openUrlInDefaultBrowser: the browser pref's program if
     one is set, else the desktop's default browser. False if neither
