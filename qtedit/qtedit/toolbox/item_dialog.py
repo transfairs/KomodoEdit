@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from qtedit.toolbox.model import COMMAND, SNIPPET
+from qtedit.toolbox.model import SNIPPET
 
 
 class ToolboxItemDialog(QDialog):

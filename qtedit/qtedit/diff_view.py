@@ -158,7 +158,8 @@ class DiffWindow(QWidget):
                 ("next", "arrow-down", "Next", "Go to Next Diff", "F8", self.jump_to_next_diff),
                 (None, None, None, None, None, None),
                 ("reveal", "file", "Reveal", "Reveal Position in Editor", "F9", self.reveal_position_in_editor),
-                ("move", "folder-upload", "Move to Editor", "Move this diff into an editor tab", None, self.move_to_editor)):
+                ("move", "folder-upload", "Move to Editor", "Move this diff into an editor tab", None,
+                 self.move_to_editor)):
             if key is None:
                 toolbar.addSeparator()
                 continue

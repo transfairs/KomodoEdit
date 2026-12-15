@@ -17,7 +17,9 @@ import os
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem, QWidget,
+)
 
 from qtedit import icons
 from qtedit.skin import qss
@@ -29,6 +31,7 @@ CHECK_COLUMN_WIDTH = 31  # Komodo's fixed checkbox treecol, measured
 CHECKBOX_PX = 16
 CELL_IMAGE_PX = 16
 CELL_IMAGE_GAP = 3  # measured: Komodo's text starts 21px after the image
+
 
 def svg_icon(name, size=16, color="#ffffff"):
     """koicon://ko-svg/chrome/fontawesome/skin/<name>.svg?size=16: the

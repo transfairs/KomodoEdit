@@ -259,5 +259,3 @@ class _FocusWatcher(QObject):
                 tabs.activate_group_of(new)
                 return
             new = new.parentWidget()
-
-

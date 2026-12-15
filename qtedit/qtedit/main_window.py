@@ -461,7 +461,9 @@ class MainWindow(QMainWindow):
         has_project = lambda: self._project is not None  # noqa: E731
         has_editor = lambda: editor() is not None  # noqa: E731
         has_selection = lambda: editor() is not None and not editor().selectionEmpty()  # noqa: E731
-        has_functions = lambda: editor() is not None and editor().language_name() in named_blocks.NAMED_BLOCKS  # noqa: E731
+
+        def has_functions():
+            return editor() is not None and editor().language_name() in named_blocks.NAMED_BLOCKS
         has_file = lambda: editor() is not None and disk_check.checkable(editor())  # noqa: E731
         # morekomodo: move and backup aren't supported on remote files.
         has_local_file = lambda: has_file() and not remotefiles.is_remote(editor().filepath)  # noqa: E731
@@ -1069,7 +1071,7 @@ class MainWindow(QMainWindow):
             column = editor.countCharacters(editor.positionFromLine(line), pos)
             result = buffer.results.next_result(line + 1, column + 1)
             target = lint.position_at_char(editor, editor.positionFromLine(result.line_start - 1),
-                                            result.column_start - 1)
+                                           result.column_start - 1)
             editor.ensureVisibleEnforcePolicy(result.line_start - 1)
             editor.gotoPos(target)
 
@@ -1303,7 +1305,7 @@ class MainWindow(QMainWindow):
         if editor is None:
             return
         delimiters = self._view_pref("editDelimitedBlockSelectDelimiters",
-                                            editor_commands.DELIMITED_BLOCK_DELIMITERS)
+                                     editor_commands.DELIMITED_BLOCK_DELIMITERS)
         editor_commands.delimited_block_select(
             editor, delimiters, xml=editor.language_name() in self.XML_LANGUAGES)
 
@@ -1343,6 +1345,7 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         if editor is None or editor.filepath != path:
             return
+
         def pos(ln, c):
             start = editor.positionFromLine(ln)
             return min(start + c, editor.lineEndPosition(ln))
@@ -2592,7 +2595,8 @@ class MainWindow(QMainWindow):
 
     def _project_not_in_places(self):
         return (self._project is not None
-                and os.path.normpath(self._places.place() or "") != os.path.normpath(project_model.import_dir(self._project)))
+                and os.path.normpath(self._places.place() or "")
+                != os.path.normpath(project_model.import_dir(self._project)))
 
     def _open_sample_project(self):
         """cmd_sampleProject: <user data dir>/samples/sample_project.komodoproject,
@@ -2928,7 +2932,6 @@ class MainWindow(QMainWindow):
         self.completion_popup.accepted.connect(self._insert_completion)
         self._pending_editor = None
         self._pending_pos = None
-
 
     def _send_catalog_selections(self):
         """The prefs codeintel3 reads: the selected API catalogs, and

@@ -18,7 +18,7 @@ translation layer needed.
 import fnmatch
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # Simple heuristics, not Komodo's real encoding-detection machinery: a
 # fixed size cap and a null-byte sniff on the first chunk are enough to

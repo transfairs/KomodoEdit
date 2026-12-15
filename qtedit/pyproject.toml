@@ -4,17 +4,25 @@ version = "0.0.1"
 description = "KomodoEdit Qt/PySide6 frontend MVP (see /home/mause/.claude/plans/synthetic-crafting-umbrella.md)"
 requires-python = ">=3.11"
 dependencies = [
-    "PySide6>=6.10",
-    "pyside6-scintilla>=5.6",
+    # pyside6-scintilla 5.6.3.8 and later bind a str-only API (ScintillaEditFixed:
+    # getText() -> str, setText(str), ...); qtedit still uses the byte-based one of
+    # 5.6.3.6. That release is yanked (it fails beside PySide6 6.12), but an exact
+    # pin still installs it, so PySide6 stays below 6.12 until qtedit is ported.
+    "PySide6>=6.10,<6.12",
+    "pyside6-scintilla==5.6.3.6",
     "pygments>=2.18",
     # SFTP and SCP remote files (Komodo used paramiko too)
     "paramiko>=3.2",
     # Check Spelling (Enchant with the system's Hunspell dictionaries)
     "pyenchant>=3.2",
+    # codeintel3's catalog databases
+    "apsw>=3.53",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pyftpdlib>=1.5"]
+# tox's tools (tox.ini)
+dev = ["pytest>=8", "pyftpdlib>=1.5", "coverage>=7.6", "flake8>=7.1", "pip-audit>=2.7"]
 
 [tool.setuptools.packages.find]
 # Explicit scope, statt setuptools' Flat-Layout-Autoerkennung: die sah durch
@@ -30,6 +38,11 @@ testpaths = ["tests"]
 # pytest's default *Test*/Test* heuristic also tries to collect
 # tests/testlib.py's TestError/TestSkipped/TestFailed exception shims.
 python_classes = ["*TestCase"]
+
+[tool.coverage.run]
+source = ["qtedit"]
+# Vendored code: codeintel3 (Komodo's codeintel2), SilverCity, the support scripts.
+omit = ["qtedit/codeintel3/*", "qtedit/SilverCity/*", "qtedit/support/*"]
 
 [build-system]
 requires = ["setuptools>=68"]

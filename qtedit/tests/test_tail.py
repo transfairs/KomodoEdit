@@ -9,7 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 from qtedit import tail  # noqa: E402
 
@@ -34,7 +34,8 @@ class TailTestCase(unittest.TestCase):
             f.write("three\n")
         os.utime(self.path, ns=(time.time_ns() + 10**9,) * 2)
         window.check_file()
-        self.assertEqual(bytes(window.view.getText(window.view.textLength() + 1)).decode().rstrip("\x00"), "one\ntwo\nthree\n")
+        text = bytes(window.view.getText(window.view.textLength() + 1)).decode().rstrip("\x00")
+        self.assertEqual(text, "one\ntwo\nthree\n")
         self.assertEqual(window.view.lineFromPosition(window.view.currentPos()), 3)
 
     def test_view_error_log_reuses_the_window(self):

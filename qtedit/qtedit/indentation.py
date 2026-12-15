@@ -457,10 +457,8 @@ def close_char_typed(ed, rules, char):
         ed.replaceTarget(len(indent.encode("utf-8")), indent)
 
 
-
 # The document's indentation settings (koDocumentBase.useTabs /
 # indentWidth / tabWidth and koDocumentSettingsManager) ------------------
-
 INDENT_PREFS = ("useTabs", "indentWidth", "tabWidth")
 
 

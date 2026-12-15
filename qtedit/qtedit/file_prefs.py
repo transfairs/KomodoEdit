@@ -442,4 +442,3 @@ def open_dialog(window, kind, prefs, view=None, project=None):
     if top is not None:
         top.setExpanded(True)
     return dialog
-

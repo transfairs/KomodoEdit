@@ -101,7 +101,6 @@ def fill_view_as_menu(menu, current, on_select, on_reset=None, prefs=None):
 class LanguageList(Menulist):
     valueChanged = Signal(str)  # the user picked another item
 
-
     """widgets.xml#lang-list: a menulist whose popup is the language
     hierarchy ("Other" as a submenu), optionally led by the `default`
     items (with their `default-value`s, "disabled" for a disabled one)

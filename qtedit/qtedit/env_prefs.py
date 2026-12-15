@@ -270,4 +270,3 @@ def startup_environment_text():
     """koUserEnviron.GetEncodedStartupEnvironment."""
     from qtedit.environ import STARTUP_ENVIRONMENT
     return "\n".join(f"{name}={value}" for name, value in STARTUP_ENVIRONMENT.items())
-

@@ -257,4 +257,3 @@ def rename_tool(path, new_name):
     if os.path.abspath(new_path) != os.path.abspath(path):
         os.remove(path)
     return new_path
-

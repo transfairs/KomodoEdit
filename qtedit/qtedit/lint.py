@@ -35,7 +35,8 @@ INDICATOR_STYLES = {
 LINT_PREFS = {
     "editUseLinting": None, "lintDelay": None, "lintEOLs": None, "endOfLine": None,
     "lintClearOnTextChange": None,
-    "nodejsDefaultInterpreter": ["Node.js", "JavaScript"], "lintWithJSHint": ["JavaScript", "Node.js"], "perlDefaultInterpreter": ["Perl"],
+    "nodejsDefaultInterpreter": ["Node.js", "JavaScript"], "lintWithJSHint": ["JavaScript", "Node.js"],
+    "perlDefaultInterpreter": ["Perl"],
     "perl_lintOption": ["Perl"], "perl_lintOption_includeCurrentDirForLinter": ["Perl"],
     "pythonDefaultInterpreter": ["Python", "Django"], "python3DefaultInterpreter": ["Python3", "Django"],
     "lint_python_with_pylint": ["Python", "Django"], "lint_python_with_pep8": ["Python", "Django"],

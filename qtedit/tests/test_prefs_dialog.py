@@ -81,7 +81,6 @@ class DialogTestCase(unittest.TestCase):
         self.assertFalse(any(i.isHidden() for i in self.dialog._items()))
 
 
-
 class StyleTestCase(unittest.TestCase):
     """Values the dialog takes from Komodo's skin."""
 

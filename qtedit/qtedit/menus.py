@@ -67,7 +67,6 @@ def load_bindings(path=MENUS_PATH):
         return json.load(f)["bindings"]
 
 
-
 # Items with neither a command nor an id, named after their oncommand.
 _ONCOMMAND_IDS = [
     (re.compile(r"ko\.main\.restartWithFlag\('(\w+)'\)"), "restartWithFlag:{0}"),
@@ -248,7 +247,6 @@ class MenuBuilder:
                 action.setEnabled(command.enabled())
             if command.checked is not None:
                 action.setChecked(command.checked())
-
 
     def _reenable(self, menu):
         """Enabled state is for the open menu only. As in Komodo, where

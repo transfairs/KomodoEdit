@@ -143,8 +143,9 @@ class Para(list):
     >>> b.append(Line("    which accepts a line which is indented accordingly"))
     >>> b.append(Line("    and so on and so on and so on"))
     >>> b.reflow(30, '\\n')
-    >>> list(b)
-    ['  * this is a bullleted line\\n', '    which accepts a line which\\n', '    is indented accordingly\\n', '    and so on and so on and so\\n', '    on']
+    >>> list(b)  # doctest: +NORMALIZE_WHITESPACE
+    ['  * this is a bullleted line\\n', '    which accepts a line which\\n',
+     '    is indented accordingly\\n', '    and so on and so on and so\\n', '    on']
     """
 
     def __init__(self, line):

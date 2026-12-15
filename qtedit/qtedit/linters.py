@@ -249,7 +249,7 @@ class PythonLinter:
                 if code == "0103" and f'"{base}"' in message:
                     continue  # the temporary file's module name
                 if code == "0406" and 0 < line_no <= len(lines) and re.match(r"^\s*from\s+\.",
-                                                                            lines[line_no - 1]):
+                                                                             lines[line_no - 1]):
                     continue
                 severity = SEV_WARNING
             else:
@@ -655,8 +655,6 @@ def lint_javascript(request):
     results = LintResults()
     create_add_result(results, lines, SEV_ERROR, int(m_line.group(1)), m_msg.group(1))
     return results
-
-
 
 
 def css_parser_results(text, language):

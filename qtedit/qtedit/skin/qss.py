@@ -157,7 +157,8 @@ def build_qss(rem_px, line_px):
     # Regular (styled) buttons; .unstyled/.button-toolbar-a are the
     # exceptions in Komodo, not the rule.
     styled_button = rule(':not(button) > button:not(.button-toolbar-a):not(.unstyled):not(.spinbuttons-button)')
-    styled_button_hover = rule(':not(button) > button:not(.button-toolbar-a):not(.unstyled):not(.spinbuttons-button):hover')
+    styled_button_hover = rule(
+        ':not(button) > button:not(.button-toolbar-a):not(.unstyled):not(.spinbuttons-button):hover')
     checkbox = rule("checkbox")
     checkbox_checked = rule('checkbox.label-only[checked="true"]')
     # Dialog windows (:root that is neither the main window nor a page)

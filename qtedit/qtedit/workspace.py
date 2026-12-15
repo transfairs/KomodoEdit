@@ -480,4 +480,3 @@ def make_splitter(orientation, object_name):
     splitter.setChildrenCollapsible(False)
     splitter.setProperty("koWorkspaceSplitter", True)
     return splitter
-

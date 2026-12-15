@@ -275,7 +275,6 @@ class MappedEditor(QWidget):
         self._move(1)
 
 
-
 def ask_url_action(parent):
     """dragdrop.js convertKoDropData's question for an unmapped web URL:
     "map", "text" or None. (View Source needs remote files.)"""

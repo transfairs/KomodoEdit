@@ -592,7 +592,7 @@ class ChangeTracker(QObject):
 
 def hunk_header(old_range, new_range):
     return "@@ -%d,%d +%d,%d @@" % (old_range[0] + 1, old_range[1] - old_range[0],
-                                   new_range[0] + 1, new_range[1] - new_range[0])
+                                    new_range[0] + 1, new_range[1] - new_range[0])
 
 
 class ChangesPanel(QFrame):

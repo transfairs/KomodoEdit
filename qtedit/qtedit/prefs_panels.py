@@ -19,7 +19,6 @@ from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFontInfo, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -212,6 +211,7 @@ def with_overlays(url, node):
                 target = boxes[0]
         target.setdefault("children", []).append(item)
     return node
+
 
 _ui = None
 _defaults = None
@@ -1227,7 +1227,6 @@ class SyntaxCheckingPanelScript(QObject):
                     label.setText(f"Komodo does no syntax-checking on {language or '<unknown>'} documents")
         if page is not None:
             self.deck.setCurrentWidget(page)
-
 
     def changes(self, prefs):
         """OnPreferencePageOK: the generic page's checkbox."""

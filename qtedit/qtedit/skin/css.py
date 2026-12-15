@@ -1,7 +1,8 @@
 """Read-only access to Komodo's own compiled skin CSS.
 
 The files under komodo12/ are a snapshot of what Komodo Edit 12.10 itself
-uses: plain CSS from its skin (findbar.css) and what it produced from its LESS skin (src/chrome/komodo/skin/**/*.less): its
+uses: plain CSS from its skin (findbar.css) and what it produced from its
+LESS skin (src/chrome/komodo/skin/**/*.less): its
 lessCache in the XRE profile dir, compiled against the profile colors.less
 that Komodo generates from the active interface scheme ("Default"). Using
 Komodo's own compiler output instead of re-compiling the LESS here means
