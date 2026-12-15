@@ -58,11 +58,11 @@ from qtedit.split_tabs import SplitTabs
 from qtedit import tail
 from qtedit import keybindings
 from qtedit import mapped_uris
-from qtedit import editor_commands, file_associations
+from qtedit import editor_commands, file_associations, large_document
 from qtedit import eol, file_encoding
 from qtedit import language_menu
-from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeEditor,
-                           language_for_filename)
+from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeEditor, is_udl_language,
+                           language_for_file, language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
 from qtedit.menus import Command, MenuBuilder, add_window_shortcut
@@ -3913,8 +3913,10 @@ class MainWindow(QMainWindow):
         if restored:
             editor.mark_dirty()
         editor.filepath = path
+        new_to_komodo = not self._doc_peers(editor) and not get_document_store().get(os.path.abspath(path))
         self._attach_file_prefs(editor, path)
         editor.setEOLMode(eol.SCINTILLA_EOL[eol.file_line_endings(text, editor.prefs, get_global_prefs())])
+        large_language = self._classify_large_document(editor, path, data, text, new_to_komodo)
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, text)
         editor.guess_indentation()
@@ -3930,6 +3932,30 @@ class MainWindow(QMainWindow):
         index = self._add_editor_tab(editor, os.path.basename(path))
         self.tabs.setTabToolTip(index, path)
         self.tabs.setCurrentIndex(index)
+        if large_language:
+            # views.p.xml showLargeFileProblem
+            alert(get_global_prefs(), large_document.PROMPT, large_document.TEXT_TEMPLATE.format(path, large_language),
+                  do_not_ask_pref="treat_large_documents_as_text", parent=self)
+
+    def _classify_large_document(self, editor, path, data, text, new_to_komodo):
+        """koDocument._loadfile / _guessLanguage for a large file: it opens
+        as Text (the language pref), keeping its language as
+        originalLanguage, which is returned to report. A long line in a
+        file new to Komodo turns word wrap on."""
+        factor, has_long_line = large_document.classify(data, editor.prefs, new_to_komodo)
+        if has_long_line:
+            editor.prefs.set("editWrapType", 1)
+        if factor == large_document.NOT_LARGE:
+            return None
+        if editor.prefs.has_local("language"):
+            language = editor.prefs.get("language")
+        else:
+            language = language_for_file(path, text)
+        if not language or language == "Text" or not large_document.is_large(factor, is_udl_language(language)):
+            return None
+        editor.prefs.set("originalLanguage", language)
+        editor.prefs.set("language", "Text")
+        return language
 
     def save_current(self):
         editor = self._editor()

@@ -334,6 +334,18 @@ def language_for_filename(filename):
     return editor_commands.komodo_language_name([lexer.name, *lexer.aliases]) or lexer.name
 
 
+def language_for_file(filename, text):
+    """The language set_lexer_for_filename would open a file in (the
+    contents' or the name's), without lexing it; None if neither says."""
+    language = language_guess.guess_language(file_associations.suggest_language_for_file(filename), text,
+                                             get_global_prefs())
+    return language or language_for_filename(filename)
+
+
+def is_udl_language(language):
+    return bool(find_lexres_for_language(language))
+
+
 def effective_font(font_list):
     """ko/fonts getEffectiveFont: the first installed family of a CSS
     font list, else its last entry."""
