@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import catalogs, environ, file_associations, icons, keybindings, schemes
+from qtedit import catalogs, environ, file_associations, file_encoding, icons, keybindings, schemes
 from qtedit.key_prefs import KeyBindingEditor
 from qtedit.env_prefs import EnvPrefs, startup_environment_text
 from qtedit.mapped_uris import MappedEditor
@@ -79,6 +79,8 @@ SUPPORTED_PREFS = {
     "editMatchingTags", "showMatchingTagsOnClick", "showMatchingTags_clearInterval",
     "showMatchingTags_constrainSearchInViewPort", "editMatchingDelimiter", "editTabCompletes",
     "hyperlinksEnabled", "hyperlinksEnableGotoDefinition", "hyperlinksEnableColorPicker",
+    # file_encoding.py
+    "encodingDefault", "encodingAutoDetect", "encodingXMLDec", "encodingHTML", "encodingModeline",
     "enableAutoAbbreviations", "autoAbbreviationTriggerCharacters", "editSmartWrapSelection",
     "editSmartWrapSelectionKeep", "wrapSelectionOnlyPlainText", "wrapSelectionDelimiters",
     "editEnableMouseZoom", "editRestoreFoldPoints", "find-highlightEnabled", "find-highlightTimeout",
@@ -767,6 +769,11 @@ class Panel(QWidget):
             item_attrs = item.get("attrs", {})
             label = item_attrs.get("label", "")
             combo.addItem(label, item_attrs.get(attribute, label))
+        if attrs.get("id") == "encodingDefault" and combo.count() == 0:
+            # pref-intl.js: ko.widgets.getEncodingPopup.
+            for encoding in file_encoding.ENCODINGS:
+                if combo.findData(encoding.python_name) < 0:
+                    combo.addItem(encoding.friendly_name, encoding.python_name)
         combo.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         combo.currentIndexChanged.connect(self.changed)
         multi = len(pref_ids(node)) > 1

@@ -412,6 +412,9 @@ class CodeEditor(ScintillaEdit):
         # (unrelated, read-only) meta-property literally named "filepath",
         # which silently swallows writes via setProperty("filepath", ...).
         self.filepath = None
+        # koDocument.encoding: how the file is written (file_encoding).
+        self.encoding = "utf-8"
+        self.use_bom = False
         # Set instead of `filepath` when this tab is editing a toolbox
         # snippet's content (see main_window._open_snippet_editor) --
         # mirrors legacy Komodo opening snippets via a virtual `snippet2://`

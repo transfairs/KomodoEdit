@@ -59,7 +59,7 @@ from qtedit import tail
 from qtedit import keybindings
 from qtedit import mapped_uris
 from qtedit import editor_commands
-from qtedit import eol
+from qtedit import eol, file_encoding
 from qtedit import language_menu
 from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeEditor,
                            language_for_filename)
@@ -82,7 +82,8 @@ from qtedit.skin.css import komodo_stylesheet
 from qtedit.skin.menulist import Menulist
 from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
-from qtedit.dialogs import SaveModifiedDialog, alert, prompt, select_from_list, yes_no, yes_no_cancel
+from qtedit.dialogs import (SaveModifiedDialog, alert, custom_buttons, prompt, select_from_list, yes_no,
+                            yes_no_cancel)
 from qtedit.statusbar import EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
@@ -180,6 +181,7 @@ class MainWindow(QMainWindow):
         self.status_bar = EditorStatusBar()
         self.status_bar.open_requested.connect(self.open_file)
         self.status_bar.language_menu_filler = self._fill_view_as_language_menu
+        self.status_bar.encoding_changer = self.change_encoding
 
         self._isearch_bar = IncrementalSearchBar(self)
         self._isearch_bar.closed.connect(self._return_focus_to_editor)
@@ -1912,7 +1914,8 @@ class MainWindow(QMainWindow):
             editor = self.tabs.widget(i)
             if editor.filepath in restored_paths:
                 try:
-                    editor.setText(eol.read_text(editor.filepath))
+                    text, editor.encoding, editor.use_bom = eol.read_document(editor.filepath, editor.prefs)
+                    editor.setText(text)
                     editor.setSavePoint()  # matches disk again
                     disk_check.note_disk_state(editor)
                 except OSError:
@@ -2207,7 +2210,7 @@ class MainWindow(QMainWindow):
         pos, anchor = editor.currentPos(), editor.anchor()
         first_visible, x_offset = editor.firstVisibleLine(), editor.xOffset()
         try:
-            text = eol.read_text(new_path)
+            text, editor.encoding, editor.use_bom = eol.read_document(new_path, editor.prefs)
         except (OSError, remotefiles.RemoteError):
             text = editor.current_text()
         editor.filepath = new_path
@@ -3611,7 +3614,8 @@ class MainWindow(QMainWindow):
     def _revert_unconditionally(self, editor):
         """koDocument.revert: reload the file as one undoable edit."""
         try:
-            text = eol.read_text(editor.filepath)
+            text, editor.encoding, editor.use_bom = eol.read_document(
+                editor.filepath, editor.prefs, editor.language_name())
         except OSError as exc:
             QMessageBox.warning(self, "Revert", f"Could not read {editor.filepath}:\n{exc}")
             return
@@ -3725,6 +3729,7 @@ class MainWindow(QMainWindow):
         editor = CodeEditor(self)
         editor.filepath = None
         self._attach_file_prefs(editor, None)
+        editor.encoding = file_encoding.canonical(file_encoding.new_file_encoding(editor.prefs, language))
         editor.setEOLMode(eol.SCINTILLA_EOL[eol.PREF_TO_EOL.get(
             get_global_prefs().get("endOfLine"), eol.EOL_LF)])
         editor.set_lexer_by_name(language)
@@ -3803,6 +3808,13 @@ class MainWindow(QMainWindow):
         elif prefs.has_local("foldPoints"):
             prefs.delete("foldPoints")
 
+    def _decode_file(self, data, path):
+        prefs = get_document_store().prefs_for(os.path.abspath(path), self._prefs_parent_for(path))
+        try:
+            return file_encoding.detect(data, prefs, language_for_filename(path))
+        except UnicodeError:
+            return data.decode("utf-8", "replace"), "utf-8", False
+
     def open_file(self, path):
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
@@ -3815,7 +3827,7 @@ class MainWindow(QMainWindow):
             remote_ui.install_ui()
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            text = eol.read_text(path)
+            data = eol.read_bytes(path)
         except (OSError, remotefiles.RemoteError) as exc:
             if remote:
                 QApplication.restoreOverrideCursor()
@@ -3824,6 +3836,8 @@ class MainWindow(QMainWindow):
             return
         if remote:
             QApplication.restoreOverrideCursor()
+        # koDocument._detectEncoding, with the file's own prefs.
+        text, encoding, bom = self._decode_file(data, path)
         # views.p.xml doc_open: a backup left by a crash.
         restored = False
         if autosave.have(path):
@@ -3837,6 +3851,7 @@ class MainWindow(QMainWindow):
 
         editor = CodeEditor(self)
         editor.setText(text)
+        editor.encoding, editor.use_bom = encoding, bom
         # koDocument._loadfile: loading isn't an undoable edit, and the
         # buffer starts clean (restoreAutoSave: dirty).
         editor.emptyUndoBuffer()
@@ -3956,7 +3971,11 @@ class MainWindow(QMainWindow):
         try:
             if isinstance(editor, CodeEditor):
                 save_cleanup.clean_before_save(editor, self._saved_text_for_cleanup(editor, path))
-            eol.write_text(path, editor.current_text())
+            if not self._validate_encoding(editor):
+                if remote:
+                    QApplication.restoreOverrideCursor()
+                return False
+            eol.write_text(path, editor.current_text(), *self._document_encoding(editor))
         except (OSError, remotefiles.RemoteError) as exc:
             if remote:
                 QApplication.restoreOverrideCursor()
@@ -3972,6 +3991,67 @@ class MainWindow(QMainWindow):
         if self._ui_started():
             addons.manager().emit("file_saved", self, editor, path)
         return True
+
+    def change_encoding(self, name, editor=None):
+        """statusbar.p.js changeEncoding / koDocument.set_encoding: the
+        text stays, the file will be written in `name` (the file's
+        "encoding" pref remembers it)."""
+        editor = editor or self._editor()
+        if not isinstance(editor, CodeEditor) or name == editor.encoding:
+            return
+        warning = file_encoding.encoding_warning(editor.language_name(), name, editor.use_bom)
+        if warning and yes_no(get_global_prefs(), f"{warning} Are you sure that you want to change the encoding?",
+                              "No", parent=self) != "Yes":
+            return
+        text = editor.current_text()
+        if not file_encoding.is_encodable(text, name):
+            question = (f"Some characters in '{editor.filepath or 'this file'}' cannot be represented in "
+                        f"{file_encoding.info(name).friendly_name}. Komodo can force the conversion by replacing all "
+                        "unrepresentable characters with a question mark, '?', or you may Cancel and select a "
+                        "different encoding.")
+            if custom_buttons(get_global_prefs(), question, ["&Force", "Cancel"], "Cancel", parent=self) != "Force":
+                return
+            self._replace_buffer_text(editor, file_encoding.remove_unencodable(text, name))
+        old = editor.encoding
+        for view in [editor, *self._doc_peers(editor)]:
+            view.encoding = name  # the BOM setting stays, as in Komodo
+        editor.prefs.set("encoding", name)
+        if text and file_encoding.changes_bytes(old, name):
+            editor.mark_dirty()
+        if editor.lint is not None:
+            editor.relint("encoding changed")
+        self.status_bar.refresh()
+
+    @staticmethod
+    def _document_encoding(editor):
+        return getattr(editor, "encoding", "utf-8"), getattr(editor, "use_bom", False)
+
+    def _validate_encoding(self, editor):
+        """views-editor.p.xml _validateEncoding: characters the encoding
+        can't hold are dropped (as "?") only when the user insists."""
+        encoding = self._document_encoding(editor)[0]
+        text = editor.current_text()
+        if file_encoding.is_encodable(text, encoding):
+            return True
+        base = os.path.basename(editor.filepath or "") or self.tabs.tabText(self.tabs.indexOf(editor))
+        prompt = (f"Some of the characters in '{base}' cannot be saved using the current encoding.  "
+                  "Komodo can force the save by replacing all unrepresentable characters with a question mark, "
+                  "'?', or you may Cancel and select a different encoding in the 'Edit | Current File Settings' "
+                  "dialog.")
+        if custom_buttons(get_global_prefs(), prompt, ["&Force", "Cancel"], "Cancel", parent=self) != "Force":
+            return False
+        if yes_no(get_global_prefs(), "You will lose data if you proceed. Are you sure that you want to "
+                  "continue saving?", "No", parent=self) != "Yes":
+            return False
+        self._replace_buffer_text(editor, file_encoding.remove_unencodable(text, encoding))
+        return True
+
+    @staticmethod
+    def _replace_buffer_text(editor, text):
+        pos, anchor = editor.currentPos(), editor.anchor()
+        editor.targetWholeDocument()
+        editor.replaceTarget(len(text.encode("utf-8")), text)
+        editor.setSel(min(anchor, editor.length()), min(pos, editor.length()))
 
     def _saved_text_for_cleanup(self, editor, path):
         """The file on disk, for cleanLineEnds_ChangedLinesOnly (None:
@@ -4116,6 +4196,7 @@ class MainWindow(QMainWindow):
         clone.use_prefs(editor.prefs)
         clone.toolbox_item = editor.toolbox_item
         clone.disk_md5 = editor.disk_md5
+        clone.encoding, clone.use_bom = editor.encoding, editor.use_bom
         clone.setEOLMode(editor.eOLMode())
         language = editor.language_name()
         if language and not clone.set_komodo_language(language):

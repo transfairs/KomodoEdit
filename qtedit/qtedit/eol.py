@@ -54,16 +54,38 @@ def file_line_endings(text, prefs):
     return new_line_endings(text, prefs.get("endOfLine"))
 
 
-def read_text(path):
+def read_bytes(path):
     if remotefiles.is_remote(path):
-        return remotefiles.read_text(path)
-    with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
+        return remotefiles.service().read_bytes(path)
+    with open(path, "rb") as f:
         return f.read()
 
 
-def write_text(path, text):
+def read_document(path, prefs=None, language=None):
+    """The file's text, encoding and whether it has a BOM
+    (file_encoding.detect); undecodable bytes as U+FFFD as a last resort."""
+    from qtedit import file_encoding
+    from qtedit.prefs import get_global_prefs
+
+    data = read_bytes(path)
+    try:
+        return file_encoding.detect(data, prefs if prefs is not None else get_global_prefs(), language)
+    except UnicodeError:
+        return data.decode("utf-8", "replace"), "utf-8", False
+
+
+def read_text(path, prefs=None):
+    return read_document(path, prefs)[0]
+
+
+def write_text(path, text, encoding="utf-8", bom=False, errors="strict"):
+    """Raises UnicodeEncodeError (before touching the file) when `text`
+    can't be written in `encoding`."""
+    from qtedit import file_encoding
+
+    data = file_encoding.encode(text, encoding, bom, errors)
     if remotefiles.is_remote(path):
-        remotefiles.write_text(path, text)
+        remotefiles.service().write_bytes(path, data)
         return
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    with open(path, "wb") as f:
+        f.write(data)

@@ -63,6 +63,14 @@ class DialogTestCase(unittest.TestCase):
         panel.elements["commando_relative_from_currentview"].setChecked(True)
         self.assertEqual(self.dialog.changes(), {"commando_relative_from_currentview": True})
 
+    def test_encoding_list(self):
+        panel = self.dialog.panel("chrome://komodo/content/pref/pref-intl.xul")
+        combo = panel.elements["encodingDefault"]
+        self.assertTrue(combo.isEnabled())
+        self.assertEqual(combo.currentData(), "utf-8")
+        combo.setCurrentIndex(combo.findData("cp1252"))
+        self.assertEqual(self.dialog.changes(), {"encodingDefault": "cp1252"})
+
     def test_two_prefs_per_widget(self):
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()

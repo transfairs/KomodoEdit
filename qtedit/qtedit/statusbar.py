@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import icons
+from qtedit import file_encoding, icons
 from qtedit.random_color import random_color
 from qtedit.skin.css import komodo_stylesheet, load_colors
 
@@ -409,7 +409,8 @@ class EditorStatusBar(QStatusBar):
         self._encoding_button.setObjectName("statusbar-encoding-label")
         self._encoding_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._encoding_button.setMenu(QMenu(self._encoding_button))
-        self._encoding_button.menu().addAction("UTF-8").setEnabled(False)
+        self.encoding_changer = None  # MainWindow: change_encoding(name)
+        self._fill_encoding_menu(self._encoding_button.menu(), file_encoding.HIERARCHY)
 
         self._language_button = StatusbarMenuButton()
         self._language_button.setObjectName("statusbar-language-menu")
@@ -429,6 +430,19 @@ class EditorStatusBar(QStatusBar):
         menus_layout.addWidget(self._encoding_button)
         menus_layout.addWidget(self._language_button)
         self.addPermanentWidget(menus)
+
+    def _fill_encoding_menu(self, menu, items):
+        """ko.widgets.getEncodingPopup: the encodings, by category."""
+        for item in items:
+            if isinstance(item[1], list):
+                self._fill_encoding_menu(menu.addMenu(item[0]), item[1])
+            else:
+                action = menu.addAction(item[1])
+                action.triggered.connect(lambda _c=False, name=item[0]: self._encoding_chosen(name))
+
+    def _encoding_chosen(self, name):
+        if self.encoding_changer is not None:
+            self.encoding_changer(name)
 
     def _fill_language_menu(self):
         """statusbar-filetype-menu: the same list as View > View as Language."""
@@ -458,7 +472,7 @@ class EditorStatusBar(QStatusBar):
             return
         language = editor.language_name()
         self.breadcrumbs.set_path(editor.filepath, language)
-        self._encoding_button.setText("UTF-8")
+        self._encoding_button.setText(file_encoding.info(getattr(editor, "encoding", "utf-8")).short_name)
         self._language_button.setText(language or "Text")
         self._language_button.setIcon(file_icon(language))
         self._update_position()

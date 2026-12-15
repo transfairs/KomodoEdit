@@ -238,6 +238,16 @@ def yes_no_cancel(prefs, prompt, response="Yes", text=None, title=None, do_not_a
                 "Don't ask me again.")
 
 
+def custom_buttons(prefs, prompt, buttons, response=None, text=None, title=None, parent=None):
+    """ko.dialogs.customButtons: the label of the button pressed, without
+    its "&" accelerator marker (the last button for Esc)."""
+    default = next((b for b in buttons if b.replace("&", "") == response), None)
+    answer = _ask(prefs, None, None,
+                  dict(prompt=prompt, text=text, title=title, buttons=tuple(buttons), default=default,
+                       icon=QStyle.StandardPixmap.SP_MessageBoxQuestion, parent=parent), None)
+    return answer.replace("&", "") if answer else answer
+
+
 def prompt(prompt_text, value="", title=None, selection=None, parent=None):
     """ko.dialogs.prompt with a single-line textbox: the entered text, or
     None for Cancel. selection: (start, end) to select in the value."""

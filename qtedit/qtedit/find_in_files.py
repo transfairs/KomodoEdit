@@ -20,29 +20,14 @@ import os
 import re
 from dataclasses import dataclass
 
-# Simple heuristics, not Komodo's real encoding-detection machinery: a
-# fixed size cap and a null-byte sniff on the first chunk are enough to
-# keep an MVP multi-file search fast and avoid choking on binaries.
+from qtedit import file_encoding
+from qtedit.prefs import get_global_prefs
+
+# A fixed size cap and a null-byte sniff on the first chunk keep a
+# multi-file search fast and away from binaries. Text is decoded as the
+# editor decodes it (file_encoding).
 MAX_FILE_SIZE = 5 * 1024 * 1024
 SNIFF_SIZE = 1024
-
-# Tried in order after a strict UTF-8 decode fails, first one that decodes
-# without error wins -- not real encoding detection (no chardet dependency
-# added for this), just enough to not silently mangle common non-UTF-8
-# single-byte text (Windows-1252/Latin-1) instead of replacing every
-# non-ASCII byte with U+FFFD. Deliberately excludes UTF-16/32 without a
-# BOM: those are handled separately via an explicit byte-prefix check
-# below, since blindly *trying* UTF-16 on arbitrary bytes rarely raises
-# UnicodeDecodeError -- it just silently produces garbage instead of
-# failing, so it can't be used as a "try and see if it raises" fallback.
-_FALLBACK_ENCODINGS = ["cp1252", "latin-1"]
-
-_BOM_ENCODINGS = [
-    (b"\xff\xfe\x00\x00", "utf-32-le"),
-    (b"\x00\x00\xfe\xff", "utf-32-be"),
-    (b"\xff\xfe", "utf-16-le"),
-    (b"\xfe\xff", "utf-16-be"),
-]
 
 
 @dataclass
@@ -73,6 +58,8 @@ class FileReplacement:
     path: str
     original_text: str
     planned: list  # list[PlannedReplacement]
+    encoding: str = "utf-8"  # the file's (file_encoding.detect), kept on write
+    bom: bool = False
 
 
 def _is_binary(path):
@@ -107,11 +94,10 @@ def _iter_paths(root_dir, recursive, include_glob, exclude_glob):
             dirnames.sort()
 
 
-def read_text(path):
-    """Read `path` as text, trying UTF-8 first and falling back to a short
-    list of common encodings (see _FALLBACK_ENCODINGS) before giving up and
-    replacing undecodable bytes. Returns None for binaries/oversized/
-    unreadable files."""
+def read_document(path):
+    """`path`'s text, encoding and BOM as the editor would read it
+    (file_encoding.detect); None for binaries, oversized or unreadable
+    files."""
     if os.path.getsize(path) > MAX_FILE_SIZE or _is_binary(path):
         return None
     try:
@@ -119,22 +105,15 @@ def read_text(path):
             raw = f.read()
     except OSError:
         return None
-    for bom, encoding in _BOM_ENCODINGS:
-        if raw.startswith(bom):
-            try:
-                return raw.decode(encoding)
-            except UnicodeDecodeError:
-                break  # had the BOM but corrupt content -- fall through
     try:
-        return raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        pass
-    for encoding in _FALLBACK_ENCODINGS:
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
+        return file_encoding.detect(raw, get_global_prefs(), None)
+    except UnicodeError:
+        return raw.decode("utf-8", errors="replace"), "utf-8", False
+
+
+def read_text(path):
+    document = read_document(path)
+    return None if document is None else document[0]
 
 
 def _hits_in_text(path, text, regex):
@@ -233,15 +212,17 @@ def plan_replacements(
     for path in paths:
         if is_cancelled is not None and is_cancelled():
             break
-        text = read_text(path)
-        if text is None:
+        document = read_document(path)
+        if document is None:
             continue
+        text, encoding, bom = document
         planned = []
         for hit, m in _hits_in_text(path, text, regex):
             repl_text = m.expand(replacement) if use_regex else replacement
             planned.append(PlannedReplacement(hit=hit, replacement_text=repl_text))
         if planned:
-            results.append(FileReplacement(path=path, original_text=text, planned=planned))
+            results.append(FileReplacement(path=path, original_text=text, planned=planned, encoding=encoding,
+                                           bom=bom))
     return results
 
 
@@ -249,9 +230,10 @@ def apply_selected_replacements(replacements):
     """Write each FileReplacement's selected PlannedReplacements to disk,
     splicing each hit's replacement_text into the original text at its
     absolute offsets (processed back-to-front so earlier offsets stay
-    valid). Files with nothing selected are left untouched. Returns an
-    undo record: list[(path, original_text)] for files actually written,
-    suitable for passing to undo_replacements()."""
+    valid), in the file's own encoding. Files with nothing selected, or
+    whose replacements that encoding can't hold, are left untouched.
+    Returns an undo record: list[(path, original bytes)] for files
+    actually written, suitable for passing to undo_replacements()."""
     undo_record = []
     for repl in replacements:
         selected = [p for p in repl.planned if p.selected]
@@ -265,19 +247,24 @@ def apply_selected_replacements(replacements):
                 + planned.replacement_text
                 + new_text[planned.hit.abs_end :]
             )
-        with open(repl.path, "w", encoding="utf-8", newline="") as f:
-            f.write(new_text)
-        undo_record.append((repl.path, repl.original_text))
+        try:
+            data = file_encoding.encode(new_text, repl.encoding, repl.bom)
+            original = file_encoding.encode(repl.original_text, repl.encoding, repl.bom)
+        except UnicodeError:
+            continue
+        with open(repl.path, "wb") as f:
+            f.write(data)
+        undo_record.append((repl.path, original))
     return undo_record
 
 
 def undo_replacements(undo_record):
-    """Restore each (path, original_text) pair written by
+    """Restore each (path, original bytes) pair written by
     apply_selected_replacements(). Best-effort: a file that's since been
     deleted or moved is skipped rather than raising."""
-    for path, original_text in undo_record:
+    for path, original in undo_record:
         try:
-            with open(path, "w", encoding="utf-8", newline="") as f:
-                f.write(original_text)
+            with open(path, "wb") as f:
+                f.write(original)
         except OSError:
             continue
