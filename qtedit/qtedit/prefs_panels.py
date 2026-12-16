@@ -61,6 +61,7 @@ DEFAULTS_PATH = os.path.join(SNAPSHOT_DIR, "prefs_defaults.json")
 SUPPORTED_PREFS = {
     "useTabs", "tabWidth", "indentWidth", "editAutoWrapColumn", "endOfLine", "fileDefaultNew",
     "mruFileSize", "mruProjectSize",
+    "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "donotask_restore_workspace", "donotask_action_restore_workspace", "workspace_restory_history",
     "checkDiskFile", "donotask_reload_changed_files", "donotask_action_reload_changed_files",
     "donotask_close_deleted_files", "donotask_action_close_deleted_files",

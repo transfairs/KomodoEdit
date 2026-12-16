@@ -82,6 +82,19 @@ class EditingKeysTestCase(unittest.TestCase):
         self.commands["cmd_fontZoomReset"].run()
         self.assertEqual(self.ed.zoom(), 0)
 
+    def test_overtype(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QWidget
+        self.window.show()
+        QWidget.setFocus(self.ed)
+        _app.processEvents()
+        QTest.keyClick(self.ed, Qt.Key.Key_Insert)  # once, not by both Scintilla and the shortcut
+        self.assertTrue(self.ed.overtype())
+        self.assertTrue(self.commands["cmd_toggleOvertype"].checked())
+        self.commands["cmd_toggleOvertype"].run()
+        self.assertFalse(self.ed.overtype())
+
     def test_word_parts(self):
         self.ed.setText("fooBarBaz")
         self.ed.gotoPos(0)
@@ -126,3 +139,22 @@ class EditingKeysTestCase(unittest.TestCase):
         with mock.patch("qtedit.main_window.alert") as alert:
             self.assertFalse(self.window.jump_to_find_result(1))
         alert.assert_not_called()
+
+
+class AccesskeysTestCase(unittest.TestCase):
+    def test_disable_accesskeys(self):
+        from qtedit.prefs import get_global_prefs
+        window = MainWindow(restore=False)
+        try:
+            titles = lambda: [a.text() for a in window.menuBar().actions()]  # noqa: E731
+            self.assertIn("&File", titles())
+            get_global_prefs().set("keybindingDisableAccesskeys", True)
+            self.assertIn("File", titles())
+            self.assertFalse(any("&" in t for t in titles()))
+            get_global_prefs().set("keybindingDisableAccesskeys", False)
+            self.assertIn("&File", titles())
+        finally:
+            get_global_prefs().set("keybindingDisableAccesskeys", False)
+            window.close_without_asking()
+            window.deleteLater()
+            _app.processEvents()

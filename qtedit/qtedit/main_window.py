@@ -113,6 +113,8 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 # all panes and the toolbar row collapsed; sizes are komodo.p.xul's.
 WORKSPACE_PREF = "ui.workspace"
 
+ACCESSKEYS_PREF = "keybindingDisableAccesskeys"
+
 # The global prefs the Python code intelligence gets (_send_catalog_selections).
 CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
                    "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths", "python3ExcludePaths")
@@ -415,12 +417,13 @@ class MainWindow(QMainWindow):
                            "cmd_wordPartRightExtend", "cmd_lineTransposeUp", "cmd_lineTransposeDown",
                            "cmd_findNextSelected", "cmd_findPreviousSelected", "cmd_findNextResult",
                            "cmd_findPreviousResult", "cmd_fontZoomReset", "cmd_viewPlaces", "cmd_viewToolbox",
-                           "cmd_htmlTagRelocator",
+                           "cmd_htmlTagRelocator", "cmd_editProperties", "cmd_toggleOvertype",
                            *(f"cmd_{kind}QuickBookmark_{n}" for kind in ("toggle", "goTo") for n in range(10)),
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
         self._apply_keybindings()
+        self._apply_accesskeys()
         # Bound methods, so a closed window's connections go with it.
         get_global_prefs().changed.connect(self._on_global_pref_changed)
         listener = lambda _name: self._apply_keybindings()
@@ -432,8 +435,22 @@ class MainWindow(QMainWindow):
     def _on_global_pref_changed(self, name):
         if name == keybindings.PREF:
             self._apply_keybindings()
+        elif name == ACCESSKEYS_PREF:
+            self._apply_accesskeys()
         elif name in CODEINTEL_PREFS and hasattr(self, "codeintel"):
             self._send_catalog_selections()
+
+    def _apply_accesskeys(self):
+        """uilayout _updateAccesskeys: keybindingDisableAccesskeys takes
+        the menubar's access keys (Alt+F...) away, so Alt+letter keys can
+        be bound to commands."""
+        enable = not get_global_prefs().get(ACCESSKEYS_PREF, False)
+        for action in self.menuBar().actions():
+            label = action.property("_accesskey_label")
+            if label is None:
+                label = action.text()
+                action.setProperty("_accesskey_label", label)
+            action.setText(label if enable else re.sub(r"&(.)", r"\1", label))
 
     def _apply_keybindings(self):
         """The keybinding-scheme pref's scheme, on the menus and the
@@ -807,6 +824,9 @@ class MainWindow(QMainWindow):
         self._commands["cmd_findPreviousResult"] = Command(lambda: self.jump_to_find_result(-1))
         self._commands["cmd_fontZoomReset"] = Command(self._editor_call("setZoom", 0), enabled=has_editor)
         self._commands["cmd_viewPlaces"] = Command(lambda: self.toggle_tab("placesViewbox"))
+        self._commands["cmd_toggleOvertype"] = Command(self._editor_call("editToggleOvertype"), enabled=has_editor,
+                                                       checked=lambda: editor() is not None and editor().overtype())
+        self._commands["cmd_editProperties"] = Command(self.edit_file_properties)
         self._commands["cmd_htmlTagRelocator"] = Command(
             self._on_editor(html_relocator.relocate, lambda message: self.status_bar.showMessage(message, 5000)),
             enabled=lambda: hasattr(editor(), "udl_style_at"))
@@ -2550,6 +2570,32 @@ class MainWindow(QMainWindow):
         if folder:
             menu.addAction("Make This Folder Root").triggered.connect(
                 lambda: self._places.set_place(folder))
+        if len(paths) == 1:
+            # placesContextMenu_editProperties: disabled on folders.
+            action = menu.addAction("File Preferences...")
+            action.setEnabled(is_file)
+            action.triggered.connect(lambda: self.edit_file_properties(paths))
+
+    def edit_file_properties(self, paths=None, ask=None):
+        """peFile cmd_editProperties (Alt+Return in Places):
+        ko.projects.fileProperties on each selected file, the open view's
+        prefs when the file is open, else its saved ones."""
+        if paths is None:
+            if not self._places.tree.hasFocus():
+                return False
+            paths = self._places.selected_paths()
+        files = [p for p in paths if os.path.isfile(p)]
+        for path in files:
+            path = os.path.abspath(path)
+            view = next((e for e in self._all_code_editors() if e.filepath
+                         and os.path.abspath(e.filepath) == path), None)
+            if view is not None:
+                dialog = file_prefs.open_dialog(self, "view", view.prefs, view=view)
+            else:
+                prefs = get_document_store().prefs_for(path, self._prefs_parent_for(path))
+                dialog = file_prefs.open_dialog(self, "view", prefs)
+            (ask or QDialog.exec)(dialog)
+        return bool(files)
 
     def _places_new_item(self, directory, folder):
         """places.js addNewFile / addNewFolder."""
