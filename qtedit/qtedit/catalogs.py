@@ -8,6 +8,7 @@ qtedit's codeintel3 completes Python, JavaScript and Node.js; catalogs
 for other languages are listed (as in Komodo) but have no effect.
 """
 import ast
+import glob
 import os
 import shutil
 import xml.etree.ElementTree as ET
@@ -74,6 +75,21 @@ def available_catalogs(dirs=None):
             result.append({"name": name, "lang": lang, "description": description or "",
                            "cix_path": cix_path, "selection": name or cix_path})
     return result
+
+
+XML_CATALOGS_PREF = "xmlCatalogPaths"
+
+
+def xml_catalogs(prefs):
+    """koCodeIntel's xmlCatalogPaths observer: the user's XML catalogs
+    (Preferences > XML Catalogs), the ones UDL languages bring (Komodo
+    found those in its extensions' xmlcatalogs/ dirs) and Komodo's own
+    root catalog, in that order."""
+    paths = [p for p in (prefs.get(XML_CATALOGS_PREF) or "").split(os.pathsep) if p.strip()]
+    paths += sorted(glob.glob(os.path.join(icons.KOMODO_ROOT, "build", "release", "udl", "build",
+                                           "*", "xmlcatalogs", "catalog.xml")))
+    paths.append(os.path.join(icons.KOMODO_ROOT, "src", "editor", "catalogs", "catalog.xml"))
+    return paths
 
 
 def selections(prefs):

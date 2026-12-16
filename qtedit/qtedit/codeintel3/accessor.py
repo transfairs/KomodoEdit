@@ -208,19 +208,14 @@ class SilverCityAccessor(Accessor):
         return self._token_at_pos(pos)["style"]
 
     def line_and_col_at_pos(self, pos):
+        """(line, col): `pos` is a byte offset into the UTF-8 content,
+        `col` counts characters."""
         line = self.line_from_pos(pos)
-        byte_offset, char_offset = self.__position_data[line][:2]
-
-        line_char_offset = char_offset
-        assert isinstance(self.content, str), \
-            "codeintel should be internally UTF-8"
-        try:
-            while byte_offset < pos:
-                byte_offset += len(self.content[char_offset])
-                char_offset += 1
-        except IndexError:
-            char_offset += 1 # EOF
-        return line, char_offset - line_char_offset
+        line_start = self.__position_data[line][0]
+        part = self.content[line_start:pos]
+        if isinstance(part, bytes):
+            part = part.decode("utf-8", "replace")
+        return line, len(part)
     
     #PERF: If perf is important for this accessor then could do much
     #      better with smarter use of _token_at_pos() for these two.

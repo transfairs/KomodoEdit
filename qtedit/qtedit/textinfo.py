@@ -560,10 +560,16 @@ class TextInfo(object):
 
         # 4. Lang-specific (if we know the lang already).
         if self.langinfo and self.langinfo.conformant_attr("encoding_decl_pattern"):
-            m = self.langinfo.conformant_attr("encoding_decl_pattern") \
-                    .search(head_bytes)
+            pattern = self.langinfo.conformant_attr("encoding_decl_pattern")
+            if isinstance(head_bytes, bytes) and isinstance(pattern.pattern, str):
+                # langinfo's patterns are str; the head is bytes here.
+                pattern = re.compile(pattern.pattern.encode("latin-1"),
+                                     pattern.flags & ~re.UNICODE)
+            m = pattern.search(head_bytes)
             if m:
                 lang_encoding = m.group("encoding")
+                if isinstance(lang_encoding, bytes):
+                    lang_encoding = lang_encoding.decode("latin-1")
                 norm_lang_encoding = _norm_encoding(lang_encoding)
                 if self._accessor.decode(norm_lang_encoding):
                     log.debug("encoding: encoding from lang-spec: %r",

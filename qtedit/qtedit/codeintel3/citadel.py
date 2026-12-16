@@ -459,7 +459,7 @@ class ImportHandler:
         """Specify the value of the PATH-style environment variable.
         
             "value" is the appropriate environment variable value, e.g.:
-                "C:\trentm\mylib;C:\shared\lib-python". If value is None then
+                "C:\trentm\\mylib;C:\\shared\\lib-python". If value is None then
                 the value will be retrieved from os.environ.
 
         This will lazily be called if necessary.

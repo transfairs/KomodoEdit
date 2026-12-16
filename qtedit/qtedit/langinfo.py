@@ -541,7 +541,7 @@ class Database(object):
             try:
                 module = _module_from_path(path)
             except Exception as ex:
-                log.warn("could not import )%s': %s", path, ex)
+                log.warning("could not import '%s': %s", path, ex)
                 #import traceback
                 #traceback.print_exc()
                 continue

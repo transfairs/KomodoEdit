@@ -19,9 +19,11 @@ KOMODO_ROOT = os.environ.get(ENV) or REPO_ROOT
 KOMODO_DATA = (
     "build/release/main/komodo128.edit.png",  # the window icon
     "build/release/udl",  # compiled UDL lexers (.lexres)
+    "contrib/catalogs",  # DTDs and RELAX NG schemas (XML/HTML completion)
     "contrib/jslint/jshint.js",
     "src/chrome/komodo/skin",
     "src/codeintel/lib/codeintel2/catalogs",  # API catalogs
+    "src/editor/catalogs",  # the XML catalogs pointing at contrib/catalogs
     "src/images",
     "src/lint/perl",  # HTML::Lint, HTML::Tidy wrappers
     "src/modules",  # the bundled add-ons

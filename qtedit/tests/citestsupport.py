@@ -9,9 +9,8 @@ turned out to have near-identical method names/signatures at the same
 lines as the codeintel2 originals -- confirmed by direct comparison before
 starting this port, not assumed. What changed relative to the original:
 
-- XPCOM init branch and init_xml_catalogs()/koXMLDatasetInfo call dropped
-  entirely (dead/irrelevant outside Komodo and for XML linting, which no
-  test here exercises).
+- XPCOM init branch dropped; init_xml_catalogs() loads Komodo's root
+  catalog instead of test/stuff/xml/testcat.xml.
 - `unicode` -> `str`; deprecated unittest aliases (failIf/failUnless/
   failUnlessEqual/assertNotEquals) -> their modern equivalents (removed
   from unittest as of Python 3.12, not just deprecated).
@@ -101,6 +100,8 @@ class CodeIntelTestCase(unittest.TestCase):
                 env=env)
             cls.mgr.upgrade()
             cls.mgr.initialize()
+
+        init_xml_catalogs()
 
     def ci_tearDownClass(cls):
         if cls._ci_test_setup_mgr_:
@@ -862,3 +863,28 @@ def run_in_dir(cmd, cwd):
         run(cmd)
     finally:
         os.chdir(old_dir)
+
+
+def override_encoding(encoding=None):
+    """Komodo's tests used this to run under a Python 2 sys default
+    encoding of ASCII. Python 3 has no settable default encoding (it is
+    always UTF-8), so this only keeps the decorator's two call shapes."""
+    if callable(encoding):
+        return encoding
+    return lambda test_function: test_function
+
+
+_xml_catalogs_initialized = False
+
+
+def init_xml_catalogs():
+    """XML/HTML completion needs the DTD and RELAX NG catalogs: qtedit
+    gives the codeintel driver Komodo's root catalog (koCatalog.py's
+    komodo_catalog), so the tests use that too."""
+    global _xml_catalogs_initialized
+    if _xml_catalogs_initialized:
+        return
+    _xml_catalogs_initialized = True
+    import koCatalog
+    import koXMLDatasetInfo
+    koXMLDatasetInfo.getService().resolver.resetCatalogs([koCatalog.komodo_catalog()])

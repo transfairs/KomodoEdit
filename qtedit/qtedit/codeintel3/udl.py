@@ -186,6 +186,10 @@ class UDLLexer(Lexer):
             # Find all possible lexer dirs.
             lexer_dirs = []
             lexer_dirs.append(join(dirname(__file__), "lexers"))
+            # qtedit: Komodo's built UDL languages, one lexers/ dir each.
+            from qtedit.paths import KOMODO_ROOT
+            lexer_dirs += sorted(glob(join(KOMODO_ROOT, "build", "release", "udl",
+                                           "build", "*", "lexers")))
             for extra_dir in UDLLexer._extra_lexer_dirs:
                 lexer_dirs.append(extra_dir)
 
@@ -511,10 +515,7 @@ class XMLParsingBufferMixin(CitadelBuffer):
     def __blank_out_non_new_line_table(self):
         """Table for string.translate to replace everything with spaces, except
         for new lines."""
-        table = [" " for i in range(256)]
-        table[ord('\n')] = '\n'
-        table[ord('\r')] = '\r'
-        return "".join(table)
+        return bytes(c if c in b"\r\n" else 0x20 for c in range(256))
 
     def xml_parse(self):
         from koXMLTreeService import getService
@@ -528,7 +529,7 @@ class XMLParsingBufferMixin(CitadelBuffer):
         if hasattr(self, "text_chunks_from_lang"):
             # Grab only the text that's in markup regions; this skils scripts
             # that might have things that look like tags, see bug 101280
-            stripped = ""
+            stripped = b""
             was_unicode = isinstance(content, str)
             if was_unicode:
                 content = content.encode("utf-8")
@@ -537,10 +538,11 @@ class XMLParsingBufferMixin(CitadelBuffer):
                 if isinstance(text, str):
                     text = text.encode("utf-8")
                 skipped_text = content[len(stripped):offset]
-                stripped += string.translate(skipped_text, trans_tbl) + text
+                stripped += skipped_text.translate(trans_tbl) + text
             content = stripped
-            if was_unicode:
-                content = content.decode("utf-8")
+        if isinstance(content, bytes):
+            # koXMLTreeService parses str.
+            content = content.decode("utf-8", "replace")
         self._xml_tree_cache = getService().getTreeForURI(path, content)
 
     def xml_default_dataset_info(self, node=None):
@@ -565,10 +567,14 @@ class XMLParsingBufferMixin(CitadelBuffer):
         line, col = self.accessor.line_and_col_at_pos(pos)
         node = tree.locateNode(line, col)
         # XXX this needs to be worked out better
-        last_start = self.accessor.text.rfind('<', 0, pos)
-        last_end = self.accessor.text.find('>', last_start, pos)
+        text = self.accessor.text
+        if isinstance(text, str):
+            text = text.encode("utf-8")
+        last_start = text.rfind(b'<', 0, pos)
+        last_end = text.find(b'>', last_start, pos)
         if node is None and last_start >= 0:
-            node = koXMLTreeService.elementFromText(tree, self.accessor.text[last_start:last_end], node)
+            node = koXMLTreeService.elementFromText(
+                tree, text[last_start:last_end].decode("utf-8", "replace"), node)
         if node is None or node.start is None:
             return node
         # elementtree line numbers are 1 based, convert to zero based
@@ -576,7 +582,8 @@ class XMLParsingBufferMixin(CitadelBuffer):
         if last_end == -1 and last_start != node_pos:
             #print "try parse ls %d le %d np %d pos %d %r" % (last_start, last_end, node_pos, pos, accessor.text[last_start:pos])
             # we have a dirty tree, need to create a current node and add it
-            newnode = koXMLTreeService.elementFromText(tree, self.accessor.text[last_start:pos], node)
+            newnode = koXMLTreeService.elementFromText(
+                tree, text[last_start:pos].decode("utf-8", "replace"), node)
             if newnode is not None:
                 return newnode
         return node

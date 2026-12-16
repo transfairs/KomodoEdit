@@ -14,7 +14,7 @@ which qtedit already depends on for editor syntax highlighting (see
 qtedit/qtedit/editor.py). SCLEX_PYTHON is that; SCLEX_CSS (css_lexer.py,
 for the CSS linter) and SCLEX_CPP (cpp_lexer.py, for codeintel3's
 lang_javascript.py and lang_nodejs.py) are Scintilla's own lexers
-ported to Python. Nothing else is requested (see manager.py's dynamic
+ported to Python, SCLEX_UDL (udl_lexer.py) runs qtedit's UDL interpreter. Nothing else is requested (see manager.py's dynamic
 lang-module discovery).
 
 ScintillaConstants.py itself is copied verbatim from the real SilverCity
@@ -46,11 +46,11 @@ class PropertySet:
 
 
 class WordList:
-    """Real SilverCity.WordList also accepts a .lexres file path (for UDL
-    lexers) -- not needed here since no UDL language is registered in
-    this porting phase's copied file set."""
+    """For UDL lexers the "words" are the escaped .lexres path, which
+    udl_lexer.py reads back from `raw`."""
 
     def __init__(self, words=""):
+        self.raw = words if isinstance(words, str) else " ".join(words)
         self.words = set(words.split()) if isinstance(words, str) else set(words)
 
     def __contains__(self, word):
@@ -69,7 +69,11 @@ def find_lexer_module_by_id(lexer_id):
         # LexCPP.cxx in Python, for codeintel's JavaScript and Node.js.
         from .cpp_lexer import CPPLexerModule
         return CPPLexerModule()
+    if lexer_id == ScintillaConstants.SCLEX_UDL:
+        # LexUDL.cxx: qtedit's own UDL runtime, for HTML, PHP and co.
+        from .udl_lexer import UDLLexerModule
+        return UDLLexerModule()
     raise NotImplementedError(
-        "SilverCity shim only implements SCLEX_PYTHON, SCLEX_CSS and SCLEX_CPP (lexer id %r requested) "
+        "SilverCity shim only implements SCLEX_PYTHON, SCLEX_CSS, SCLEX_CPP and SCLEX_UDL (lexer id %r requested) "
         "-- see the codeintel Python-3 port's scope in the plan doc" % (lexer_id,)
     )

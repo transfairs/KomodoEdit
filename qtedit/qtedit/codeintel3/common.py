@@ -669,7 +669,7 @@ def xmlattrstr(attrs):
 
 
 def isUnsavedPath(path):
-    """Return true if the given path is a special <Unsaved>\sub\path file."""
+    """Return true if the given path is a special <Unsaved>\\sub\\path file."""
     tag = "<Unsaved>"
     length = len(tag)
     if path.startswith(tag) and (len(path)==length or path[length] in "\\/"):
@@ -678,7 +678,7 @@ def isUnsavedPath(path):
         return False
 
 #TODO: move this utils.py
-_uriMatch = re.compile("^\w+://")
+_uriMatch = re.compile("^\\w+://")
 def canonicalizePath(path, normcase=True):
     r"""Return what CodeIntel considers a canonical version of the given path.
     

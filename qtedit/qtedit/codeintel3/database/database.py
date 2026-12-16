@@ -825,7 +825,7 @@ class Database(object):
                     in res_index.items():
                 # res_data: {lang -> blobname -> ilk -> toplevelnames}
                 for lang, blobname in (
-                     (lang, tfifb.keys()[0]) # only one blob per lang in a resource
+                     (lang, next(iter(tfifb))) # only one blob per lang in a resource
                      for lang, tfifb in res_data.items()
                     ):
                     if (lang, blobname) in all_langs_and_blobnames:
@@ -962,9 +962,9 @@ class Database(object):
             yield self._catalogs_zone
         if self._stdlibs_zone:
             yield self._stdlibs_zone
-        for zone in self._lang_zone_from_lang.values()[:]:
+        for zone in list(self._lang_zone_from_lang.values()):
             yield zone
-        for zone in self._proj_zone_from_proj_path.values()[:]:
+        for zone in list(self._proj_zone_from_proj_path.values()):
             yield zone
 
     def load_blob(self, dbsubpath):

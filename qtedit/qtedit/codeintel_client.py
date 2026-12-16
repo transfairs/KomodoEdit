@@ -106,6 +106,11 @@ class CodeIntelClient(QObject):
                 env["project_base_dir"] = project_dir
         return env
 
+    def set_xml_catalogs(self, paths, callback=None):
+        """The XML catalogs (DTDs, RELAX NG schemas) HTML and XML
+        completion resolve doctypes and namespaces with."""
+        return self.request("set-xml-catalogs", catalogs=list(paths), callback=callback)
+
     def scan_document(self, path, text, language="Python", callback=None):
         return self.request(
             "scan-document",
@@ -118,7 +123,8 @@ class CodeIntelClient(QObject):
         )
 
     def trg_from_pos(self, path, pos, callback, implicit=False, **kwargs):
-        """kwargs: text (the buffer's current text) and language."""
+        """kwargs: text (the buffer's current text) and language; with
+        "curr-pos", the nearest trigger before pos (preceding_trg_from_pos)."""
         return self.request(
             "trg-from-pos", path=path, pos=pos, implicit=implicit, env=self._env(), callback=callback,
             **kwargs

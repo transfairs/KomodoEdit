@@ -1399,7 +1399,6 @@ class DOMTestCase(CodeIntelTestCase):
              ("function", "getPropertyCSSValue"),
              ("function", "setProperty")])
 
-@pytest.mark.xfail(reason="codeintel3 has no HTML (UDL multi-language) support yet", strict=False)
 class HTMLJavaScriptTestCase(CodeIntelTestCase):
     lang = "HTML"
 

@@ -854,7 +854,8 @@ def CompareNPunctLast(value1, value2):
     # value 1 is smaller, return negative
     # value 1 is equal, return 0
     # value 1 is larger, return positive
-    return cmp(OrdPunctLast(value1), OrdPunctLast(value2))
+    a, b = OrdPunctLast(value1), OrdPunctLast(value2)
+    return (a > b) - (a < b)
 
 
 # Utility function to make a lookup dictionary
@@ -870,7 +871,7 @@ def make_short_name_dict(names, length=3):
                 l.append(name)
         #pprint(outdict)
     for values in outdict.values():
-        values.sort(CompareNPunctLast)
+        values.sort(key=OrdPunctLast)
     return outdict
 
 def makePerformantLogger(logger):

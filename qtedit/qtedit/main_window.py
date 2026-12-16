@@ -127,10 +127,14 @@ CODEINTEL_JS_PREFS = ("javascriptExtraPaths", "javascriptExcludePaths", "javascr
                       "nodejsDefaultInterpreter", "nodejsExtraPaths", "nodejsExcludePaths",
                       "nodejsNamespaceMapping", "codeintel_max_recursive_dir_depth",
                       "codeintel_scan_files_in_project")
+# codeintel3's markup prefs (koCodeIntelEnvironment's _prefs_allowed).
+CODEINTEL_MARKUP_PREFS = ("defaultHTMLDecl", "defaultHTMLNamespace", "defaultHTML5Decl",
+                          "defaultHTML5Namespace")
 # The global prefs the code intelligence gets (_send_catalog_selections).
 CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
                    "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths",
-                   "python3ExcludePaths") + CODEINTEL_JS_PREFS
+                   "python3ExcludePaths", catalogs.XML_CATALOGS_PREF
+                   ) + CODEINTEL_JS_PREFS + CODEINTEL_MARKUP_PREFS
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
@@ -3910,6 +3914,11 @@ class MainWindow(QMainWindow):
                 except (TypeError, ValueError):
                     value = 10
             self.codeintel.prefs[name] = value
+        for name in CODEINTEL_MARKUP_PREFS:
+            value = prefs.get(name)
+            if value is not None:
+                self.codeintel.prefs[name] = value
+        self.codeintel.set_xml_catalogs(catalogs.xml_catalogs(prefs))
 
     def _rescan_catalogs(self):
         """koCatalogsTree's adder and remover: no new dirs, a rescan."""
@@ -3945,9 +3954,14 @@ class MainWindow(QMainWindow):
         )
 
     # The editor's language -> the codeintel3 language serving it (one
-    # analyzer serves Python and Python 3).
+    # analyzer serves Python and Python 3; the markup, stylesheet and
+    # template languages are their own, multi-language UDL ones included).
     CODEINTEL_LANGUAGES = {"Python": "Python", "Python3": "Python",
-                           "JavaScript": "JavaScript", "Node.js": "Node.js"}
+                           "JavaScript": "JavaScript", "Node.js": "Node.js",
+                           **{lang: lang for lang in (
+                               "HTML", "HTML5", "XML", "XSLT", "XUL", "XBL", "CSS", "Less",
+                               "SCSS", "Sass", "AngularJS", "Django", "Handlebars", "JSX",
+                               "Jinja2", "Mason", "Mustache", "Smarty", "TemplateToolkit", "Twig")}}
 
     @classmethod
     def codeintel_language(cls, editor):
@@ -4018,9 +4032,18 @@ class MainWindow(QMainWindow):
                     editor.calltips = calltips.CallTips(editor, lambda *a: self._calltip_arg_range(editor, *a))
                 editor.calltips.set_info(resp["calltip"], self._byte_pos(editor, trg.get("pos", 0)), editor.prefs)
             elif resp.get("cplns"):
-                self._show_auto_completions(editor, pos, resp["cplns"])
+                self._show_auto_completions(editor, self._trigger_start(editor, pos, trg), resp["cplns"])
         except RuntimeError:
             pass  # the editor is gone
+
+    def _trigger_start(self, editor, pos, trg):
+        """Where the completed word starts: the trigger's position, which
+        lies before the caret when it fires inside a word (PHP functions
+        after three characters, CSS property names after one), so the
+        list replaces what was typed (Komodo's _lastTriggerPos)."""
+        if trg.get("pos") is None:
+            return pos
+        return min(pos, self._byte_pos(editor, trg["pos"]))
 
     # Characters that end an identifier being completed (Scintilla's own
     # list closes on them, so they still reach the buffer).
@@ -4197,17 +4220,27 @@ class MainWindow(QMainWindow):
             path, self._char_pos(editor, pos), lambda resp: self._on_trg(editor, pos, resp, generation),
             implicit=False)
 
-    def _on_trg(self, editor, pos, resp, generation):
+    def _on_trg(self, editor, pos, resp, generation, preceding=False):
         if editor.edit_generation != generation:
             self._drop_stale_completion()
             return
         trg = resp.get("trg")
+        if not trg and not preceding:
+            # triggerPrecedingCompletion: the nearest trigger before the
+            # caret ("str_rep" in PHP, "back" in a CSS rule).
+            char_pos = self._char_pos(editor, pos)
+            self.codeintel.trg_from_pos(
+                editor.filepath, char_pos,
+                lambda resp: self._on_trg(editor, pos, resp, generation, preceding=True),
+                **{"curr-pos": char_pos})
+            return
         if not trg:
             self.status_bar.showMessage("Keine Vervollständigung an dieser Position", 3000)
             return
-        self.codeintel.eval_trigger(trg, lambda resp: self._on_eval(editor, pos, resp, generation))
+        start = self._trigger_start(editor, pos, trg)
+        self.codeintel.eval_trigger(trg, lambda resp: self._on_eval(editor, pos, resp, generation, start))
 
-    def _on_eval(self, editor, pos, resp, generation):
+    def _on_eval(self, editor, pos, resp, generation, start=None):
         if editor.edit_generation != generation:
             # The buffer changed while this request was in flight -- pos
             # (and possibly the whole trigger) no longer applies. Drop it
@@ -4223,6 +4256,11 @@ class MainWindow(QMainWindow):
             )
             return
         self.status_bar.clearMessage()
+        if start is not None and start < pos:
+            # Inside a word: Scintilla's list, which replaces the typed
+            # start of it.
+            self._show_auto_completions(editor, start, cplns)
+            return
         self._pending_editor = editor
         self._pending_pos = pos
         x = editor.pointXFromPosition(pos)
