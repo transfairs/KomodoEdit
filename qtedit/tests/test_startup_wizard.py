@@ -63,6 +63,8 @@ class StartupWizardTestCase(unittest.TestCase):
         f["colorScheme"].setCurrentIndex(f["colorScheme"].findData("Tomorrow_Light"))
         wizard.accept()
         self.assertEqual(prefs.get("editor-scheme"), "Tomorrow_Light")
+        self.assertEqual(prefs.get("interface-scheme"), "Tomorrow_Light")
+        self.assertEqual(prefs.get("widget-scheme"), "Tomorrow_Light")
         self.assertEqual((prefs.get("tabWidth"), prefs.get("indentWidth")), (2, 2))
         self.assertTrue(prefs.get("useTabs"))
         self.assertTrue(prefs.get("editShowMinimap"))

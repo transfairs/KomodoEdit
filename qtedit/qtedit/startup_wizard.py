@@ -296,8 +296,12 @@ class StartupWizard(QDialog):
     def accept(self):
         """onFinish: the supported fields' prefs."""
         f, prefs = self.fields, self.prefs
-        if f["colorScheme"].currentData():
-            prefs.set(schemes.PREF, f["colorScheme"].currentData())
+        scheme = f["colorScheme"].currentData()
+        if scheme:
+            # applyEditor plus applyInterface(scheme, true): one scheme for
+            # the editor, the interface and the widgets.
+            for pref in ("widget-scheme", "interface-scheme", schemes.PREF):
+                prefs.set(pref, scheme)
         prefs.set(keybindings.PREF, f["keybinding"].currentData())
         prefs.set("browser", f["browser"].currentData())
         prefs.set(minimap.PREF, f["minimap"].isChecked())
