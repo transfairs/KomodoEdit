@@ -153,6 +153,7 @@ SUPPORTED_PREFS = {
     "lint_coffee_script", "lint_typescript", "tslintConfigFile",
     "lint_eslint_enabled", "eslint_binary", "eslint_config",
     "jshintOptions", "jshint_linter_chooser", "jshint_linter_specific",
+    "lintHTML_CheckWith_Perl_HTML_Lint", "lintHTML_CheckWith_Perl_HTML_Tidy",  # html_lint
     "perl_lintOption_perlCriticLevel", "perlcritic_checking_rcfile",
     # linters.py, interpolate.py %(perl) ..., codeintel3 (Python):
     # the interpreter pages (InterpreterPanelScript)
@@ -1171,6 +1172,24 @@ class SyntaxCheckingPanelScript(QObject):
             if widget is not None and (binding is None or binding.supported):
                 widget.setEnabled(on)
 
+    def html_setup(self, language):
+        """htmlSetup / htmlSetupFinish: the Perl checkers are enabled when
+        perl has their module; html5lib is for HTML5, they for HTML."""
+        from qtedit import html_lint
+        e = self.panel.elements
+        prefs = self.panel.prefs or get_global_prefs()
+        for pref, (_wrapper, module) in html_lint.PERL_HTML_LINTERS.items():
+            check = e.get(pref)
+            if check is not None:
+                have = html_lint.perl_has_module(prefs, module)
+                check.setEnabled(have)
+                check.setToolTip("" if have else f"Perl's {module} module is not installed")
+        for box_id, hidden in (("lint_html5lib_groupbox", language == "HTML"),
+                               ("lint_html_perl_html_tidy_groupbox", language == "HTML5"),
+                               ("lint_html_perl_html_lint_groupbox", language == "HTML5")):
+            if e.get(box_id) is not None:
+                e[box_id].setVisible(not hidden)
+
     def update_jshint(self, *_args):
         """doWarningEnabling for lintWithJSHint: its options follow it."""
         e = self.panel.elements
@@ -1352,6 +1371,8 @@ class SyntaxCheckingPanelScript(QObject):
             self.typescript_setup()
         elif language == "Perl":
             self.perl_setup()
+        elif language in ("HTML", "HTML5"):
+            self.html_setup(language)
         for name in (language, self.MAPPED_NAMES.get(language)):
             if name and f"langSyntaxCheck-{name}" in pages:
                 self.deck.setCurrentWidget(pages[f"langSyntaxCheck-{name}"])

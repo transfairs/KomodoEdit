@@ -148,3 +148,88 @@ class LintBufferSegmentsTestCase(unittest.TestCase):
             editor.lint.issue()
         self.assertTrue(seen and seen[-1].segments)
         self.assertEqual(seen[-1].segments[1][2], "CSS")
+
+
+class PerlHTMLLintersTestCase(unittest.TestCase):
+    """_invokePerlLinter, with a stand-in perl printing the module's output."""
+
+    def setUp(self):
+        import stat
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.perl = os.path.join(self.tmp.name, "perl")
+        self.output = os.path.join(self.tmp.name, "out.txt")
+        with open(self.perl, "w") as f:
+            f.write(f"#!/bin/sh\n[ \"$1\" = \"-MHTML::Lint\" ] && exit 0\n"
+                    f"[ \"$1\" = \"-MHTML::Tidy\" ] && exit 1\ncat > /dev/null\ncat '{self.output}'\n")
+        os.chmod(self.perl, os.stat(self.perl).st_mode | stat.S_IEXEC)
+        html_lint._perl_modules.clear()
+        self.addCleanup(html_lint._perl_modules.clear)
+
+    def run_linter(self, pref, output, text):
+        with open(self.output, "w") as f:
+            f.write(output)
+        req = request(text, perlDefaultInterpreter=self.perl, **{pref: True})
+        return [(r.description, r.severity, r.line_start, r.column_end)
+                for r in html_lint.lint_perl_html(req, pref)]
+
+    def test_html_tidy(self):
+        text = "<html>\n<p>one\n\n\n<b>two\n"
+        output = ("input (2:1) Warning: missing </p>\n"
+                  "input (1:1) Info: Document content looks like HTML 3.2\n"
+                  "input (5:1) Error: <b> is not closed\n"
+                  "input (4:1) Warning: on an empty line\n"
+                  "something else\n")
+        self.assertEqual(self.run_linter("lintHTML_CheckWith_Perl_HTML_Tidy", output, text), [
+            ("missing </p>", lint.SEV_WARNING, 2, 7),
+            ("<b> is not closed", lint.SEV_ERROR, 5, 7),
+            ("on an empty line", lint.SEV_WARNING, 2, 7),
+        ])
+
+    def test_html_lint(self):
+        text = "<html>\n<p>one\n"
+        output = " (1:1) <html> tag is required\n (2:4) Unclosed <p>\n"
+        self.assertEqual(self.run_linter("lintHTML_CheckWith_Perl_HTML_Lint", output, text), [
+            ("<html> tag is required", lint.SEV_WARNING, 1, 7),
+            ("Unclosed <p>", lint.SEV_WARNING, 2, 7),
+        ])
+
+    def test_off_without_pref(self):
+        req = request("<p>x\n", perlDefaultInterpreter=self.perl)
+        self.assertEqual(list(html_lint.lint_perl_html(req, "lintHTML_CheckWith_Perl_HTML_Lint")), [])
+
+    def test_have_module(self):
+        prefs = PrefSet()
+        prefs.set("perlDefaultInterpreter", self.perl)
+        self.assertTrue(html_lint.perl_has_module(prefs, "HTML::Lint"))
+        self.assertFalse(html_lint.perl_has_module(prefs, "HTML::Tidy"))
+
+    def test_terminal_linters(self):
+        with mock.patch.object(html_lint, "lint_tidy", return_value=[]), \
+                mock.patch.object(html_lint, "lint_html5lib", return_value=[]), \
+                mock.patch.object(html_lint, "lint_perl_html", return_value=[]) as perl:
+            html_lint._terminal_html_linter(False)(request("<p>x\n"))
+            self.assertEqual(sorted(c.args[1] for c in perl.call_args_list),
+                             sorted(html_lint.PERL_HTML_LINTERS))
+            perl.reset_mock()
+            html_lint._terminal_html_linter(True)(request("<p>x\n", "HTML5"))
+            perl.assert_not_called()
+
+    def test_prefs_page(self):
+        from qtedit.prefs_panels import Panel, load_ui
+        url = next(u for u in load_ui()["panels"] if u.endswith("/pref-syntax-checking.xul"))
+        panel = Panel(url)
+        self.addCleanup(panel.deleteLater)
+        prefs = PrefSet()
+        prefs.set("perlDefaultInterpreter", self.perl)
+        panel.current_language = "HTML"
+        panel.load(prefs)
+        e = panel.elements
+        self.assertTrue(e["lintHTML_CheckWith_Perl_HTML_Lint"].isEnabled())
+        self.assertFalse(e["lintHTML_CheckWith_Perl_HTML_Tidy"].isEnabled())
+        self.assertFalse(e["lint_html5lib_groupbox"].isVisibleTo(panel))
+        panel._script.show_language("HTML5")
+        self.assertTrue(e["lint_html5lib_groupbox"].isVisibleTo(e["lint_html5lib_groupbox"].parentWidget()))
+        self.assertFalse(e["lint_html_perl_html_lint_groupbox"].isVisibleTo(
+            e["lint_html_perl_html_lint_groupbox"].parentWidget()))

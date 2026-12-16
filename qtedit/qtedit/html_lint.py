@@ -1,7 +1,8 @@
 """The HTML linters of src/lint/koHTMLLinter.py: the aggregator that
 splits a multi-language document into one text per sub-language
 (_CommonHTMLLinter._lint_common_html_request) and the terminal linters
-for the markup (HTML Tidy, html5lib).
+for the markup (HTML Tidy, html5lib, and for HTML Perl's HTML::Lint and
+HTML::Tidy through Komodo's src/lint/perl wrappers).
 
 The aggregator needs to know which sub-language every part of the
 buffer is in (koDoc.getLanguageTransitionPoints / languageForPosition).
@@ -16,8 +17,7 @@ blanks in front where they fit.
 
 Differences from Komodo: the texts are str, not UTF-8 bytes, so columns
 count characters; HTML Tidy is the system's tidy (Komodo shipped its
-own build), html5lib runs when the Python package is installed, and the
-Perl HTML::Lint and HTML::Tidy checkers are not offered.
+own build), html5lib runs when the Python package is installed.
 """
 import os
 import re
@@ -490,6 +490,66 @@ HTML5_TIDY_ARGV_ADDITIONS = [
 ]
 
 
+PERL_LINT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                             "src", "lint", "perl")
+PERL_HTML_LINTERS = {  # pref -> (wrapper, Perl module)
+    "lintHTML_CheckWith_Perl_HTML_Lint": ("htmllint.pl", "HTML::Lint"),
+    "lintHTML_CheckWith_Perl_HTML_Tidy": ("htmltidy.pl", "HTML::Tidy"),
+}
+_perl_html_tidy_re = re.compile(r"^input\s+\((?P<line>\d+):(?P<column>\d+)\)\s+"
+                                r"(?P<status>Warning|Info|Error):\s*(?P<desc>.*)$")
+_perl_html_lint_re = re.compile(r"^\s+\((?P<line>\d+):(?P<column>\d+)\)\s+(?P<desc>.*)$")
+_perl_modules = {}  # (perl, module) -> bool
+
+
+def perl_has_module(prefs, module):
+    """koIPerlInfoEx.haveModules for one module (cached per perl)."""
+    from qtedit import linters
+    perl = linters._executable(prefs, "perlDefaultInterpreter", "perl")
+    if not perl:
+        return False
+    key = (perl, module)
+    if key not in _perl_modules:
+        code, _out, _err = linters._run([perl, f"-M{module}", "-e", "1"], env=linters._user_env(prefs))
+        _perl_modules[key] = code == 0
+    return _perl_modules[key]
+
+
+def lint_perl_html(request, pref):
+    """_invokePerlLinter: the wrapper script under perl, its messages on
+    their whole line (Info ones dropped; HTML::Tidy's Error ones errors)."""
+    from qtedit import linters
+    prefs = request.prefs
+    text = request.text
+    if not text or not prefs.get(pref):
+        return []
+    wrapper, _module = PERL_HTML_LINTERS[pref]
+    perl = linters._executable(prefs, "perlDefaultInterpreter", "perl")
+    if not perl:
+        return []
+    _code, out, _err = linters._run([perl, os.path.join(PERL_LINT_DIR, wrapper)], cwd=request.cwd,
+                                    env=linters._user_env(prefs), stdin=text)
+    tidy = wrapper == "htmltidy.pl"
+    datalines = text.splitlines()
+    results = LintResults()
+    for line in out.splitlines():
+        m = (_perl_html_tidy_re if tidy else _perl_html_lint_re).match(line)
+        if not m or not datalines:
+            continue
+        status = m.group("status") if tidy else None
+        if status == "Info":
+            continue  # these are rarely useful
+        # A message on an empty line (or past the end) goes to the last
+        # non-empty line before it, as Komodo meant to (its index
+        # arithmetic was one line off).
+        index = min(max(int(m.group("line")), 1), len(datalines)) - 1
+        while index > 0 and not datalines[index]:
+            index -= 1
+        results.add(LintResult(m.group("desc"), SEV_ERROR if status == "Error" else SEV_WARNING,
+                               index + 1, 1, index + 1, len(datalines[index]) + 1))
+    return results
+
+
 def tidy_executable(prefs):
     from qtedit import linters
     return linters._executable(prefs, None, "tidy")
@@ -609,6 +669,8 @@ def _terminal_html_linter(html5):
         runs = [lambda r: lint_tidy(r, html5=html5)]
         if html5:
             runs.append(lint_html5lib)
+        else:
+            runs += [lambda r, p=pref: lint_perl_html(r, p) for pref in PERL_HTML_LINTERS]
         for run in runs:
             found = list(run(request) or [])
             if found:
