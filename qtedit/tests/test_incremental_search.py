@@ -75,3 +75,73 @@ class IncrementalSearchTestCase(unittest.TestCase):
         self._type("g?mm*")
         start, _end = self._selection()
         self.assertEqual(start, 17)
+
+
+class KeysToEditorTestCase(unittest.TestCase):
+    """isearchKeysToEditor, with keys sent through the window like real ones."""
+
+    def setUp(self):
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from qtedit.prefs import get_global_prefs
+        self.prefs = get_global_prefs()
+        self.window = QWidget()
+        layout = QVBoxLayout(self.window)
+        self.editor = CodeEditor()
+        self.editor.setText("alpha beta\nAlpha gamma\n")
+        self.bar = IncrementalSearchBar()
+        self.bar.case_sensitivity = FOC_SMART
+        self.bar.pattern_type = FOT_SIMPLE
+        layout.addWidget(self.editor)
+        layout.addWidget(self.bar)
+        self.bar.closed.connect(lambda: QWidget.setFocus(self.editor))
+        self.window.show()
+        self.window.activateWindow()
+        self.bar.start(self.editor)
+        self.bar._textbox.setText("beta")
+        self.bar._on_input("beta")
+        _app.processEvents()
+
+    def tearDown(self):
+        self.prefs.set("isearchKeysToEditor", False)
+        self.window.close()
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def _key(self, key, modifiers=None):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        QTest.keyClick(self.window.windowHandle(), key, modifiers or Qt.KeyboardModifier.NoModifier)
+        _app.processEvents()
+
+    def test_off_keys_stay_in_textbox(self):
+        from PySide6.QtCore import Qt
+        self.prefs.set("isearchKeysToEditor", False)
+        self._key(Qt.Key.Key_Left)
+        self.assertTrue(self.bar.isVisible())
+        self.assertEqual(self.bar._textbox.cursorPosition(), 3)
+        self.assertEqual(self.editor.currentPos(), 10)
+
+    def test_on_cursor_key_goes_to_editor(self):
+        from PySide6.QtCore import Qt
+        self.prefs.set("isearchKeysToEditor", True)
+        # The match "beta" (6..10) is selected; Left collapses it to its start.
+        self._key(Qt.Key.Key_Left)
+        self.assertFalse(self.bar.isVisible())
+        self.assertEqual((self.editor.selectionStart(), self.editor.selectionEnd()), (6, 6))
+        self.assertEqual(self.bar._textbox.text(), "beta")
+
+    def test_on_backspace_edits_pattern(self):
+        from PySide6.QtCore import Qt
+        self.prefs.set("isearchKeysToEditor", True)
+        self.bar._textbox.end(False)
+        self._key(Qt.Key.Key_Backspace)
+        self.assertTrue(self.bar.isVisible())
+        self.assertEqual(self.bar._textbox.text(), "bet")
+
+    def test_on_shift_right_still_extends_pattern(self):
+        from PySide6.QtCore import Qt
+        self.prefs.set("isearchKeysToEditor", True)
+        self.bar._textbox.end(False)
+        self._key(Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        self.assertTrue(self.bar.isVisible())
+        self.assertEqual(self.bar._textbox.text(), "beta\n")

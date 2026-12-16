@@ -13,11 +13,13 @@ directly above the statusbar. Behavior follows findController.js:
 - Shift+Right at the end of the textbox extends the pattern from the editor
 - case sensitivity and pattern type are remembered (isearchCaseSensitivity,
   isearchType), defaulting to smart case and plain text
+- with isearchKeysToEditor, cursor movement and editing keys (not
+  Backspace) close the bar and act on the editor instead of the textbox
 """
 import re
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QMenu, QToolButton, QWidget
 from pyside6_scintilla import Scintilla
 
@@ -92,6 +94,17 @@ def clear_highlight(editor):
 
 PREF_CASE = "isearchCaseSensitivity"
 PREF_TYPE = "isearchType"
+PREF_KEYS_TO_EDITOR = "isearchKeysToEditor"
+
+# The textbox commands findbar.xml forwards to the editor with
+# isearchKeysToEditor: cursor movement, delete, clipboard, select all and
+# undo, but not cmd_back/cmd_backSmart (Backspace corrects the pattern).
+_EDITOR_KEYS = {Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+                Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
+                Qt.Key.Key_Delete}
+_EDITOR_SEQUENCES = (QKeySequence.StandardKey.Copy, QKeySequence.StandardKey.Cut,
+                     QKeySequence.StandardKey.Paste, QKeySequence.StandardKey.SelectAll,
+                     QKeySequence.StandardKey.Undo, QKeySequence.StandardKey.Redo)
 
 
 def _glyph(selector, color=None):
@@ -332,7 +345,26 @@ class IncrementalSearchBar(QWidget):
 
     # --- keys (findbar.xml <handlers>)
 
+    def _is_editor_key(self, event):
+        if self._extends_pattern(event):
+            return False
+        return event.key() in _EDITOR_KEYS or any(event.matches(seq) for seq in _EDITOR_SEQUENCES)
+
+    def _extends_pattern(self, event):
+        """Shift+Right at the end of the textbox (findbar.xml's keypress)."""
+        return (event.key() == Qt.Key.Key_Right
+                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                and self._textbox.cursorPosition() == len(self._textbox.text())
+                and self._editor is not None)
+
     def eventFilter(self, obj, event):
+        if (obj is self._textbox and event.type() == event.Type.ShortcutOverride
+                and get_global_prefs().get(PREF_KEYS_TO_EDITOR) and self._is_editor_key(event)):
+            # Close first: focus goes back to the editor, so the key then
+            # reaches its shortcut or the editor itself, not the textbox.
+            self.close_bar()
+            event.ignore()
+            return True
         if obj is self._textbox and event.type() == event.Type.KeyPress:
             key = event.key()
             if key == Qt.Key.Key_Escape:
@@ -341,10 +373,7 @@ class IncrementalSearchBar(QWidget):
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self.search_again()
                 return True
-            if (key == Qt.Key.Key_Right
-                    and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
-                    and self._textbox.cursorPosition() == len(self._textbox.text())
-                    and self._editor is not None):
+            if self._extends_pattern(event):
                 editor = self._editor
                 pos = max(editor.currentPos(), editor.anchor())
                 if pos < editor.length():

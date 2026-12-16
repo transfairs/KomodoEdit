@@ -63,6 +63,7 @@ SUPPORTED_PREFS = {
     "mruFileSize", "mruProjectSize",
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "find_in_view",  # main_window._show_find_results
+    "isearchKeysToEditor",  # incremental_search.IncrementalSearchBar.eventFilter
     "donotask_restore_workspace", "donotask_action_restore_workspace", "workspace_restory_history",
     "checkDiskFile", "donotask_reload_changed_files", "donotask_action_reload_changed_files",
     "donotask_close_deleted_files", "donotask_action_close_deleted_files",
