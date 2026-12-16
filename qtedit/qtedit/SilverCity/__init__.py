@@ -73,7 +73,16 @@ def find_lexer_module_by_id(lexer_id):
         # LexUDL.cxx: qtedit's own UDL runtime, for HTML, PHP and co.
         from .udl_lexer import UDLLexerModule
         return UDLLexerModule()
+    if lexer_id == ScintillaConstants.SCLEX_PERL:
+        # LexPerl.cxx in Python, for codeintel's Perl.
+        from .perl_lexer import PerlLexerModule
+        return PerlLexerModule()
+    if lexer_id == ScintillaConstants.SCLEX_RUBY:
+        # LexRuby.cxx in Python, for codeintel's Ruby and RHTML.
+        from .ruby_lexer import RubyLexerModule
+        return RubyLexerModule()
     raise NotImplementedError(
-        "SilverCity shim only implements SCLEX_PYTHON, SCLEX_CSS, SCLEX_CPP and SCLEX_UDL (lexer id %r requested) "
+        "SilverCity shim only implements SCLEX_PYTHON, SCLEX_CSS, SCLEX_CPP, SCLEX_UDL, "
+        "SCLEX_PERL and SCLEX_RUBY (lexer id %r requested) "
         "-- see the codeintel Python-3 port's scope in the plan doc" % (lexer_id,)
     )
