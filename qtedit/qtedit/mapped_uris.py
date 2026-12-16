@@ -82,7 +82,7 @@ class PathMapDialog(QDialog):
     directories can't be browsed: qtedit has no remote files."""
 
     def __init__(self, uri="", path="", column1=None, column2=None, parent=None, target=False,
-                 project_name=None):
+                 project_name=None, local=False):
         super().__init__(parent)
         self.setWindowTitle("URI Mapping")
         self.setMinimumWidth(self.fontMetrics().height() * 35)
@@ -100,13 +100,20 @@ class PathMapDialog(QDialog):
             grid.addWidget(text, row, 0)
             grid.addWidget(edit, row, 1)
             edit.textChanged.connect(self._update_accept)
-        local = QPushButton("Local...")
-        local.clicked.connect(self._browse)
-        remote = QPushButton("Remote...")
-        remote.setEnabled(False)
-        remote.setToolTip("qtedit has no remote files")
-        grid.addWidget(local, 0, 2)
-        grid.addWidget(remote, 1, 2)
+        if local:
+            # isLocal (a namespace mapping): one "Browse" button, for a
+            # local directory.
+            browse = QPushButton("Browse")
+            browse.clicked.connect(self._browse)
+            grid.addWidget(browse, 1, 2)
+        else:
+            local_button = QPushButton("Local...")
+            local_button.clicked.connect(self._browse)
+            remote = QPushButton("Remote...")
+            remote.setEnabled(False)
+            remote.setToolTip("qtedit has no remote files")
+            grid.addWidget(local_button, 0, 2)
+            grid.addWidget(remote, 1, 2)
         layout = QVBoxLayout(self)
         layout.addLayout(grid)
         layout.addSpacing(2)
@@ -162,9 +169,10 @@ def add_mapped_uri(uri=None, path=None, project_name=None, parent=None):
     return dialog.uri(), dialog.path(), dialog.project_radio.isChecked()
 
 
-def edit_mapping(uri="", path="", parent=None):
-    """(uri, path URI) from the dialog, or None."""
-    dialog = PathMapDialog(uri, path, parent=parent)
+def edit_mapping(uri="", path="", parent=None, **options):
+    """(uri, path URI) from the dialog, or None. options: column1,
+    column2 (the labels) and local."""
+    dialog = PathMapDialog(uri, path, parent=parent, **options)
     if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.uri() or not dialog.path():
         return None
     return dialog.uri(), dialog.path()
@@ -178,9 +186,19 @@ class MappedEditor(QWidget):
     # Tests replace this: (uri, path, parent) -> (uri, path) or None.
     edit_window = staticmethod(edit_mapping)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, column1=None, column2=None, local=False):
+        """column1, column2: the column labels (the dialog's too); local:
+        the mapped paths are local directories (no remote browsing)."""
         super().__init__(parent)
         self.dirty = False
+        # The edit dialog's options, as the binding passes them.
+        self._dialog_options = {}
+        if column1:
+            self._dialog_options["column1"] = column1
+        if column2:
+            self._dialog_options["column2"] = column2
+        if local:
+            self._dialog_options["local"] = True
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -209,7 +227,8 @@ class MappedEditor(QWidget):
             buttons.addWidget(button)
             self.buttons[name] = button
         layout.addLayout(buttons)
-        self.tree = PrefTree([("URI", False, True), ("Maps to", False, True)], multiple=True)
+        self.tree = PrefTree([(column1 or "URI", False, True), (column2 or "Maps to", False, True)],
+                             multiple=True)
         # alternatingbackground="true", but Komodo's skin gives odd rows no
         # other background.
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)  # crop="center"
@@ -255,7 +274,7 @@ class MappedEditor(QWidget):
     def add(self):
         index = self._current_index()
         default = self._rows()[index].text(1) if index >= 0 else ""
-        result = self.edit_window("", default, self.window())
+        result = self.edit_window("", default, self.window(), **self._dialog_options)
         if not result:
             return
         item = self.tree.add_row(list(result))
@@ -267,7 +286,7 @@ class MappedEditor(QWidget):
         item = self.tree.currentItem()
         if item is None:
             return
-        result = self.edit_window(item.text(0), item.text(1), self.window())
+        result = self.edit_window(item.text(0), item.text(1), self.window(), **self._dialog_options)
         if not result:
             return
         item.setText(0, result[0])

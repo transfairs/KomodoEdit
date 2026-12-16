@@ -383,6 +383,12 @@ class Database(object):
                 if head_bytes[start:end] == pattern:
                     return li
             elif format == "regex":
+                # Komodo's head was a Python 2 str: bytes for a file read
+                # from disk, text for a buffer's contents.
+                if isinstance(head_bytes, str) != isinstance(pattern.pattern, str):
+                    pattern = re.compile(
+                        pattern.pattern.decode("latin-1") if not isinstance(pattern.pattern, str)
+                        else pattern.pattern.encode("latin-1"), pattern.flags & ~re.UNICODE)
                 if pattern.search(head_bytes, start):
                     return li
             else:  # a struct format

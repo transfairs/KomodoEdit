@@ -3,7 +3,9 @@
 codeintel3 (qtedit/qtedit/codeintel3/) is a Python-3 port of Komodo's
 original codeintel2 engine (src/codeintel/lib/codeintel2/), covering the
 ~19,800 LOC slice qtedit actually exercises (Python-language scan/trigger/
-eval). See project memory (modernization_roadmap.md) for how the port was
+eval), since extended with Komodo's JavaScript and Node.js support
+(lang_javascript.py, tree_javascript.py, jsdoc.py, lang_nodejs.py).
+See project memory (modernization_roadmap.md) for how the port was
 scoped and verified. codeintel3/oop/driver.py runs standalone, talking JSON
 over stdio with a simple <decimal-byte-length><json-bytes> framing (no
 delimiter -- the reader stops consuming digits as soon as it sees the JSON's
@@ -90,8 +92,19 @@ class CodeIntelClient(QObject):
         self._proc.write(frame)
         return req_id
 
+    # () -> the current project's base directory, or None.
+    project_dir = None
+
     def _env(self):
-        return {"prefs": [dict(self.prefs)]}
+        """koCodeIntelEnvironment as the driver takes it: the prefs, the
+        environment variables (Node.js is looked up on PATH) and the
+        project's base directory."""
+        env = {"prefs": [dict(self.prefs)], "env": dict(os.environ)}
+        if self.project_dir is not None:
+            project_dir = self.project_dir()
+            if project_dir:
+                env["project_base_dir"] = project_dir
+        return env
 
     def scan_document(self, path, text, language="Python", callback=None):
         return self.request(

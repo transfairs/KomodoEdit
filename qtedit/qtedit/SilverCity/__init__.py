@@ -11,10 +11,11 @@ shim exists instead of attempting a C-level Python-3 port of
 PySilverCity.cxx (which uses Python 2's C API directly, e.g. PyString_* --
 a real C-porting project, not a Python fix) -- backed by Pygments instead,
 which qtedit already depends on for editor syntax highlighting (see
-qtedit/qtedit/editor.py). Only SCLEX_PYTHON is implemented; codeintel3's
-copied file set has no other language's lang_*.py module registered
-anyway, so nothing else is ever requested (see manager.py's dynamic
-lang-module discovery, which only finds lang_python.py here).
+qtedit/qtedit/editor.py). SCLEX_PYTHON is that; SCLEX_CSS (css_lexer.py,
+for the CSS linter) and SCLEX_CPP (cpp_lexer.py, for codeintel3's
+lang_javascript.py and lang_nodejs.py) are Scintilla's own lexers
+ported to Python. Nothing else is requested (see manager.py's dynamic
+lang-module discovery).
 
 ScintillaConstants.py itself is copied verbatim from the real SilverCity
 source (src/silvercity/PySilverCity/SilverCity/ScintillaConstants.py) --
@@ -49,7 +50,7 @@ class WordList:
     lexers) -- not needed here since no UDL language is registered in
     this porting phase's copied file set."""
 
-    def __init__(self, words):
+    def __init__(self, words=""):
         self.words = set(words.split()) if isinstance(words, str) else set(words)
 
     def __contains__(self, word):
@@ -64,7 +65,11 @@ def find_lexer_module_by_id(lexer_id):
         # LexCSS.cxx in Python, for codeintel2's css_linter.
         from .css_lexer import CSSLexerModule
         return CSSLexerModule()
+    if lexer_id == ScintillaConstants.SCLEX_CPP:
+        # LexCPP.cxx in Python, for codeintel's JavaScript and Node.js.
+        from .cpp_lexer import CPPLexerModule
+        return CPPLexerModule()
     raise NotImplementedError(
-        "SilverCity shim only implements SCLEX_PYTHON and SCLEX_CSS (lexer id %r requested) "
+        "SilverCity shim only implements SCLEX_PYTHON, SCLEX_CSS and SCLEX_CPP (lexer id %r requested) "
         "-- see the codeintel Python-3 port's scope in the plan doc" % (lexer_id,)
     )

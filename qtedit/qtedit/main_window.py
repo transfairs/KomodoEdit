@@ -120,9 +120,16 @@ ACCESSKEYS_PREF = "keybindingDisableAccesskeys"
 MULTIPLE_PROJECTS_PREF = "places.multiple_project_view"
 FIND_IN_VIEW_PREF = "find_in_view"
 
-# The global prefs the Python code intelligence gets (_send_catalog_selections).
+# The global prefs the JavaScript and Node.js code intelligence reads as
+# they are (lang_javascript.py, lang_nodejs.py).
+CODEINTEL_JS_PREFS = ("javascriptExtraPaths", "javascriptExcludePaths", "javascriptNamespaceMapping",
+                      "nodejsDefaultInterpreter", "nodejsExtraPaths", "nodejsExcludePaths",
+                      "nodejsNamespaceMapping", "codeintel_max_recursive_dir_depth",
+                      "codeintel_scan_files_in_project")
+# The global prefs the code intelligence gets (_send_catalog_selections).
 CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
-                   "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths", "python3ExcludePaths")
+                   "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths",
+                   "python3ExcludePaths") + CODEINTEL_JS_PREFS
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
@@ -687,7 +694,7 @@ class MainWindow(QMainWindow):
             "cmd_goToDefinition": Command(
                 self._go_to_definition,
                 enabled=lambda: editor() is not None and bool(editor().filepath)
-                and editor().language_name() in ("Python", "Python3")),
+                and editor().language_name() in self.CODEINTEL_LANGUAGES),
             "cmd_jumpToCorrespondingLine": Command(
                 self._jump_to_corresponding_line,
                 enabled=lambda: editor() is not None and editor().language_name() == "Diff"),
@@ -3861,6 +3868,9 @@ class MainWindow(QMainWindow):
         # interpreter) via the OOP protocol -- see codeintel_client.py.
         # Scoped to saved Python files only for this MVP.
         self.codeintel = CodeIntelClient(parent=self)
+        # koCodeIntelEnvironment: the current project's directory (which
+        # JavaScript scans for code, codeintel_scan_files_in_project).
+        self.codeintel.project_dir = self.current_project_dir
         self.codeintel.errorOccurred.connect(
             lambda msg: self.status_bar.showMessage(msg, 5000)
         )
@@ -3891,6 +3901,14 @@ class MainWindow(QMainWindow):
                     if path.strip() and path not in paths:
                         paths.append(path)
             self.codeintel.prefs[f"python{kind}Paths"] = os.pathsep.join(paths)
+        for name in CODEINTEL_JS_PREFS:
+            value = prefs.get(name)
+            if name == "codeintel_max_recursive_dir_depth":
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    value = 10
+            self.codeintel.prefs[name] = value
 
     def _rescan_catalogs(self):
         """koCatalogsTree's adder and remover: no new dirs, a rescan."""
@@ -3901,11 +3919,11 @@ class MainWindow(QMainWindow):
         if editor is None:
             return
         path = editor.filepath
-        if not self.codeintel_view_enabled(editor):
+        if not self.codeintel_view_enabled(editor) or editor.language_name() not in self.CODEINTEL_LANGUAGES:
             return
         if not path:
             self.status_bar.showMessage(
-                "Autocomplete nur für gespeicherte Python-Dateien (Datei erst speichern)",
+                "Autocomplete nur für gespeicherte Dateien (Datei erst speichern)",
                 4000,
             )
             return
@@ -3921,11 +3939,18 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage("Suche Vervollständigungen…")
         generation = editor.edit_generation
         self.codeintel.scan_document(
-            path, text, "Python",
+            path, text, self.codeintel_language(editor),
             callback=lambda resp: self._on_scanned(editor, path, pos, generation),
         )
 
-    CODEINTEL_LANGUAGES = ("Python", "Python3")
+    # The editor's language -> the codeintel3 language serving it (one
+    # analyzer serves Python and Python 3).
+    CODEINTEL_LANGUAGES = {"Python": "Python", "Python3": "Python",
+                           "JavaScript": "JavaScript", "Node.js": "Node.js"}
+
+    @classmethod
+    def codeintel_language(cls, editor):
+        return cls.CODEINTEL_LANGUAGES.get(editor.language_name(), "Python")
 
     @staticmethod
     def codeintel_view_enabled(editor):
@@ -3983,7 +4008,7 @@ class MainWindow(QMainWindow):
                 return
             self.codeintel.eval_trigger(trg, lambda r: self._on_trigger_eval(editor, pos, trg, r))
         self.codeintel.trg_from_pos(path, self._char_pos(editor, pos), on_trg, implicit=True,
-                                    text=editor.current_text(), language="Python")
+                                    text=editor.current_text(), language=self.codeintel_language(editor))
 
     def _on_trigger_eval(self, editor, pos, trg, resp):
         try:
@@ -4036,7 +4061,7 @@ class MainWindow(QMainWindow):
                 pass
         self.codeintel.calltip_arg_range(editor.filepath, self._char_pos(editor, trigger_pos), calltip,
                                          self._char_pos(editor, pos), answer, text=editor.current_text(),
-                                         language="Python")
+                                         language=self.codeintel_language(editor))
 
     def _print_title(self, editor):
         """koDoc.displayPath: the path, or the untitled tab's name."""
@@ -4119,9 +4144,9 @@ class MainWindow(QMainWindow):
                 callback([], resp.get("message"))
 
         self.codeintel.scan_document(
-            path, editor.current_text(), "Python",
+            path, editor.current_text(), self.codeintel_language(editor),
             callback=lambda _resp: self.codeintel.request(
-                "trg-from-pos", path=path, pos=pos, type="defn",
+                "trg-from-pos", path=path, pos=self._char_pos(editor, pos), type="defn",
                 env=self.codeintel._env(), callback=on_trg))
 
     def _invoke_hyperlink(self):
@@ -4168,8 +4193,8 @@ class MainWindow(QMainWindow):
             self._drop_stale_completion()
             return
         self.codeintel.trg_from_pos(
-            path, pos, lambda resp: self._on_trg(editor, pos, resp, generation), implicit=False
-        )
+            path, self._char_pos(editor, pos), lambda resp: self._on_trg(editor, pos, resp, generation),
+            implicit=False)
 
     def _on_trg(self, editor, pos, resp, generation):
         if editor.edit_generation != generation:
@@ -4705,7 +4730,8 @@ class MainWindow(QMainWindow):
         editor.encoding = file_encoding.canonical(file_encoding.new_file_encoding(editor.prefs, language))
         editor.setEOLMode(eol.SCINTILLA_EOL[eol.PREF_TO_EOL.get(
             get_global_prefs().get("endOfLine"), eol.EOL_LF)])
-        editor.set_lexer_by_name(language)
+        if not editor.set_komodo_language(language):
+            editor.set_lexer_by_name(language)
         index = self._add_editor_tab(editor, name)
         self.tabs.setCurrentIndex(index)
         return editor

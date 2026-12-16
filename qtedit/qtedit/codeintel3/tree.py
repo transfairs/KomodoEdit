@@ -84,11 +84,11 @@ def tree_2_0_from_tree_0_1(tree):
     #   - move "language" attribute on <file> to "lang" and to "lang" on
     #     <module> (New multi-lang CIX output will allow one file to
     #     have modules of different langs.)
-    for file in tree.getiterator("file"):
+    for file in tree.iter("file"):
         lang = file.get("language")
         if lang is not None:
             file.set("lang", lang)
-            for module in file.getiterator("module"):
+            for module in file.iter("module"):
                 if module.get("lang") is None:
                     module.set("lang", lang)
             try:
@@ -102,7 +102,7 @@ def tree_2_0_from_tree_0_1(tree):
     #PERF: This could be done better.
     for tag in ("variable", "function", "class", "module", "interface",
                 "argument", "classref", "interfaceref"):
-        for node in tree.getiterator(tag):
+        for node in tree.iter(tag):
             for child in reversed(node):
                 # reversed() so can modify while iterating over
                 if child.tag == "signature":
@@ -119,7 +119,7 @@ def tree_2_0_from_tree_0_1(tree):
     # - move non-variable tags to attributes
     #   (XXX currently <classref> and <interfaceref> tags are not moved)
     for tag in ("variable", "argument", "classref", "interfaceref"):
-        for node in tree.getiterator(tag):
+        for node in tree.iter(tag):
             for child in reversed(node):
                 if child.tag == "type":
                     node.set("citdl", child.get("type"))
@@ -131,7 +131,7 @@ def tree_2_0_from_tree_0_1(tree):
                 node.set("ilk", "argument")
 
     # - move <returns> to a <function> attribute
-    for node in tree.getiterator("function"):
+    for node in tree.iter("function"):
         for child in reversed(node): #PERF: could just check last child
             if child.tag == "returns":
                 assert child[0].tag == "type"
@@ -142,7 +142,7 @@ def tree_2_0_from_tree_0_1(tree):
     #   Note: <classref attribute="__mixin__"> => "mixinrefs" attribute.
     #   This is used by Ruby (though not used for eval, yet).
     for scope_ilk in ("class", "interface"):
-        for node in tree.getiterator(scope_ilk):
+        for node in tree.iter(scope_ilk):
             interfacerefs = []
             classrefs = []
             mixinrefs = []
@@ -176,7 +176,7 @@ def tree_2_0_from_tree_0_1(tree):
 
     # - make all scope tags a "scope" tag (easier for elem.find() usage)
     for tag in ("class", "function", "interface", "module"):
-        for node in tree.getiterator(tag):
+        for node in tree.iter(tag):
             node.tag = "scope"
             if tag == "class" and "__namespace__" in node.get("attributes", ""):
                 node.set("ilk", "namespace")
@@ -277,7 +277,7 @@ def check_tree(tree):
             yield ("error", "no 'lang' attr on <blob> element: %r" % blob)
 
         # - classrefs are space separated, not with commas (warn)
-        for class_elem in blob.getiterator("scope"):
+        for class_elem in blob.iter("scope"):
             if class_elem.get("ilk") != "class": continue
             classrefs = class_elem.get("classrefs")
             if not classrefs: continue

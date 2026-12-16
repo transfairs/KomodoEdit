@@ -163,6 +163,10 @@ SUPPORTED_PREFS = {
     "golangDefaultLocation",
     "perlExtraPaths", "rubyExtraPaths", "pythonExtraPaths", "python3ExtraPaths",
     "pythonExcludePaths", "python3ExcludePaths",
+    # codeintel3's JavaScript and Node.js (main_window.CODEINTEL_JS_PREFS)
+    "javascriptExtraPaths", "javascriptExcludePaths", "javascriptNamespaceMapping",
+    "nodejsExtraPaths", "nodejsExcludePaths", "nodejsNamespaceMapping",
+    "codeintel_max_recursive_dir_depth", "codeintel_scan_files_in_project",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"
@@ -957,7 +961,9 @@ class Panel(QWidget):
         return widget
 
     def _mapped_editor(self, node):
-        widget = MappedEditor()
+        attrs = node.get("attrs", {})
+        widget = MappedEditor(column1=attrs.get("column1"), column2=attrs.get("column2"),
+                              local=attrs.get("local") == "true")
         widget.changed.connect(self.changed)
         self._bind(node, widget, lambda: [widget.value()] if widget.dirty else None,
                    lambda v: widget.set_value(",".join(v)))

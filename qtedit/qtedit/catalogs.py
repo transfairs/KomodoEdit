@@ -4,8 +4,8 @@ user's apicatalogs directory, the selected ones named in the pref
 codeintel_selected_catalogs (the repr of a sorted list of names, or of
 paths for unnamed ones).
 
-qtedit's codeintel3 completes Python only; catalogs for other languages
-are listed (as in Komodo) but have no effect.
+qtedit's codeintel3 completes Python, JavaScript and Node.js; catalogs
+for other languages are listed (as in Komodo) but have no effect.
 """
 import ast
 import os
@@ -16,7 +16,9 @@ from qtedit import icons
 
 PREF = "codeintel_selected_catalogs"
 KOMODO_CATALOG_DIR = os.path.join(icons.KOMODO_ROOT, "src", "codeintel", "lib", "codeintel2", "catalogs")
-SUPPORTED_LANGS = {"Python"}  # codeintel3's lang_python
+# codeintel3's lang_python, lang_javascript and lang_nodejs (which
+# reads the JavaScript catalogs too).
+SUPPORTED_LANGS = {"Python", "JavaScript", "Node.js"}
 
 
 # Called after catalog files were added or removed (the codeintel
