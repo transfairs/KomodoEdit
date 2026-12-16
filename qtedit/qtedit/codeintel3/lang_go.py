@@ -4,7 +4,8 @@ langinfo_go.py, GoLangIntel, which ran on Komodo 12's newer codeintel).
 
 The tools are found as there: the gocodeDefaultLocation and
 godefDefaultLocation prefs, then the PATH, then next to the go binary
-(golangDefaultLocation or the PATH), then $GOPATH/bin. Both read the
+(golangDefaultLocation or the PATH), then $GOPATH/bin. Unlike Komodo,
+an unset GOPATH means Go's default, ~/go. Both read the
 buffer on stdin and take byte offsets.
 
 Trigger positions are characters, as everywhere in qtedit's codeintel
@@ -82,10 +83,10 @@ def find_tool(tool, env, prefs):
             candidate = os.path.join(os.path.dirname(go), name + ext)
             if os.path.exists(candidate):
                 return candidate
-    gopath = env.get("GOPATH")
-    if gopath:
-        candidate = os.path.join(gopath, "bin", name + ext)
-        if os.path.exists(candidate):
+    gopath = env.get("GOPATH") or os.path.join(os.path.expanduser("~"), "go")
+    for directory in gopath.split(os.pathsep):
+        candidate = os.path.join(directory, "bin", name + ext)
+        if directory and os.path.exists(candidate):
             return candidate
     return None
 

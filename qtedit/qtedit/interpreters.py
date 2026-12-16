@@ -16,7 +16,7 @@ class AppInfo:
     """One koAppInfoEx?app=... class."""
 
     def __init__(self, language, exenames, pref, min_version=None, max_version=None,
-                 version_check_listing=False, version_args=None, version_pattern=None):
+                 version_check_listing=False, version_args=None, version_pattern=None, go_tool=False):
         self.language = language
         self.exenames = exenames
         self.pref = pref  # defaultInterpreterPrefName
@@ -26,6 +26,8 @@ class AppInfo:
         self.version_check_listing = version_check_listing
         self.version_args = version_args
         self.version_pattern = version_pattern
+        # installed by `go install`: also looked for in $GOPATH/bin
+        self.go_tool = go_tool
 
     def version(self, exe, prefs=None):
         """getVersionForBinary: the version string, "" if unknown."""
@@ -68,6 +70,8 @@ class AppInfo:
         supported ones where Komodo checks), the configured interpreter
         first."""
         path = _user_path(prefs)
+        if self.go_tool:
+            path += go_bin_dirs(environ.user_environment(prefs) if prefs is not None else os.environ)
         found = []
         for count, name in enumerate(self.exenames):
             for exe in which.whichall(name, path=path):
@@ -100,6 +104,13 @@ def _mtime(path):
 def _user_path(prefs):
     env = environ.user_environment(prefs) if prefs is not None else os.environ
     return env.get("PATH", "").split(os.pathsep)
+
+
+def go_bin_dirs(env):
+    """Where `go install` puts tools: the bin directory of each $GOPATH
+    entry, $HOME/go/bin when GOPATH is not set (Go's default)."""
+    gopath = env.get("GOPATH") or os.path.join(os.path.expanduser("~"), "go")
+    return [os.path.join(d, "bin") for d in gopath.split(os.pathsep) if d]
 
 
 def version_tuple(version):
@@ -136,6 +147,6 @@ APP_INFOS = {
                       version_args=["-v"], version_pattern=r"^v([\w.]+)"),
     "Go": AppInfo("Go", ["go"], "golangDefaultLocation", (1, 0),
                   version_args=["version"], version_pattern=r"go version\s+go\s*(\d+(?:\.\d+){0,2})"),
-    "Gocode": AppInfo("Gocode", ["gocode"], "gocodeDefaultLocation"),
-    "Godef": AppInfo("Godef", ["godef"], "godefDefaultLocation"),
+    "Gocode": AppInfo("Gocode", ["gocode"], "gocodeDefaultLocation", go_tool=True),
+    "Godef": AppInfo("Godef", ["godef"], "godefDefaultLocation", go_tool=True),
 }

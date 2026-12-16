@@ -1,16 +1,21 @@
 """Go code intelligence end to end: qtedit's CodeIntelClient against the
 real codeintel3 driver, whose lang_go runs gocode, godef and go. Go is
 not needed: small stand-in tools answer as the real ones do and log
-what they were given."""
+what they were given. RealToolsTestCase runs the installed ones."""
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from qtedit.main_window import MainWindow  # noqa: E402
+
+from qtedit.codeintel3 import lang_go  # noqa: E402
 
 from test_codeintel_js import DriverBase, wait_for  # noqa: E402
 
@@ -102,6 +107,89 @@ class GoDriverTestCase(DriverBase):
         trg = wait_for(results, "trg").get("trg")
         self.client.eval_trigger(trg, lambda r: results.setdefault("eval", r))
         self.assertFalse(wait_for(results, "eval").get("cplns"))
+
+
+class FindToolTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def tool(self, directory, name):
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def test_gopath_bin(self):
+        first, second = (os.path.join(self.tmp.name, d) for d in ("one", "two"))
+        godef = self.tool(os.path.join(second, "bin"), "godef")
+        env = {"PATH": "", "GOPATH": os.pathsep.join([first, second])}
+        self.assertEqual(lang_go.find_tool("godef", env, {}), godef)
+
+    def test_unset_gopath_is_home_go(self):
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = self.tmp.name
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", old_home) if old_home is not None
+                        else os.environ.pop("HOME", None))
+        gocode = self.tool(os.path.join(self.tmp.name, "go", "bin"), "gocode")
+        self.assertEqual(lang_go.find_tool("gocode", {"PATH": ""}, {}), gocode)
+        self.assertIsNone(lang_go.find_tool("godef", {"PATH": ""}, {}))
+
+
+def _installed(name):
+    return lang_go.find_tool(name, dict(os.environ), {})
+
+
+@unittest.skipUnless(shutil.which("go") and _installed("gocode") and _installed("godef"),
+                     "needs go, gocode and godef")
+class RealToolsTestCase(DriverBase):
+    """The installed gocode and godef, found as qtedit finds them. gocode
+    starts a daemon on a socket under $TMPDIR: the tests give it their own
+    and close it afterwards, so a daemon of the user's is left alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._old_tmpdir = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = os.path.join(cls.tmp.name, "gotmp")
+        os.makedirs(os.environ["TMPDIR"])
+        with open(os.path.join(cls.tmp.name, "go.mod"), "w") as f:
+            f.write("module example.com/qtedittest\n\ngo 1.18\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run([_installed("gocode"), "close"], env=dict(os.environ), capture_output=True, timeout=30)
+        if cls._old_tmpdir is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = cls._old_tmpdir
+        super().tearDownClass()
+
+    def test_completions(self):
+        text = 'package main\n\nimport "fmt"\n\n// ä\nfunc main() {\n\tfmt.'
+        cplns = self.complete("main.go", text, "Go")
+        self.assertIn(("function", "Println"), cplns)
+        self.assertIn(("function", "Sprintf"), cplns)
+
+    def test_definition(self):
+        text = 'package main\n\nimport "fmt"\n\n// ä\nfunc main() {\n\tfmt.Println("hi")\n}\n'
+        path = os.path.join(self.tmp.name, "defn.go")
+        with open(path, "w") as f:
+            f.write(text)
+        results = {}
+        self.client.request("trg-from-pos", path=path, pos=text.index("Println") + 2, type="defn", text=text,
+                            language="Go", env=self.client._env(), callback=lambda r: results.setdefault("trg", r))
+        trg = wait_for(results, "trg").get("trg")
+        self.assertTrue(trg, results["trg"])
+        self.client.eval_trigger(trg, lambda r: results.setdefault("eval", r))
+        defns = wait_for(results, "eval").get("defns")
+        self.assertEqual(len(defns), 1, defns)
+        self.assertEqual(os.path.basename(defns[0]["path"]), "print.go")
+        self.assertEqual(os.path.basename(os.path.dirname(defns[0]["path"])), "fmt")
+        with open(defns[0]["path"]) as f:
+            self.assertIn("func Println(", f.read().splitlines()[defns[0]["line"] - 1])
 
 
 class MainWindowTestCase(unittest.TestCase):

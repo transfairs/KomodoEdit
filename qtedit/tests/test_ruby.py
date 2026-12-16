@@ -281,7 +281,7 @@ class _BaseTestCase(CodeIntelTestCase):
         self.assertCompletionsInclude2(bar_buf, bar_positions[1],
             [("function", "foo_method")])
 
-    @tag("bug72417", "knownfailure")
+    @tag("bug72417")
     def test_require_through_three_files(self):
         test_dir = join(self.test_dir, "test_require_through_three_files")
         main_filename = "main%s" % self.ext
@@ -347,7 +347,7 @@ class _BaseTestCase(CodeIntelTestCase):
             [("function", "print_name")])
 
 
-    @tag("bug72417", "knownfailure")
+    @tag("bug72417")
     def test_require_inherits_required_names(self):
         test_dir = join(self.test_dir, "test_require_inherits_required_names")
         main_filename = "main%s" % self.ext
@@ -1137,7 +1137,8 @@ class _BaseTestCase(CodeIntelTestCase):
         
     @_needs_ruby
     def test_complete_lib_subpaths(self):
-        candidates = [('module', 'ftp'), ('module', 'http')]
+        # net/ftp left the standard library with Ruby 3.1
+        candidates = [('module', 'http'), ('module', 'protocol')]
         self.assertCompletionsInclude("require 'net/<|>'",
             candidates)
         self.assertCompletionsInclude("\nrequire 'net/<|>'",

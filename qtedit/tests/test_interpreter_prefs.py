@@ -33,6 +33,10 @@ class FakeTools:
         patcher = mock.patch.object(interpreters, "_user_path", side_effect=lambda prefs: list(self.dirs))
         patcher.start()
         case.addCleanup(patcher.stop)
+        self.go_dirs = []  # stands in for $GOPATH/bin: no real ~/go/bin
+        patcher = mock.patch.object(interpreters, "go_bin_dirs", side_effect=lambda env: list(self.go_dirs))
+        patcher.start()
+        case.addCleanup(patcher.stop)
 
     def add(self, dirname, name, output):
         directory = os.path.join(self.root, dirname)
@@ -44,6 +48,13 @@ class FakeTools:
             f.write("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\n" % output)
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
         return path
+
+
+class GoBinDirsTestCase(unittest.TestCase):
+    def test_go_bin_dirs(self):
+        self.assertEqual(interpreters.go_bin_dirs({"GOPATH": os.pathsep.join(["/a", "/b"])}), ["/a/bin", "/b/bin"])
+        with mock.patch.dict(os.environ, {"HOME": "/home/someone"}):
+            self.assertEqual(interpreters.go_bin_dirs({}), ["/home/someone/go/bin"])
 
 
 class AppInfoTestCase(unittest.TestCase):
@@ -75,6 +86,14 @@ class AppInfoTestCase(unittest.TestCase):
         self.assertEqual(interpreters.APP_INFOS["Perl"].find_executables(prefs), [first, second])
         prefs.set("perlDefaultInterpreter", second)
         self.assertEqual(interpreters.APP_INFOS["Perl"].find_executables(prefs), [second, first])
+
+    def test_go_tools_from_gopath_bin(self):
+        gocode = self.tools.add("a", "gocode", "")
+        installed = self.tools.add("gopath", "gocode", "")
+        self.tools.dirs.remove(os.path.dirname(installed))
+        self.tools.go_dirs.append(os.path.dirname(installed))
+        self.assertEqual(interpreters.APP_INFOS["Gocode"].find_executables(PrefSet()), [gocode, installed])
+        self.assertEqual(interpreters.APP_INFOS["Perl"].find_executables(PrefSet()), [])
 
     def test_python_lists_only_its_major_version(self):
         py3 = self.tools.add("a", "python3", "3.12.1 (main) [GCC]")
