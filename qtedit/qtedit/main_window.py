@@ -463,6 +463,9 @@ class MainWindow(QMainWindow):
             self._apply_accesskeys()
         elif name in CODEINTEL_PREFS and hasattr(self, "codeintel"):
             self._send_catalog_selections()
+        elif name in (toolbar_module.CLASSIC_PREF, toolbar_module.NOTIFICATION_PREF,
+                      toolbar_module.MODE_PREF) and getattr(self, "_toolbar", None) is not None:
+            self._toolbar.apply_prefs()
 
     def _apply_accesskeys(self):
         """uilayout _updateAccesskeys: keybindingDisableAccesskeys takes

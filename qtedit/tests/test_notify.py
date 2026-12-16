@@ -281,3 +281,44 @@ class NotifyPrefsPanelTestCase(unittest.TestCase):
         self.assertEqual(changes["notify_disabled_categories_warning"], ["codeintel-event"])
         self.assertNotIn("notify_disabled_categories_error", changes)
         self.assertTrue(panel.elements["notify_use_opacity"].isEnabled())
+
+
+class MainWindowTestCase(unittest.TestCase):
+    def setUp(self):
+        from qtedit.main_window import MainWindow
+        self.window = MainWindow(restore=False)
+        notify.notifications().clear()
+
+    def tearDown(self):
+        from qtedit.prefs import get_global_prefs
+        get_global_prefs().delete("ui.classic.toolbar")
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def test_status_messages_are_notifications(self):
+        bar = self.window.status_bar
+        bar.showMessage("first", 3000)
+        bar.showMessage("second", 3000)
+        # Komodo 12's statusbar shows no messages: its widgets stay.
+        self.assertTrue(bar.breadcrumbs.isVisibleTo(bar))
+        self.assertEqual(bar.currentMessage(), "second")
+        texts = [n.text() for n in self.window._notifications.notifications()]
+        self.assertEqual(texts, ["first", "second"])
+        box = self.window._toolbar.notification_box
+        if box.isVisibleTo(self.window):
+            self.assertEqual(box.label.text(), "second")
+
+    def test_notifications_widget_from_box(self):
+        box = self.window._toolbar.notification_box
+        box.notifications_requested.emit()
+        pane = self.window.pane_with("notifications-widget")
+        self.assertEqual(pane.current_widget_id(), "notifications-widget")
+
+    def test_classic_toolbar_pref_applies(self):
+        from qtedit.prefs import get_global_prefs
+        box = self.window._toolbar.notification_box
+        get_global_prefs().set("ui.classic.toolbar", True)
+        self.assertEqual(box.maximumWidth(), 350)
+        get_global_prefs().set("ui.classic.toolbar", False)
+        self.assertNotEqual(box.maximumWidth(), 350)
