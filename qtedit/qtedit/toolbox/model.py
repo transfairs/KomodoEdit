@@ -24,6 +24,7 @@ SNIPPET = "snippet"
 COMMAND = "command"
 MACRO = "macro"
 TEMPLATE = "template"
+FOLDER_TEMPLATE = "folder_template"  # folder_templates.py
 # koToolbox2 macro defaults (macros.js saveToToolbox).
 _MACRO_FIELDS = {"language": "JavaScript", "async": False, "trigger_enabled": False,
                  "trigger": "trigger_postopen"}
@@ -127,7 +128,7 @@ def _parse_item(path):
     if not data:
         return None
     item_type = data.get("type")
-    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE):
+    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE):
         return None
     if item_type in (COMMAND, MACRO) and path.endswith(CLEAN_EXTENSION):
         return None  # clean-format commands and macros aren't read here
@@ -240,6 +241,9 @@ def set_item_fields(path, fields):
 
 
 def _item_data(name, item_type, value, cwd, language=""):
+    if item_type == FOLDER_TEMPLATE:
+        from qtedit import folder_templates
+        return folder_templates.item_data(name, value)
     if item_type == TEMPLATE:
         # views.p.js do_cmd_saveAsTemplate's attributes.
         return {"name": name, "type": item_type, "value": value.splitlines(), "language": language,
@@ -306,6 +310,22 @@ def create_item(folder_path, name, item_type, value="", cwd="", language=""):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     return path
+
+
+def write_data(folder_path, data):
+    """A new tool from all its fields, under a free file name."""
+    path = unique_item_path(folder_path, data["name"])
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    return path
+
+
+def rewrite_data(path, fields):
+    """A tool's fields changed in place; the others stay."""
+    data = _read_data(path) or {}
+    data.update(fields)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
 
 
 def update_item(path, name, item_type, value, cwd="", language=""):
@@ -375,14 +395,14 @@ def import_abbreviations(root_path, src_dir=ABBREVIATIONS_DIR):
     return True
 
 
-def templates(folder):
-    """Every TEMPLATE item below a scan_toolbox() folder, as
-    (folder names, item)."""
+def templates(folder, item_type=TEMPLATE):
+    """Every TEMPLATE (or `item_type`) item below a scan_toolbox()
+    folder, as (folder names, item)."""
     found = []
 
     def walk(node, trail):
         for item in node.items:
-            if item.type == TEMPLATE:
+            if item.type == item_type:
                 found.append((trail, item))
         for sub in node.folders:
             walk(sub, trail + [sub.name])

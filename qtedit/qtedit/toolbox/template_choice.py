@@ -13,14 +13,15 @@ ITEM_ROLE = Qt.ItemDataRole.UserRole
 
 
 class TemplateChoiceDialog(QDialog):
-    def __init__(self, templates, parent=None):
+    def __init__(self, templates, parent=None, title="New File from Template",
+                 placeholder="Search Templates"):
         """`templates`: toolbox model.templates() pairs (folder names, item)."""
         super().__init__(parent)
-        self.setWindowTitle("New File from Template")
+        self.setWindowTitle(title)
         self.resize(480, 380)
         layout = QVBoxLayout(self)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Search Templates")
+        self.filter.setPlaceholderText(placeholder)
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._apply_filter)
         layout.addWidget(self.filter)

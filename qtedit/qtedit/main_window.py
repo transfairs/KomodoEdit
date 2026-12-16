@@ -51,6 +51,8 @@ from qtedit import places_dnd
 from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
+from qtedit.toolbox.folder_template_dialog import FolderTemplateDialog
+from qtedit import folder_templates
 from qtedit import minimap
 from qtedit import abbrev, calltips, folding, snippets
 from qtedit import file_prefs, preview
@@ -2640,6 +2642,10 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addAction("New File From Template...").triggered.connect(
                 lambda: self.places_new_file_from_template(target_dir))
+            menu.addAction("New Folder From Template...").triggered.connect(
+                lambda: self.new_folder_from_template(target_dir))
+            menu.addAction("New Template from this Folder...").triggered.connect(
+                lambda: self.new_template_from_folder(target_dir))
         menu.addSeparator()
         menu.addAction("Cut").triggered.connect(lambda: self.places_copy(paths, copying=False))
         menu.addAction("Copy").triggered.connect(lambda: self.places_copy(paths, copying=True))
@@ -2761,6 +2767,89 @@ class MainWindow(QMainWindow):
         if other:
             self.open_diff_window(path, other)
         return bool(other)
+
+    def _folder_templates_dir(self):
+        """<userDataDir>/folder-templates."""
+        return os.path.join(troubleshooting.data_dir(), "folder-templates")
+
+    def use_folder_template(self, item, target=None, ask_dir=None, fetch=None):
+        """peFolderTemplate.js useFolderTemplate: the folder (or ZIP) of
+        `item` (a tool, or its URL) copied into a folder chosen, by
+        default `target` or the place."""
+        url = item.value.strip() if hasattr(item, "value") else item
+        start = target or self._places.place()
+        path = (ask_dir or (lambda d: QFileDialog.getExistingDirectory(
+            self, folder_templates.UNPACK_PROMPT, d)))(start)
+        if not path:
+            return False
+        try:
+            folder_templates.use(url, path, fetch or (lambda u: _fetch_url(u, 60)))
+        except folder_templates.TemplateError as exc:
+            alert(get_global_prefs(), str(exc), parent=self)
+            return False
+        self.status_bar.showMessage("Done", 3000)
+        return True
+
+    def new_folder_from_template(self, directory, choose=None, ask_dir=None):
+        """addNewFolderFromTemplate (ko.projects.chooseFolderTemplate):
+        a folder template chosen, used with `directory` as the target."""
+        if choose is None:
+            def choose():
+                found = toolbox_model.templates(toolbox_model.scan_toolbox(self._toolbox_root),
+                                                toolbox_model.FOLDER_TEMPLATE)
+                dialog = TemplateChoiceDialog(found, self, title="New Folder from Template",
+                                              placeholder="Search Folder Templates")
+                if dialog.exec() == QDialog.DialogCode.Accepted:
+                    return dialog.selected()
+                return None
+        item = choose()
+        if item is None:
+            return False
+        return self.use_folder_template(item, directory, ask_dir=ask_dir)
+
+    def new_template_from_folder(self, directory, ask_name=None):
+        """createFolderTemplateFromDir: a copy of the folder kept as a
+        folder template, added to the toolbox, which is shown."""
+        name = (ask_name or (lambda: prompt("Enter name: ", "", "Saving Folder Template", parent=self)))()
+        if not name:
+            return None
+        try:
+            url = folder_templates.create_from_dir(directory, self._folder_templates_dir(), name)
+        except folder_templates.TemplateError as exc:
+            alert(get_global_prefs(), str(exc), parent=self)
+            return None
+        path = toolbox_model.write_data(self._toolbox_root, folder_templates.item_data(name, url))
+        self._refresh_toolbox()
+        self.pane_with("toolbox2viewbox").show_widget("toolbox2viewbox")
+        return path
+
+    def add_folder_template(self, folder, ask=None):
+        """ko.projects.addFolderTemplate: a new folder template tool from
+        folderTemplateProperties."""
+        dialog = FolderTemplateDialog(parent=self)
+        if not (ask or QDialog.exec)(dialog):
+            return None
+        values = dialog.values()
+        if not values["name"]:
+            return None
+        path = toolbox_model.write_data(folder, folder_templates.item_data(
+            values["name"], values["url"], values["author"], values["website"], values["license"]))
+        self._refresh_toolbox()
+        return path
+
+    def edit_folder_template(self, item, ask=None):
+        """ko.projects.folderTemplateProperties."""
+        data = item.data
+        dialog = FolderTemplateDialog(item.name, item.value, data.get("author", ""), data.get("website", ""),
+                                      data.get("license", ""), parent=self)
+        if not (ask or QDialog.exec)(dialog):
+            return False
+        values = dialog.values()
+        toolbox_model.rewrite_data(item.path, {
+            "name": values["name"] or item.name, "value": [values["url"]], "author": values["author"],
+            "website": values["website"], "license": values["license"]})
+        self._refresh_toolbox()
+        return True
 
     def places_new_file_from_template(self, directory, choose=None, ask_name=None):
         """addNewFileFromTemplate (ko.projects.chooseTemplate with a
@@ -3322,6 +3411,8 @@ class MainWindow(QMainWindow):
             self._run_macro(item.value, item.name)
         elif item.type == toolbox_model.TEMPLATE:
             self._use_template(item)
+        elif item.type == toolbox_model.FOLDER_TEMPLATE:
+            self.use_folder_template(item)
 
     def _insert_snippet(self, item):
         """peSnippet.js snippetInsert."""
@@ -3518,6 +3609,8 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("folder-plus"), "New Folder...").triggered.connect(
             lambda: self._create_toolbox_folder(target_folder)
         )
+        menu.addAction(icons.svg_icon("folder_template.svg"), "New Folder Template...").triggered.connect(
+            lambda: self.add_folder_template(target_folder))
         menu.addSeparator()
         edit_item = index.data(TOOLBOX_ITEM_ROLE) if index.isValid() else None
         edit_action = menu.addAction(icons.icon("pencil-square"), "Edit...")
@@ -3553,6 +3646,9 @@ class MainWindow(QMainWindow):
         # "Edit Properties").
         if item.type in (toolbox_model.SNIPPET, toolbox_model.MACRO, toolbox_model.TEMPLATE):
             self._open_snippet_editor(item)
+            return
+        if item.type == toolbox_model.FOLDER_TEMPLATE:
+            self.edit_folder_template(item)
             return
         dialog = ToolboxItemDialog(
             item.type,
