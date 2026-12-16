@@ -2,8 +2,9 @@
 
 Komodo 12 opens Commando on its "tool-category-template" subscope: a
 filter box over the toolbox's templates, each shown with its folder
-path. qtedit has no Commando, so this is a small dialog doing the same:
-type to filter, Enter or a double-click opens the template.
+path. This small dialog does the same: type to filter, Enter or a
+double-click opens the template. The templates used last (`recent`,
+mruTemplateList) come first, as Komodo's start page listed them.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -14,8 +15,9 @@ ITEM_ROLE = Qt.ItemDataRole.UserRole
 
 class TemplateChoiceDialog(QDialog):
     def __init__(self, templates, parent=None, title="New File from Template",
-                 placeholder="Search Templates"):
-        """`templates`: toolbox model.templates() pairs (folder names, item)."""
+                 placeholder="Search Templates", recent=()):
+        """`templates`: toolbox model.templates() pairs (folder names, item);
+        `recent`: item paths to list first, in that order."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(480, 380)
@@ -26,6 +28,8 @@ class TemplateChoiceDialog(QDialog):
         self.filter.textChanged.connect(self._apply_filter)
         layout.addWidget(self.filter)
         self.list = QListWidget()
+        rank = {path: i for i, path in enumerate(recent)}
+        templates = sorted(templates, key=lambda pair: rank.get(pair[1].path, len(rank)))
         for trail, item in templates:
             row = QListWidgetItem(item.name)
             row.setToolTip(" / ".join(trail + [item.name]))

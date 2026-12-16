@@ -60,7 +60,7 @@ DEFAULTS_PATH = os.path.join(SNAPSHOT_DIR, "prefs_defaults.json")
 # the value would be stored but change nothing.
 SUPPORTED_PREFS = {
     "useTabs", "tabWidth", "indentWidth", "editAutoWrapColumn", "endOfLine", "fileDefaultNew",
-    "mruFileSize", "mruProjectSize",
+    "mruFileSize", "mruProjectSize", "mruTemplateSize",
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "ui.classic.toolbar",  # toolbar.KomodoToolbar.apply_prefs
     "places.multiple_project_view",  # main_window.multiple_project_view

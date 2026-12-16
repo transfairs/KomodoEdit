@@ -4,7 +4,9 @@ Ports ko.mru (library/mru.js), the MRU menu builder in
 library/uilayout.p.js (_doUpdateMRUMenu) and the closed-tabs stack in
 library/history.js (rctabs_*). MRU lists are plain path lists in the
 global prefs under Komodo's pref names (mruFileList, mruProjectList), sized
-by mruFileSize/mruProjectSize.
+by mruFileSize/mruProjectSize. mruTemplateList, sized by mruTemplateSize,
+holds the templates New File from Template used last (Komodo only ever
+filled it from its start page; new.p.js left it as an XXX).
 """
 import os
 
@@ -14,7 +16,9 @@ from qtedit import remotefiles
 
 FILE_LIST = "mruFileList"
 PROJECT_LIST = "mruProjectList"
-_SIZE_PREFS = {FILE_LIST: "mruFileSize", PROJECT_LIST: "mruProjectSize"}
+TEMPLATE_LIST = "mruTemplateList"
+_SIZE_PREFS = {FILE_LIST: "mruFileSize", PROJECT_LIST: "mruProjectSize",
+               TEMPLATE_LIST: "mruTemplateSize"}
 # library.properties "Files"/"Projects", used in "No Recent %S".
 _PRETTY_NAMES = {FILE_LIST: "Files", PROJECT_LIST: "Projects"}
 PROJECT_EXTENSION = ".komodoproject"
@@ -27,9 +31,17 @@ def entries(prefs, pref_name):
     return list(prefs.get(pref_name) or [])
 
 
+def size(prefs, pref_name):
+    """The list's size pref (mru.js trims a list when it shrinks)."""
+    try:
+        return max(0, int(prefs.get(_SIZE_PREFS[pref_name]) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def add(prefs, pref_name, path):
     """MRU_add: move/insert at the top, trimmed to the size pref."""
-    max_entries = prefs.get(_SIZE_PREFS[pref_name])
+    max_entries = size(prefs, pref_name)
     items = [p for p in entries(prefs, pref_name) if os.path.normcase(p) != os.path.normcase(path)]
     if max_entries > 0:
         items = [path] + items[:max_entries - 1]

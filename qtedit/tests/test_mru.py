@@ -40,6 +40,20 @@ class MruTestCase(unittest.TestCase):
             mru.add(self.prefs, mru.FILE_LIST, path)
         self.assertEqual(mru.entries(self.prefs, mru.FILE_LIST), ["d", "a", "c"])
 
+    def test_templates_listed_recent_first(self):
+        from qtedit.toolbox.model import ToolboxItem
+        from qtedit.toolbox.template_choice import TemplateChoiceDialog
+        self.assertEqual(mru.size(self.prefs, mru.TEMPLATE_LIST), 10)  # Komodo's default
+        self.prefs.set("mruTemplateSize", 2)
+        for path in ("/t/a", "/t/b", "/t/c"):
+            mru.add(self.prefs, mru.TEMPLATE_LIST, path)
+        self.assertEqual(mru.entries(self.prefs, mru.TEMPLATE_LIST), ["/t/c", "/t/b"])
+        items = [([], ToolboxItem(name=n, type="template", value="", path="/t/" + n)) for n in "abcd"]
+        dialog = TemplateChoiceDialog(items, recent=mru.entries(self.prefs, mru.TEMPLATE_LIST))
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual([dialog.list.item(i).text() for i in range(4)], ["c", "b", "a", "d"])
+        self.assertEqual(dialog.selected().name, "c")
+
     def test_empty_menu(self):
         mru.fill_menu(self.menu, self.prefs, mru.FILE_LIST, print)
         self.assertEqual(self.labels(self.menu), ["No Recent Files"])

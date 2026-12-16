@@ -3611,9 +3611,13 @@ class MainWindow(QMainWindow):
     def _new_from_template(self):
         """ko.projects.chooseTemplate."""
         found = toolbox_model.templates(toolbox_model.scan_toolbox(self._toolbox_root))
-        dialog = TemplateChoiceDialog(found, self)
+        prefs = get_global_prefs()
+        recent = mru.entries(prefs, mru.TEMPLATE_LIST)[:mru.size(prefs, mru.TEMPLATE_LIST)]
+        dialog = TemplateChoiceDialog(found, self, recent=recent)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected() is not None:
-            self._use_template(dialog.selected())
+            template = dialog.selected()
+            mru.add(prefs, mru.TEMPLATE_LIST, template.path)
+            self._use_template(template)
 
     def _save_as_template(self):
         """views.p.js do_cmd_saveAsTemplate: the buffer as a template in
