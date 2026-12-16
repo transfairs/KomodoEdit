@@ -48,6 +48,11 @@ parts:
     source: .
     python-requirements:
       - requirements.txt
+    build-environment:
+      # The gnome extension points PYTHONPATH at the SDK's Python 3.10
+      # dist-packages, whose pip then shadows the venv's own (ImportError
+      # in pip's entry point). The venv needs none of it.
+      - PYTHONPATH: ""
     stage-packages:
       - libxkbcommon0
       - libxkbcommon-x11-0
