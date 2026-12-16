@@ -12,8 +12,9 @@ the view's lint error). They run on the lint worker thread.
 - XML and its dialects (koXMLLinter): well-formedness.
 - Perl (perl -cw), Ruby (ruby -wc), PHP (php -l), Bash (bash -n) and Lua
   (luac -p): the interpreters' own checks.
-- JavaScript / Node.js: node --check, standing in for Komodo's bundled
-  JSHint.
+- JavaScript / Node.js: Komodo's bundled JSHint (contrib/jslint/jshint.js,
+  or the jshint.js of jshint_linter_specific) under Node.js, with
+  jshintOptions; node --check for the syntax.
 - CSS, Less, SCSS and Sass (koCSSExLinter): Komodo's own CSS parser
   (codeintel2's css_linter), or lessc and sass when installed.
 - HTML and HTML5 (koHTMLLinter, html_lint.py): the style and script
@@ -36,6 +37,9 @@ from qtedit.lint import SEV_ERROR, SEV_WARNING, LintResult, LintResults, create_
 
 SUPPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "support")
 PYCOMPILE = os.path.join(SUPPORT_DIR, "pycompile.py")
+JSHINT_WRAPPER = os.path.join(SUPPORT_DIR, "jshint_wrapper.js")
+KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+JSHINT = os.path.join(KOMODO_ROOT, "contrib", "jslint", "jshint.js")
 TIMEOUT = 60  # seconds
 _COMPILE_WARNING = re.compile(r"\w*Warning: ")
 
@@ -633,11 +637,15 @@ def lint_lua(request):
 
 
 def lint_javascript(request):
-    """JavaScript syntax errors from node --check. Komodo checked with
-    its bundled JSHint (lintWithJSHint) in its own JavaScript shell,
-    which qtedit doesn't ship; nothing without Node.js."""
+    """KoJSHintLinter (lintWithJSHint) and the syntax check that stands in
+    for Komodo's JavaScript shell (KoJavaScriptLinter): node --check,
+    which runs for either pref. JSHint (2.9.5 bundled) predates much of
+    current JavaScript: when it fails to parse what node accepts, its
+    messages are dropped rather than reported as false errors. Nothing
+    without Node.js."""
     prefs = request.prefs
-    if not prefs.get("lintWithJSHint") and not prefs.get("lintJavaScript_SpiderMonkey"):
+    jshint = bool(prefs.get("lintWithJSHint"))
+    if not jshint and not prefs.get("lintJavaScript_SpiderMonkey"):
         return []
     node = _executable(prefs, "nodejsDefaultInterpreter", "node", "nodejs")
     if not node:
@@ -645,15 +653,68 @@ def lint_javascript(request):
     lines = request.text.splitlines()
     with _TempFile(request.text, ".js") as path:
         code, _out, err = _run([node, "--check", path], cwd=request.cwd, env=_user_env(prefs))
-    if not code:
-        return []
-    # "<file>:<line>\n<code>\n<caret>\n\nSyntaxError: <message>"
-    m_line = re.search(rf"^{re.escape(path)}:(\d+)", err, re.M)
-    m_msg = re.search(r"^(\w*Error: .*)$", err, re.M)
-    if not (m_line and m_msg):
-        return []
     results = LintResults()
-    create_add_result(results, lines, SEV_ERROR, int(m_line.group(1)), m_msg.group(1))
+    if code:
+        # "<file>:<line>\n<code>\n<caret>\n\nSyntaxError: <message>"
+        m_line = re.search(rf"^{re.escape(path)}:(\d+)", err, re.M)
+        m_msg = re.search(r"^(\w*Error: .*)$", err, re.M)
+        if m_line and m_msg:
+            create_add_result(results, lines, SEV_ERROR, int(m_line.group(1)), m_msg.group(1))
+        return results
+    if jshint:
+        results.extend(jshint_results(request, node, lines))
+    return results
+
+
+_STRICT_OPTION = re.compile(r"\bstrict=")
+_JSHINT_STOPPING = re.compile(r"Stopping\.\s*\(\d+%\s+scanned")
+
+
+def jshint_argv(prefs, language):
+    """KoJSHintLinter.lint_with_text's command: the jshint.js (the bundled
+    one unless jshint_linter_chooser is "specific" and
+    jshint_linter_specific exists) and the options."""
+    path = JSHINT
+    if prefs.get("jshint_linter_chooser") == "specific":
+        specific = prefs.get("jshint_linter_specific") or ""
+        if specific and os.path.exists(specific):
+            path = specific
+    options = (prefs.get("jshintOptions") or "").strip()
+    argv = [path] + options.split()
+    if language == "Node.js" and "node=" not in options:
+        argv.append("node=1")
+    if not _STRICT_OPTION.search(options) and "globalstrict=" not in options:
+        # jshint tests options.strict !== false; otherwise strict is on.
+        argv.append("strict=false")
+    if "esnext" not in options and "esversion" not in options:
+        argv.append("esnext=true")
+    return argv
+
+
+def jshint_results(request, node, lines):
+    """JSHint's errors as warnings on their whole line (an empty line's
+    go to the first of its run of empty lines, as in Komodo)."""
+    argv = jshint_argv(request.prefs, request.language)
+    if not os.path.exists(argv[0]):
+        return []
+    code, out, _err = _run([node, JSHINT_WRAPPER] + argv, cwd=request.cwd,
+                           env=_user_env(request.prefs), stdin=request.text)
+    try:
+        errors = json.loads(out) if not code else []
+    except ValueError:
+        errors = []
+    if any(str(e.get("code") or "").startswith("E") for e in errors):
+        return []  # node parsed it, JSHint can't: its syntax is too old
+    results = LintResults()
+    for error in errors:
+        reason = error.get("reason") or ""
+        if _JSHINT_STOPPING.search(reason) or not lines:
+            continue
+        line = min(max(int(error.get("line") or 1), 1), len(lines)) - 1
+        if not lines[line]:
+            while line > 0 and not lines[line - 1]:
+                line -= 1
+        results.add(LintResult(reason, SEV_WARNING, line + 1, 1, line + 1, len(lines[line]) + 1))
     return results
 
 

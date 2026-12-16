@@ -141,8 +141,45 @@ class CommandLineLintersTestCase(unittest.TestCase):
         results, _ = run("JavaScript", "var a = 1;\nfunction f( {\n}\n")
         self.assertEqual([r.severity for r in results], [lint.SEV_ERROR])
         self.assertIn("SyntaxError", results.results[0].description)
-        self.assertEqual(len(run("JavaScript", "let a = 1;\n")[0]), 0)
+        self.assertEqual(len(run("JavaScript", "let a = 1;\nconsole.log(a);\n")[0]), 0)
         self.assertEqual(len(run("JavaScript", "let (\n", prefs(lintWithJSHint=False))[0]), 0)
+
+    @needs("node")
+    def test_jshint(self):
+        text = "var a = 1\nfunction f() {\n}\n\n\n"
+        results, _ = run("JavaScript", text)
+        self.assertEqual(sorted(summary(results)), [
+            ("'a' is defined but never used.", lint.SEV_WARNING, 1, 1, 1, 10),
+            ("'f' is defined but never used.", lint.SEV_WARNING, 2, 1, 2, 15),
+            ("Missing semicolon.", lint.SEV_WARNING, 1, 1, 1, 10),
+        ])
+        # jshintOptions replace Komodo's defaults (moz, unused, esnext).
+        results, _ = run("JavaScript", text, prefs(jshintOptions="asi=true"))
+        self.assertEqual(len(results), 0)
+        results, _ = run("JavaScript", text, prefs(lintWithJSHint=False))
+        self.assertEqual(len(results), 0)
+
+    @needs("node")
+    def test_jshint_drops_what_it_cannot_parse(self):
+        results, _ = run("JavaScript", "const a = {b: 1};\nconsole.log(a?.b);\nclass X { y = 1 }\n")
+        self.assertEqual(len(results), 0)
+
+    def test_jshint_argv(self):
+        p = prefs(jshintOptions="unused=true")
+        self.assertEqual(linters.jshint_argv(p, "JavaScript"),
+                         [linters.JSHINT, "unused=true", "strict=false", "esnext=true"])
+        self.assertEqual(linters.jshint_argv(prefs(jshintOptions="esversion=6 strict=true"), "Node.js"),
+                         [linters.JSHINT, "esversion=6", "strict=true", "node=1"])
+        p = prefs(jshint_linter_chooser="specific", jshint_linter_specific=__file__)
+        self.assertEqual(linters.jshint_argv(p, "JavaScript")[0], __file__)
+        p = prefs(jshint_linter_chooser="specific", jshint_linter_specific="/nonexistent/jshint.js")
+        self.assertEqual(linters.jshint_argv(p, "JavaScript")[0], linters.JSHINT)
+
+    def test_jshint_version_text(self):
+        from qtedit.prefs_panels import jshint_version_text
+        self.assertEqual(jshint_version_text(linters.JSHINT), "Selected Version: 2.9.5")
+        self.assertEqual(jshint_version_text("/nonexistent/jshint.js"), "No such file")
+        self.assertEqual(jshint_version_text(""), "")
 
     def test_missing_interpreter(self):
         results, error = run("Perl", "1;\n", prefs(perlDefaultInterpreter="/nonexistent/perl"))
@@ -254,3 +291,31 @@ class CSSLintersTestCase(unittest.TestCase):
                 "  /tmp/x.scss 2:7  root stylesheet\n")
         self.assertEqual(summary(linters.sass_output_results(dart, text, "scss")),
                          [("scss: expected \";\".", lint.SEV_ERROR, 2, 7, 2, 7)])
+
+
+class JSHintPrefsTestCase(unittest.TestCase):
+    def test_panel(self):
+        from qtedit.prefs_panels import Panel, load_ui
+        url = next(u for u in load_ui()["panels"] if u.endswith("/pref-syntax-checking.xul"))
+        panel = Panel(url)
+        self.addCleanup(panel.deleteLater)
+        p = prefs(lintWithJSHint=True)
+        panel.load(p)
+        e = panel.elements
+        self.assertTrue(e["jshintOptions"].isEnabled())
+        self.assertTrue(e["jshint_linter_specific"].isEnabled())
+        e["jshint_linter_specific"].setText(linters.JSHINT)
+        self.assertTrue(e["jshint_specific_linter"].isChecked())
+        self.assertEqual(e["jshint_linter_specific_version"].text(), "Selected Version: 2.9.5")
+        e["jshint_linter_specific"].setText("")
+        self.assertTrue(e["jshint_default_linter"].isChecked())
+        e["lintWithJSHint"].setChecked(False)
+        self.assertFalse(e["jshintOptions"].isEnabled())
+        self.assertFalse(e["jshintPrefsVbox"].isVisibleTo(panel))
+        e["lintWithJSHint"].setChecked(True)
+        e["jshintOptions"].setPlainText("asi=true")
+        e["jshint_linter_specific"].setText(linters.JSHINT)
+        changes = panel.changes(p)
+        self.assertEqual(changes["jshintOptions"], "asi=true")
+        self.assertEqual(changes["jshint_linter_chooser"], "specific")
+        self.assertEqual(changes["jshint_linter_specific"], linters.JSHINT)

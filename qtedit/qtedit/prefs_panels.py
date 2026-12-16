@@ -151,6 +151,7 @@ SUPPORTED_PREFS = {
     # js_linters.py
     "lint_coffee_script", "lint_typescript", "tslintConfigFile",
     "lint_eslint_enabled", "eslint_binary", "eslint_config",
+    "jshintOptions", "jshint_linter_chooser", "jshint_linter_specific",
     "perl_lintOption_perlCriticLevel", "perlcritic_checking_rcfile",
     # linters.py, interpolate.py %(perl) ..., codeintel3 (Python):
     # the interpreter pages (InterpreterPanelScript)
@@ -447,6 +448,7 @@ class Panel(QWidget):
     `elements` maps XUL ids to the Qt widgets (for PANEL_SCRIPTS)."""
 
     changed = Signal()
+    _radio_maker = None  # in a radiogroup with other widgets: its radios
 
     def __init__(self, url, parent=None, context=None):
         super().__init__(parent)
@@ -586,6 +588,8 @@ class Panel(QWidget):
             widget = self._langlist(node)
         elif tag == "radiogroup":
             widget = self._radiogroup(node)
+        elif tag == "radio" and self._radio_maker is not None:
+            widget = self._radio_maker(node)
         elif tag == "button":
             widget = QPushButton(with_accesskey(attrs.get("label", ""), attrs.get("accesskey")))
             widget.setEnabled(False)  # its script isn't ported
@@ -902,16 +906,32 @@ class Panel(QWidget):
                     collect(child)
         collect(node)
         values = []
-        for radio in radios:
+
+        def make_radio(radio):
             radio_attrs = radio.get("attrs", {})
             button = QRadioButton(with_accesskey(radio_attrs.get("label", ""), radio_attrs.get("accesskey")))
             group.addButton(button, len(values))
             values.append(radio_attrs.get(attribute, radio_attrs.get("value", "")))
             if radio_attrs.get("id"):
                 self.elements[radio_attrs["id"]] = button
-            layout.addWidget(button)
-        if horizontal:
-            layout.addStretch(1)
+            return button
+
+        def rich(parent):
+            return any(child["tag"] not in ("radio", "vbox", "hbox", "box") or rich(child)
+                       for child in parent.get("children", []))
+        if rich(node):
+            # Other widgets among the radios (a path box after its radio):
+            # the group's own layout, its radios made by _build.
+            outer, self._radio_maker = self._radio_maker, make_radio
+            try:
+                self._build_children(node, layout, vertical=not horizontal)
+            finally:
+                self._radio_maker = outer
+        else:
+            for radio in radios:
+                layout.addWidget(make_radio(radio))
+            if horizontal:
+                layout.addStretch(1)
         group.idToggled.connect(lambda _i, _on: self.changed.emit())
 
         def get():
@@ -1083,6 +1103,22 @@ class LanguagesPanelScript(QObject):
         return result
 
 
+def jshint_version_text(path):
+    """pref-syntax-checking.js's version note for a custom jshint.js."""
+    if not path:
+        return ""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(512).decode("latin-1")
+    except FileNotFoundError:
+        return "No such file"
+    except OSError as exc:
+        return f"Trying to get version: {exc}"
+    m = (re.search(r"(?:^|\n)\s*//\s*(\d\d\d\d-\d\d-\d\d)", head)
+         or re.search(r"(?:^|\n)\s*(?://|/\*)[\s!]*([\d.]+)", head))
+    return f"Selected Version: {m.group(1) if m else 'Unknown'}"
+
+
 class SyntaxCheckingPanelScript(QObject):
     """pref-syntax-checking.js: the language list (on the current view's
     language) picks the deck page: the language's own, or that of the
@@ -1109,9 +1145,16 @@ class SyntaxCheckingPanelScript(QObject):
         use = panel.elements.get("editUseLinting")
         if use is not None:
             use.toggled.connect(self.update_enabling)
+        e = panel.elements
+        if e.get("lintWithJSHint") is not None:
+            e["lintWithJSHint"].toggled.connect(self.update_jshint)
+        if isinstance(e.get("jshint_linter_specific"), QLineEdit):
+            e["jshint_linter_specific"].textChanged.connect(self.jshint_linter_changed)
 
     def loaded(self):
         self.hook_browse_buttons()
+        self.update_jshint()
+        self.jshint_version()
         language = self.panel.current_language
         if self.langlist is not None and language:
             self.langlist.setValue(language)
@@ -1126,6 +1169,32 @@ class SyntaxCheckingPanelScript(QObject):
             binding = next((b for b in self.panel.bindings if b.widget is widget), None)
             if widget is not None and (binding is None or binding.supported):
                 widget.setEnabled(on)
+
+    def update_jshint(self, *_args):
+        """doWarningEnabling for lintWithJSHint: its options follow it."""
+        e = self.panel.elements
+        check, box = e.get("lintWithJSHint"), e.get("jshintPrefsVbox")
+        if check is not None and box is not None:
+            box.setVisible(check.isChecked())
+        if check is not None and e.get("jshintOptions") is not None:
+            e["jshintOptions"].setEnabled(check.isChecked())
+
+    def jshint_linter_changed(self, text):
+        """handleChangedJSLinter: a path picks the custom jshint.js."""
+        e = self.panel.elements
+        radio = e.get("jshint_specific_linter" if text else "jshint_default_linter")
+        if radio is not None:
+            radio.setChecked(True)
+        self.jshint_version()
+
+    def jshint_version(self):
+        """updateJSLinter_selectedVersionField: the custom jshint.js's
+        version, from its first 512 bytes."""
+        e = self.panel.elements
+        edit, label = e.get("jshint_linter_specific"), e.get("jshint_linter_specific_version")
+        if not isinstance(edit, QLineEdit) or not isinstance(label, QLabel):
+            return
+        label.setText(jshint_version_text(edit.text()))
 
     def hook_browse_buttons(self):
         """The Browse buttons (loadPylintRcfile, browseForESLinter,
