@@ -114,6 +114,7 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 WORKSPACE_PREF = "ui.workspace"
 
 ACCESSKEYS_PREF = "keybindingDisableAccesskeys"
+FIND_IN_VIEW_PREF = "find_in_view"
 
 # The global prefs the Python code intelligence gets (_send_catalog_selections).
 CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
@@ -151,6 +152,26 @@ def _fetch_url(url, timeout):
     import urllib.request
     with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 (http(s) only)
         return response.read()
+
+
+class FindResultsView(QWidget):
+    """ko.open.findResults: the Find Results widget, taken from its pane
+    (`taken`: take_widget's tuple), shown as a view."""
+
+    # What main_window's tab loops read from editors.
+    filepath = None
+    toolbox_item = None
+    tab_title = "Find Results"
+
+    def __init__(self, pane, taken):
+        super().__init__()
+        self.setObjectName("view-findresults")
+        self.pane = pane
+        self.taken = taken
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(taken[1])
+        taken[1].show()
 
 
 class MainWindow(QMainWindow):
@@ -1619,6 +1640,7 @@ class MainWindow(QMainWindow):
             QWidget.setFocus(editor)
 
     def _build_find_results(self):
+        self._find_results_tab = None  # FindResultsView, with find_in_view
         self._all_find_hits = []  # unfiltered, so the filter box can re-apply without re-searching
 
         self._results_filter_edit = QLineEdit()
@@ -2080,8 +2102,25 @@ class MainWindow(QMainWindow):
             self._results_filter_edit.clear()  # also triggers _apply_find_results_filter
         else:
             self._apply_find_results_filter("")
-        self.pane_with("findresults_tabpanel").show_widget("findresults_tabpanel")
+        self._show_find_results()
         self.status_bar.showMessage(f"{len(hits)} match(es) found", 5000)
+
+    def _show_find_results(self):
+        """findResultsTab.create: the Find Results widget in the bottom
+        pane, or with find_in_view ("Open find results as file tabs") as
+        a tab among the views (createWithView)."""
+        tab = self._find_results_tab
+        if get_global_prefs().get(FIND_IN_VIEW_PREF, False):
+            if tab is None:
+                pane = self.pane_with("findresults_tabpanel")
+                tab = self._find_results_tab = FindResultsView(pane, pane.take_widget("findresults_tabpanel"))
+                index = self.tabs.addTab(tab, icons.icon("search"), FindResultsView.tab_title)
+                self._add_tab_close_button(tab, index)
+            self._make_view_current(tab)
+            return
+        if tab is not None:
+            self._close_tab(self.tabs.indexOf(tab))
+        self.pane_with("findresults_tabpanel").show_widget("findresults_tabpanel")
 
     def _apply_find_results_filter(self, text):
         self._results_view.clear()
@@ -4833,6 +4872,16 @@ class MainWindow(QMainWindow):
         if index < 0:
             return False
         widget = self.tabs.widget(index)
+        if widget is self._find_results_tab:
+            # The results go back to the bottom pane, out of sight.
+            label, results, glyph, _visible = widget.taken
+            self.tabs.removeTab(index)
+            widget.pane.add_widget("findresults_tabpanel", label, results, glyph, visible=False)
+            self._find_results_tab = None
+            widget.deleteLater()
+            if self.tabs.count() == 0:
+                self.open_quickstart()
+            return True
         # views-editor.p.xml close: hookPreFileClose for the document's
         # last view.
         last_view = isinstance(widget, CodeEditor) and not self._doc_peers(widget)

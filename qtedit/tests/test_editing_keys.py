@@ -158,3 +158,43 @@ class AccesskeysTestCase(unittest.TestCase):
             window.close_without_asking()
             window.deleteLater()
             _app.processEvents()
+
+
+class FindResultsInViewTestCase(unittest.TestCase):
+    """find_in_view: "Open find results as file tabs"."""
+
+    def setUp(self):
+        from qtedit.prefs import get_global_prefs
+        self.prefs = get_global_prefs()
+        self.prefs.set("find_in_view", True)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "a.txt")
+        with open(self.path, "w") as f:
+            f.write("one\n")
+        self.window = MainWindow(restore=False)
+
+    def tearDown(self):
+        self.prefs.set("find_in_view", False)
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+        self.tmp.cleanup()
+
+    def test_tab_and_back(self):
+        from qtedit.main_window import FindResultsView
+        window = self.window
+        window._on_find_in_files_hits([FileHit(self.path, 1, 0, "one", 0, 3)])
+        view = window.tabs.currentWidget()
+        self.assertIsInstance(view, FindResultsView)
+        self.assertNotIn("findresults_tabpanel", window.bottom_pane.widget_ids())
+        self.assertEqual(view.findChild(type(window._results_view)), window._results_view)
+        self.assertEqual(window._results_view.topLevelItemCount(), 1)
+        window._on_find_in_files_hits([])  # the same tab again
+        self.assertEqual([w for w in (window.tabs.widget(i) for i in range(window.tabs.count()))
+                          if isinstance(w, FindResultsView)], [view])
+        window._close_tab(window.tabs.indexOf(view))
+        self.assertIn("findresults_tabpanel", window.bottom_pane.widget_ids())
+        self.assertIsNone(window._find_results_tab)
+        self.prefs.set("find_in_view", False)
+        window._on_find_in_files_hits([FileHit(self.path, 1, 0, "one", 0, 3)])
+        self.assertEqual(window.bottom_pane.current_widget_id(), "findresults_tabpanel")
