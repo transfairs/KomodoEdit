@@ -1,0 +1,161 @@
+"""places.multiple_project_view: several open projects, one current
+(projectManager._projects, project_places.js)."""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+
+from qtedit import windows  # noqa: E402
+from qtedit.main_window import MULTIPLE_PROJECTS_PREF, MainWindow  # noqa: E402
+from qtedit.prefs import get_global_prefs  # noqa: E402
+from qtedit.projects import model as project_model  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+
+class _Base(unittest.TestCase):
+    multiple = True
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        prefs = get_global_prefs()
+        prefs.set(MULTIPLE_PROJECTS_PREF, self.multiple)
+        self.addCleanup(prefs.delete, MULTIPLE_PROJECTS_PREF)
+        self.paths = {}
+        for name in ("alpha", "beta"):
+            folder = os.path.join(self.tmp.name, name)
+            os.makedirs(folder)
+            with open(os.path.join(folder, f"{name}.txt"), "w") as f:
+                f.write(name)
+            path = os.path.join(folder, f"{name}.komodoproject")
+            project = project_model.create_project(path, name)
+            project_model.set_project_pref(project, "tabWidth", 3 if name == "alpha" else 5)
+            project_model.save_project(project)
+            self.paths[name] = path
+        self.window = MainWindow(restore=False)
+
+    def tearDown(self):
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def open(self, name):
+        self.assertTrue(self.window.open_project_path(self.paths[name], skip_recent_open=True))
+
+    def names(self):
+        return [p.name for p in self.window.open_projects()]
+
+
+class SingleProjectViewTestCase(_Base):
+    multiple = False
+
+    def test_opening_closes_the_current_one(self):
+        self.open("alpha")
+        self.open("beta")
+        self.assertEqual(self.names(), ["beta"])
+        self.assertEqual(self.window.current_project().name, "beta")
+        model = self.window._places.projects_tree.model()
+        rows = [model.item(i).text() for i in range(model.rowCount())]
+        self.assertEqual(rows[0], "beta")
+        self.assertIn("alpha", rows[1:])  # a recent project
+
+    def test_cancelled_close_keeps_it(self):
+        self.open("alpha")
+        with mock.patch.object(self.window, "close_project", return_value=False):
+            self.assertFalse(self.window.open_project_path(self.paths["beta"], skip_recent_open=True))
+        self.assertEqual(self.names(), ["alpha"])
+
+
+class MultipleProjectViewTestCase(_Base):
+    def test_open_several(self):
+        self.open("alpha")
+        self.open("beta")
+        self.assertEqual(self.names(), ["alpha", "beta"])
+        self.assertEqual(self.window.current_project().name, "beta")
+        tree = self.window._places.projects_tree
+        self.assertEqual(tree.objectName(), "placesSubpanelProjects_MPV")
+        model = tree.model()
+        self.assertEqual([model.item(i).text() for i in range(model.rowCount())], ["alpha", "beta"])
+        self.assertEqual([model.item(i).font().bold() for i in range(model.rowCount())], [False, True])
+        # Opening an open one makes it current.
+        self.open("alpha")
+        self.assertEqual(self.names(), ["beta", "alpha"])
+        self.assertEqual(self.window.current_project().name, "alpha")
+
+    def test_make_current_and_close(self):
+        self.open("alpha")
+        self.open("beta")
+        alpha = self.window.open_projects()[0]
+        self.window.make_current_project(alpha)
+        self.assertIs(self.window.current_project(), alpha)
+        self.assertEqual(self.window._project_prefs.get("tabWidth"), 3)
+        self.assertTrue(self.window.close_project(project=alpha))
+        self.assertEqual(self.names(), ["beta"])
+        self.assertEqual(self.window.current_project().name, "beta")
+
+    def test_each_project_prefs_for_its_files(self):
+        self.open("alpha")
+        self.open("beta")
+        alpha_file = os.path.join(os.path.dirname(self.paths["alpha"]), "alpha.txt")
+        beta_file = os.path.join(os.path.dirname(self.paths["beta"]), "beta.txt")
+        self.assertEqual(self.window._prefs_parent_for(alpha_file).get("tabWidth"), 3)
+        self.assertEqual(self.window._prefs_parent_for(beta_file).get("tabWidth"), 5)
+        self.assertIs(self.window._prefs_parent_for(os.path.join(self.tmp.name, "x.txt")),
+                      get_global_prefs())
+
+    def test_close_all(self):
+        self.open("alpha")
+        self.open("beta")
+        self.window._komodo_commands()["cmd_closeAllProjects"].run()
+        self.assertEqual(self.names(), [])
+        self.assertIsNone(self.window.current_project())
+
+    def test_toolbox_has_every_project(self):
+        self.open("alpha")
+        self.open("beta")
+        model = self.window._toolbox_view.model()
+        labels = [model.item(i).text() for i in range(model.rowCount())]
+        self.assertEqual(labels[:2], ["alpha", "beta"])
+
+    def test_switch_to_single_keeps_current(self):
+        self.open("alpha")
+        self.open("beta")
+        get_global_prefs().set(MULTIPLE_PROJECTS_PREF, False)
+        self.assertEqual(self.names(), ["beta"])
+        self.assertEqual(self.window._places.projects_tree.objectName(), "placesSubpanelProjects_SPV")
+
+    def test_workspace(self):
+        self.open("alpha")
+        self.open("beta")
+        saved = {}
+        with mock.patch.object(windows, "save", lambda _p, num, state, _r: saved.update(state)):
+            self.window._save_open_files(restore_on_restart=True)
+        self.assertEqual(saved["opened_projects"], [os.path.abspath(p) for p in
+                                                    (self.paths["alpha"], self.paths["beta"])])
+        self.assertEqual(saved["current_project"], os.path.abspath(self.paths["beta"]))
+        other = MainWindow(restore=False)
+        self.addCleanup(other.deleteLater)
+        self.addCleanup(other.close_without_asking)
+        with mock.patch.object(windows, "workspaces", return_value={7: saved}):
+            other._restore_window_workspace(7)
+        self.assertEqual([p.name for p in other.open_projects()], ["alpha", "beta"])
+        self.assertEqual(other.current_project().name, "beta")
+
+    def test_context_menu_of_other_project(self):
+        self.open("alpha")
+        self.open("beta")
+        tree = self.window._places.projects_tree
+        rect = tree.visualRect(tree.model().index(0, 0))
+        actions = []
+
+        class Menu(QMenu):
+            def exec(self, *_args):
+                actions.extend(a.text() for a in self.actions())
+        with mock.patch("qtedit.main_window.QMenu", Menu):
+            self.window._show_project_context_menu(rect.center())
+        self.assertEqual(actions, ["Show Project in Places", "Make Active Project", "Close Project"])

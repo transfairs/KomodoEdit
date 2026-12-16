@@ -63,6 +63,7 @@ SUPPORTED_PREFS = {
     "mruFileSize", "mruProjectSize",
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "ui.classic.toolbar",  # toolbar.KomodoToolbar.apply_prefs
+    "places.multiple_project_view",  # main_window.multiple_project_view
     "find_in_view",  # main_window._show_find_results
     "isearchKeysToEditor",  # incremental_search.IncrementalSearchBar.eventFilter
     "notify_use_opacity", "notify_use_animations",  # notify.Notifier

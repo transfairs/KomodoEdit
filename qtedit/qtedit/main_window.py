@@ -117,6 +117,7 @@ APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128
 WORKSPACE_PREF = "ui.workspace"
 
 ACCESSKEYS_PREF = "keybindingDisableAccesskeys"
+MULTIPLE_PROJECTS_PREF = "places.multiple_project_view"
 FIND_IN_VIEW_PREF = "find_in_view"
 
 # The global prefs the Python code intelligence gets (_send_catalog_selections).
@@ -461,6 +462,8 @@ class MainWindow(QMainWindow):
             self._apply_keybindings()
         elif name == ACCESSKEYS_PREF:
             self._apply_accesskeys()
+        elif name == MULTIPLE_PROJECTS_PREF and hasattr(self, "_places"):
+            self._multiple_projects_pref_changed()
         elif name in CODEINTEL_PREFS and hasattr(self, "codeintel"):
             self._send_catalog_selections()
         elif name in (toolbar_module.CLASSIC_PREF, toolbar_module.NOTIFICATION_PREF,
@@ -774,7 +777,7 @@ class MainWindow(QMainWindow):
             "cmd_newProject": Command(self.new_project),
             "createKoLangExtProject": Command(self._create_ext_gen_project),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
-            "cmd_closeAllProjects": Command(self.close_project, enabled=has_project),
+            "cmd_closeAllProjects": Command(self.close_all_projects, enabled=has_project),
             "cmd_saveProject": Command(self._save_project, enabled=self._project_dirty),
             "cmd_revertProject": Command(self._revert_project, enabled=self._project_dirty),
             "cmd_saveProjectAs": Command(self._save_project_as, enabled=has_project),
@@ -2193,7 +2196,8 @@ class MainWindow(QMainWindow):
     def _build_places(self, place=None):
         """modules/places: the Places widget, first in the left pane. The
         place is `place`, else the last one, else the home directory."""
-        self._project = None
+        self._project = None  # the current (active) project
+        self._projects = []  # the open projects (places.multiple_project_view)
         self._places_undo = None  # (from, to) of the last move in Places
         prefs = get_global_prefs()
         self._places = PlacesPanel(prefs)
@@ -2483,55 +2487,76 @@ class MainWindow(QMainWindow):
 
     def _show_project_tree(self):
         """project_places_SPV.rebuildView: the current project with its
-        contents, then the recent projects that aren't open."""
+        contents, then the recent projects that aren't open. With several
+        projects open (project_places.js, placesSubpanelProjects_MPV)
+        every open project with its contents, the current one bold, and
+        no recent ones."""
         model = QStandardItemModel(self)
         root = model.invisibleRootItem()
-        current = os.path.abspath(self._project.path) if self._project is not None else None
         project_icon = icons.icon("archive")
-        if self._project is not None:
-            item = QStandardItem(project_icon, self._project.name)
-            font = item.font()
-            font.setBold(True)  # .recentProjectsTree(projectActive)
-            item.setFont(font)
-            item.setToolTip(current)
-            item.setData(current, PROJECT_PATH_ROLE)
-            item.setEditable(False)
-            contents = build_project_model(self._project, self._git_status_map())
-            while contents.rowCount():
-                item.appendRow(contents.takeRow(0))
-            root.appendRow(item)
-        for path in mru.entries(get_global_prefs(), mru.PROJECT_LIST):
-            if os.path.abspath(path) == current:
-                continue
-            name = os.path.splitext(os.path.basename(path))[0]
-            item = QStandardItem(project_icon, name)
+        multiple = self.multiple_project_view()
+        shown = list(self._projects) if multiple else ([self._project] if self._project is not None else [])
+        for project in shown:
+            path = os.path.abspath(project.path)
+            item = QStandardItem(project_icon, project.name)
+            if project is self._project:
+                font = item.font()
+                font.setBold(True)  # .recentProjectsTree(projectActive)
+                item.setFont(font)
             item.setToolTip(path)
             item.setData(path, PROJECT_PATH_ROLE)
             item.setEditable(False)
+            contents = build_project_model(project, self._git_status_map(project))
+            while contents.rowCount():
+                item.appendRow(contents.takeRow(0))
             root.appendRow(item)
-        self._places.projects_tree.setModel(model)
+        if not multiple:
+            current = os.path.abspath(self._project.path) if self._project is not None else None
+            for path in mru.entries(get_global_prefs(), mru.PROJECT_LIST):
+                if os.path.abspath(path) == current:
+                    continue
+                name = os.path.splitext(os.path.basename(path))[0]
+                item = QStandardItem(project_icon, name)
+                item.setToolTip(path)
+                item.setData(path, PROJECT_PATH_ROLE)
+                item.setEditable(False)
+                root.appendRow(item)
+        tree = self._places.projects_tree
+        tree.setModel(model)
+        tree.setObjectName("placesSubpanelProjects_MPV" if multiple else "placesSubpanelProjects_SPV")
         self._places.project = self._project
-        if self._project is not None:
-            self._places.projects_tree.expand(model.index(0, 0))
+        for row, project in enumerate(shown):
+            if project is self._project or not multiple:
+                tree.expand(model.index(row, 0))
 
-    def _git_status_map(self):
-        if self._project is None or not vcs.is_git_repo(self._project.base_dir):
+    def _project_for_index(self, index):
+        """The open project a projects tree row belongs to, or None (a
+        recent project's row)."""
+        while index.isValid() and index.parent().isValid():
+            index = index.parent()
+        path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
+        return self._open_project_at(path) if path else None
+
+    def _git_status_map(self, project=None):
+        project = project or self._project
+        if project is None or not vcs.is_git_repo(project.base_dir):
             return {}
         return {
             s.path: f"{s.index_code}{s.worktree_code}"
-            for s in vcs.git_status(self._project.base_dir)
+            for s in vcs.git_status(project.base_dir)
         }
 
     def _on_project_tree_double_clicked(self, index):
         project_path = index.data(PROJECT_PATH_ROLE)
         if project_path:
-            if self._project is None or os.path.abspath(self._project.path) != project_path:
+            if self._open_project_at(project_path) is None:
                 self.open_project_path(project_path)
             return
         if not index.data(IS_FILE_ROLE):
             return  # a folder/group row -- let the view's expand/collapse handle it
+        project = self._project_for_index(index) or self._project
         node = index.data(NODE_ROLE)
-        self.open_file(os.path.join(self._project.base_dir, node.url))
+        self.open_file(os.path.join(project.base_dir, node.url))
 
     def places_drop(self, sources, target, copying):
         """places.js _finishDrop and finishFileCopyOperation: move (or
@@ -2957,9 +2982,9 @@ class MainWindow(QMainWindow):
         if not path.endswith(project_model.PROJECT_EXTENSION):
             path += project_model.PROJECT_EXTENSION
         name = os.path.splitext(os.path.basename(path))[0]
-        self._project = project_model.create_project(path, name)
-        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
-        self._project_opened()
+        if not self._close_for_single_project_view():
+            return None
+        self._add_project(project_model.create_project(path, name))
         return self._project
 
     def _load_template_menu_items(self, menu):
@@ -2998,14 +3023,14 @@ class MainWindow(QMainWindow):
             return None
         if not path.endswith(project_model.PROJECT_EXTENSION):
             path += project_model.PROJECT_EXTENSION
+        if not self._close_for_single_project_view():
+            return None
         try:
             project, tools = project_templates.create_project(template_path, path)
         except (OSError, project_templates.TemplateError) as exc:
             alert(get_global_prefs(), f"Could not create the project: {exc}", parent=self)
             return None
-        self._project = project
-        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
-        self._project_opened()
+        self._add_project(project)
         oncreate = tools.get(project_templates.ONCREATE)
         if oncreate is not None:
             item = next((i for i in toolbox_model.scan_toolbox(os.path.dirname(oncreate)).items
@@ -3048,7 +3073,14 @@ class MainWindow(QMainWindow):
         """ko.projects.open: unless `skip_recent_open` (a workspace being
         restored brings its own files), offer to reopen the files last
         open in the project (open_recent_files_on_project_open); Cancel
-        leaves the project unopened."""
+        leaves the project unopened. An open project becomes the current
+        one; with a single project view the current one closes first."""
+        already = self._open_project_at(path)
+        if already is not None:
+            self.make_current_project(already)
+            return True
+        if not self._close_for_single_project_view():
+            return False
         try:
             project = project_model.load_project(path)
         except OSError as exc:
@@ -3062,39 +3094,111 @@ class MainWindow(QMainWindow):
             if answer == "Cancel":
                 return False
             reopen = answer == "Yes"
-        self._project = project
-        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
-        self._project_opened(restore=reopen)
+        self._add_project(project, restore=reopen)
         return True
+
+    # Several open projects (projectManager._projects) ----------------------
+
+    def multiple_project_view(self):
+        """places.multiple_project_view: several projects open at once,
+        one of them current."""
+        return bool(get_global_prefs().get(MULTIPLE_PROJECTS_PREF))
+
+    def open_projects(self):
+        """projectManager.getAllProjects."""
+        return list(self._projects)
+
+    def _open_project_at(self, path):
+        path = os.path.abspath(path)
+        return next((p for p in self._projects if os.path.abspath(p.path) == path), None)
+
+    def _close_for_single_project_view(self):
+        """projectManager.open: a single project view closes the current
+        project before another opens; False if that was cancelled."""
+        if self.multiple_project_view() or self._project is None:
+            return True
+        return self.close_project()
+
+    def _add_project(self, project, restore=False):
+        """projectManager._addProject: open, current, in the MRU."""
+        if self.multiple_project_view():
+            self._projects.append(project)
+        else:
+            self._projects = [project]
+        self._project = project
+        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(project.path))
+        self._project_opened(restore=restore)
+
+    def make_current_project(self, project):
+        """projectManager.setCurrentProject ("Make Active Project"): its
+        prefs, toolbox and source control become the current ones."""
+        if project is self._project or project not in self._projects:
+            return
+        self._projects.remove(project)
+        self._projects.append(project)  # the most recently current last
+        self._project = project
+        self._setup_project_prefs()
+        self._show_project_tree()
+        self._refresh_toolbox()
+        self._refresh_vcs()
+
+    def close_all_projects(self):
+        """cmd_closeAllProjects; False if one was not closed."""
+        for project in reversed(list(self._projects)):
+            if not self.close_project(project=project):
+                return False
+        return True
+
+    def _multiple_projects_pref_changed(self):
+        """projectManager.switchProjectView. Komodo closed every project
+        and reopened those the other view had open; here a single
+        project view keeps just the current project, and a multiple one
+        starts with it."""
+        if not self.multiple_project_view():
+            for project in [p for p in self._projects if p is not self._project]:
+                self._save_session_of(project)
+                self._projects.remove(project)
+                mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(project.path))
+            self._setup_project_prefs()
+            self._refresh_toolbox()
+        self._show_project_tree()
 
     # The preference chain (koDocumentBase._setupPreferenceChain) -------
 
-    def _project_prefs_changed(self, name):
-        project = self._project
-        if project is not None and project_model.set_project_pref(
-                project, name, self._project_prefs.get(name) if self._project_prefs.has_local(name) else None):
+    @staticmethod
+    def _project_prefs_changed(project, prefs, name):
+        if project_model.set_project_pref(project, name, prefs.get(name) if prefs.has_local(name) else None):
             project.dirty = True
 
     def _setup_project_prefs(self):
-        """The current project's prefs, under the global ones; every view
-        of a file in the project inherits from them."""
-        old = getattr(self, "_project_prefs", None)
-        if old is not None:
-            old.changed.disconnect(self._project_prefs_changed)
+        """Each open project's prefs, under the global ones; every view of
+        a file in a project inherits from them (the current project's
+        first). _project_prefs are the current project's."""
+        for project, prefs in getattr(self, "_all_project_prefs", []):
+            try:
+                prefs.changed.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+        self._all_project_prefs = []
         self._project_prefs = None
-        if self._project is not None:
+        ordered = ([self._project] if self._project is not None else []) + [
+            p for p in reversed(self._projects) if p is not self._project]
+        for project in ordered:
             prefs = PrefSet(get_global_prefs())
-            prefs._values.update(project_model.project_prefs(self._project))
-            prefs.changed.connect(self._project_prefs_changed)
-            self._project_prefs = prefs
+            prefs._values.update(project_model.project_prefs(project))
+            prefs.changed.connect(lambda name, pr=project, ps=prefs: self._project_prefs_changed(pr, ps, name))
+            self._all_project_prefs.append((project, prefs))
+            if project is self._project:
+                self._project_prefs = prefs
         for editor in self._all_code_editors():
             editor.prefs.set_parent(self._prefs_parent_for(editor.filepath))
 
     def _prefs_parent_for(self, path):
         """koPartService.getEffectivePrefsForURL, else the global prefs."""
-        prefs = getattr(self, "_project_prefs", None)
-        if prefs is not None and path and project_model.contains_path(self._project, path):
-            return prefs
+        if path:
+            for project, prefs in getattr(self, "_all_project_prefs", []):
+                if project_model.contains_path(project, path):
+                    return prefs
         return get_global_prefs()
 
     def _attach_file_prefs(self, editor, path):
@@ -3139,7 +3243,9 @@ class MainWindow(QMainWindow):
         """projectManager.revertProject: reload it from disk."""
         if self._project is None:
             return
-        self._project = project_model.load_project(self._project.path)
+        reloaded = project_model.load_project(self._project.path)
+        self._projects[self._projects.index(self._project)] = reloaded
+        self._project = reloaded
         self._setup_project_prefs()
         self._show_project_tree()
 
@@ -3228,20 +3334,23 @@ class MainWindow(QMainWindow):
             project_model.install_samples(os.path.join(config_dir, "samples"))
         self.open_project_path(path)
 
-    def close_project(self, closing_window=False):
-        """projectManager.closeProject: unless the window is closing, offer
-        to close the project's open files (close_all_files_on_project_close),
-        saving the modified ones the user picks. False if cancelled."""
-        if self._project is None:
+    def close_project(self, closing_window=False, project=None):
+        """projectManager.closeProject (the current project unless
+        `project`): unless the window is closing, offer to close the
+        project's open files (close_all_files_on_project_close), saving
+        the modified ones the user picks. The most recently current of
+        the other open projects becomes current. False if cancelled."""
+        project = project or self._project
+        if project is None or project not in self._projects:
             return True
-        self._save_session()
+        self._save_session_of(project)
         if not closing_window:
             editors = [e for e in self._all_code_editors()
-                       if e.filepath and project_model.contains_path(self._project, e.filepath)]
+                       if e.filepath and project_model.contains_path(project, e.filepath)]
             if editors:
                 answer = yes_no_cancel(
                     get_global_prefs(), "Would you like Komodo to close the opened files from the current project "
-                    f"({self._project.name})?", "No", do_not_ask_pref="close_all_files_on_project_close", parent=self)
+                    f"({project.name})?", "No", do_not_ask_pref="close_all_files_on_project_close", parent=self)
                 if answer == "Cancel":
                     return False
                 if answer == "Yes":
@@ -3249,7 +3358,10 @@ class MainWindow(QMainWindow):
                         return False
                     for editor in editors:
                         self._close_tab(self.tabs.indexOf(editor), offer_to_save=False)
-        self._project = None
+        self._projects.remove(project)
+        mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(project.path))
+        if project is self._project:
+            self._project = self._projects[-1] if self._projects else None
         self._setup_project_prefs()
         self._show_project_tree()
         self._refresh_toolbox()
@@ -3261,11 +3373,21 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         index = tree.indexAt(pos)
         project_path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
-        if project_path and (self._project is None
-                             or os.path.abspath(self._project.path) != project_path):
+        if project_path and self._open_project_at(project_path) is None:
             # placesSubpanelProjectsContextMenu: an unopened project.
             menu.addAction("Open Project").triggered.connect(
                 lambda: self.open_project_path(project_path))
+            menu.exec(tree.viewport().mapToGlobal(pos))
+            return
+        clicked = self._project_for_index(index)
+        if clicked is not None and clicked is not self._project:
+            # placesSubpanelProjectsContextMenu_MPV for another open project.
+            menu.addAction("Show Project in Places").triggered.connect(
+                lambda: self._places.set_place(project_model.import_dir(clicked)))
+            menu.addAction("Make Active Project").triggered.connect(
+                lambda: self.make_current_project(clicked))
+            menu.addAction(icons.icon("close"), "Close Project").triggered.connect(
+                lambda: self.close_project(project=clicked))
             menu.exec(tree.viewport().mapToGlobal(pos))
             return
         if self._project is None:
@@ -3363,10 +3485,19 @@ class MainWindow(QMainWindow):
         self.bottom_pane.add_widget("klint_tabpanel", "Syntax Checking Status", self._klint, "circle-code")
 
     def _refresh_toolbox(self):
+        """The global toolbox with the current project's tools; with
+        several projects open, every open project's (toolbox2
+        addProject), under the project's name."""
         project_toolbox_root = None
         if self._project is not None:
             project_toolbox_root = os.path.join(self._project.base_dir, ".komodotools")
             os.makedirs(project_toolbox_root, exist_ok=True)
+        if len(self._projects) > 1:
+            project_toolbox_root = []
+            for project in self._projects:
+                tools = os.path.join(project.base_dir, ".komodotools")
+                os.makedirs(tools, exist_ok=True)
+                project_toolbox_root.append((project.name, tools))
         self._toolbox_view.setModel(
             build_toolbox_model(self._toolbox_root, project_toolbox_root)
         )
@@ -4119,8 +4250,8 @@ class MainWindow(QMainWindow):
         addons.manager().window_closed(self)
         for path in reversed(self._open_file_paths()):
             mru.add(get_global_prefs(), mru.FILE_LIST, os.path.abspath(path))
-        if self._project is not None:
-            self._save_session()
+        for project in self._projects:
+            self._save_session_of(project)
         for sess in list(self._debug_sessions.values()):
             if sess.is_running():
                 sess.stop()
@@ -4158,14 +4289,23 @@ class MainWindow(QMainWindow):
                     break
 
     def _save_session(self):
+        self._save_session_of(self._project)
+
+    def _save_session_of(self, project):
+        """saveProjectViewState: the files open for `project` (with several
+        projects open, those belonging to it; else every open file)."""
         open_files = [
             self.tabs.widget(i).filepath
             for i in range(self.tabs.count())
             if self.tabs.widget(i).filepath
         ]
+        if len(self._projects) > 1:
+            open_files = [f for f in open_files if project_model.contains_path(project, f)]
         current = self._editor()
         active_file = current.filepath if current is not None else None
-        session.save_session(self._session_path, self._project.path, open_files, active_file)
+        if active_file not in open_files:
+            active_file = None
+        session.save_session(self._session_path, project.path, open_files, active_file)
 
     def _build_tab_strip_buttons(self):
         """scrolltabs.xml#tabs-scrollable: after the tabs come the
@@ -4319,6 +4459,9 @@ class MainWindow(QMainWindow):
         }
         if self._project is not None:
             state["current_project"] = os.path.abspath(self._project.path)
+        if self._projects:
+            # projectManager.getState: opened_projects_v7.
+            state["opened_projects"] = [os.path.abspath(p.path) for p in self._projects]
         windows.save(get_global_prefs(), self.window_num, state, restore_on_restart)
 
     @staticmethod
@@ -4342,6 +4485,10 @@ class MainWindow(QMainWindow):
         if coordinates and coordinates.get("maximized"):
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         project_path = state.get("current_project")
+        if self.multiple_project_view():
+            for path in state.get("opened_projects") or []:
+                if path != project_path and os.path.isfile(path):
+                    self.open_project_path(path, skip_recent_open=True)
         if project_path and os.path.isfile(project_path):
             self.open_project_path(project_path, skip_recent_open=True)
         restored = self._restore_open_files(state)

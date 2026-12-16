@@ -19,7 +19,8 @@ def build_toolbox_model(root_path, project_toolbox_root=None):
     already represents it.
 
     If `project_toolbox_root` is given (a project's .komodotools
-    directory), its contents are shown as an additional top-level "Project
+    directory, or a list of (label, directory) for several open
+    projects), its contents are shown as an additional top-level "Project
     Tools" folder ahead of the global items -- matching legacy Komodo's
     additive-section behavior (koIToolbox2HTreeView.addProject) rather than
     replacing the global toolbox. Reuses the same FOLDER_PATH_ROLE/
@@ -34,12 +35,14 @@ def build_toolbox_model(root_path, project_toolbox_root=None):
     if project_toolbox_root is not None:
         style = QApplication.instance().style()
         dir_icon = style.standardIcon(QStyle.StandardPixmap.SP_DirIcon)
-        project_folder = scan_toolbox(project_toolbox_root)
-        project_item = QStandardItem(dir_icon, "Project Tools")
-        project_item.setEditable(False)
-        project_item.setData(project_toolbox_root, FOLDER_PATH_ROLE)
-        root_item.appendRow(project_item)
-        _populate(project_item, project_folder)
+        roots = ([("Project Tools", project_toolbox_root)] if isinstance(project_toolbox_root, str)
+                 else project_toolbox_root)
+        for label, path in roots:
+            project_item = QStandardItem(dir_icon, label)
+            project_item.setEditable(False)
+            project_item.setData(path, FOLDER_PATH_ROLE)
+            root_item.appendRow(project_item)
+            _populate(project_item, scan_toolbox(path))
 
     folder = scan_toolbox(root_path)
     _populate(root_item, folder)
