@@ -2032,7 +2032,10 @@ class MainWindow(QMainWindow):
 
     def _on_find_in_files_hits(self, hits):
         self._all_find_hits = hits
-        self._results_filter_edit.clear()  # also triggers _apply_find_results_filter
+        if self._results_filter_edit.text():
+            self._results_filter_edit.clear()  # also triggers _apply_find_results_filter
+        else:
+            self._apply_find_results_filter("")
         self.pane_with("findresults_tabpanel").show_widget("findresults_tabpanel")
         self.status_bar.showMessage(f"{len(hits)} match(es) found", 5000)
 
