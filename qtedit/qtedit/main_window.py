@@ -148,7 +148,7 @@ OPEN_FILES_PREF = windows.PREF
 # ko.widgets.unload's layout: {pane id: [widget ids]}.
 COMMANDO_SCOPES = ("scope-combined", "scope-combined-toolscmds", "scope-files",
                    "scope-openfiles", "scope-commands", "scope-tools", "scope-bookmarks",
-                   "scope-packages")
+                   "scope-shell", "scope-packages")
 PANE_LAYOUT_PREF = "ui.paneLayout"
 WORKSPACE_DEFAULTS = {
     "workspace_left_area": {"collapsed": True, "size": 200},

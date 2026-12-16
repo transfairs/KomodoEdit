@@ -1,11 +1,11 @@
 """Commando's scopes: scope_combined (Everything, Tools and Commands),
-scope_files, scope_openfiles and scope_commands."""
+scope_files, scope_openfiles, scope_commands and scope_shell."""
 import os
 import re
 import threading
 import xml.etree.ElementTree as ET
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from qtedit import addons_ui, icons, keybindings
 from qtedit.commando import Result, Scope
@@ -225,6 +225,104 @@ class CommandsScope:
         c.hide()
         for result in selected:
             QTimer.singleShot(0, c.window, lambda command=result.id: c.window._run_command_id(command))
+
+
+# -- scope_shell --------------------------------------------------------
+
+SHELL_OUTPUT_PREF = "commando_shell_output"
+SHELL_HISTORY_PREF = "commando_shell_history"
+SHELL_HISTORY_SIZE = 20
+SHELL_HUD = "hud"
+SHELL_HUD_LINES = 40  # within commando_search_max_results (50)
+
+
+class ShellScope:
+    """scope-shell: Komodo IDE's Shell scope (not in Komodo's open
+    source), rebuilt from what Edit kept of it: the pref page's "Default
+    Shell Output" (commando_shell_output: the HUD, the Command Output
+    pane, a terminal or nothing) and Everything leaving it out. The
+    query is a shell command run in the project's (else the places')
+    directory; the commands run last are offered again."""
+
+    def __init__(self):
+        self.output = None  # (command, lines) shown in the HUD
+        self.process = None
+
+    def _history(self, c):
+        return [h for h in (c.prefs.get(SHELL_HISTORY_PREF) or []) if isinstance(h, str)]
+
+    def _remember(self, c, command):
+        history = [command] + [h for h in self._history(c) if h != command]
+        c.prefs.set(SHELL_HISTORY_PREF, history[:SHELL_HISTORY_SIZE])
+
+    def search(self, c, query, uuid, done):
+        cwd, prefix = _current_dir(c.window)
+        command = query.strip()
+        results = []
+        if command:
+            results.append(Result(id=command, name=command, description=cwd, description_prefix=prefix,
+                                  icon=icons.fugue("terminal"), scope="scope-shell", allow_expand=False,
+                                  weight=100))
+        if self.output is not None and command == self.output[0]:
+            # The HUD: the last lines of its output, which do nothing
+            # when selected (Commando keeps non_interact rows only alone).
+            for n, line in enumerate(self.output[1][-SHELL_HUD_LINES:] or ["(no output)"]):
+                results.append(Result(id=f"output:{n}", name=line or " ", scope="scope-shell",
+                                      allow_expand=False, data={"output": True}))
+        else:
+            words = command.lower().split()
+            for old in self._history(c):
+                if old != command and all(w in old.lower() for w in words):
+                    results.append(Result(id=old, name=old, description="history",
+                                          icon=icons.fugue("clock-history"), scope="scope-shell",
+                                          allow_expand=False))
+        if results:
+            c.render_results(results, uuid, no_delay=True)
+        done()
+
+    def select(self, c, selected):
+        result = selected[0]
+        if result.data.get("output"):
+            return
+        command = result.id
+        cwd, _prefix = _current_dir(c.window)
+        self._remember(c, command)
+        how = c.prefs.get(SHELL_OUTPUT_PREF) or SHELL_HUD
+        if how != SHELL_HUD:
+            from qtedit import run
+            c.hide()
+            run_in = {run.NEW_CONSOLE: run.NEW_CONSOLE, run.NO_CONSOLE: run.NO_CONSOLE}.get(
+                how, run.OUTPUT_WINDOW)
+            c.window._runner.command(command, cwd=cwd, runIn=run_in,
+                                     openOutputWindow=run_in == run.OUTPUT_WINDOW, name=command)
+            return
+        self.run_in_hud(c, command, cwd)
+
+    def run_in_hud(self, c, command, cwd):
+        """The output in Commando itself, the command kept in the box."""
+        if self.process is not None:
+            self.process.kill()
+        process = QProcess(c)
+        process.setWorkingDirectory(cwd)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process = process
+        self.output = (command, ["Running..."])
+        c.search(command, no_delay=True)
+
+        def finished(code, _status):
+            if self.process is not process:
+                return
+            text = bytes(process.readAll()).decode("utf-8", "replace")
+            lines = text.rstrip("\n").split("\n") if text else []
+            if code:
+                lines.append(f"(exit code {code})")
+            self.output = (command, lines)
+            self.process = None
+            if c.isVisible():
+                c.search(command, no_delay=True)
+        process.finished.connect(finished)
+        shell = os.environ.get("SHELL") or "/bin/sh"
+        process.start(shell, ["-c", command])
 
 
 # -- scope_files --------------------------------------------------------
@@ -823,5 +921,7 @@ def default_scopes():
               description="Run your toolbox items (snippets, userscripts, etc)"),
         Scope("scope-bookmarks", "Bookmarks", BookmarksScope(), ("fontawesome", "star"),
               description="Navigate through your code bookmarks"),
+        Scope("scope-shell", "Shell", ShellScope(), ("fontawesome", "terminal"),
+              description="Run shell commands"),
         addons_ui.packages_scope(),
     ]

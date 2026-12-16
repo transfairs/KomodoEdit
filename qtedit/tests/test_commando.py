@@ -76,6 +76,16 @@ class FakeWindow(QWidget):
     def invoke_tool(self, item):
         self.ran.append(item.name)
 
+    @property
+    def _runner(self):
+        window = self
+
+        class Runner:
+            def command(self, command, **options):
+                window.ran.append((command, options["cwd"], options["runIn"]))
+                return True
+        return Runner()
+
 
 class HelpersTestCase(unittest.TestCase):
     def test_match_score_needs_every_word(self):
@@ -193,8 +203,8 @@ class CommandoTestCase(unittest.TestCase):
         self.assertEqual(self.c.scope.id, "scope-combined")
         self.c.show_commando()
         self.assertTrue(wait_for(lambda: self.names() == ["Bookmarks", "Commands", "Files", "Open Files",
-                                                          "Packages", "Tools"]))
-        self.assertEqual([r.accesskey for r in self.c._rendered], ["B", "C", "F", "O", "P", "T"])
+                                                          "Packages", "Shell", "Tools"]))
+        self.assertEqual([r.accesskey for r in self.c._rendered], ["B", "C", "F", "O", "P", "S", "T"])
 
     def test_selecting_a_scope_result_selects_the_scope(self):
         self.c.show_commando()
@@ -267,9 +277,9 @@ class CommandoTestCase(unittest.TestCase):
 
     def test_navigation_wraps(self):
         self.c.show_commando()
-        wait_for(lambda: len(self.c._rendered) == 6)
+        wait_for(lambda: len(self.c._rendered) == 7)
         self.key(Qt.Key.Key_Up)
-        self.assertEqual(self.c.results.currentRow(), 5)
+        self.assertEqual(self.c.results.currentRow(), 6)
         self.key(Qt.Key.Key_Down)
         self.assertEqual(self.c.results.currentRow(), 0)
         self.key(Qt.Key.Key_Down)
@@ -324,6 +334,37 @@ class CommandoTestCase(unittest.TestCase):
         self.key(Qt.Key.Key_Return)
         self.assertIsNone(self.c.subscope)
         self.assertEqual(self.c.tip_label.text(), 'Moving: "src", expand a folder to paste it')
+
+    def test_shell_scope_output_in_the_hud(self):
+        self.c.show_commando("scope-shell")
+        self.c.search("echo hello; echo world")
+        self.assertTrue(wait_for(lambda: self.names() == ["echo hello; echo world"]))
+        self.assertEqual(self.c._rendered[0].description, self.root)
+        self.key(Qt.Key.Key_Return)
+        self.assertTrue(wait_for(lambda: self.names()[1:] == ["hello", "world"]))
+        self.assertTrue(self.c.isVisible())
+        self.assertEqual(self.prefs.get("commando_shell_history"), ["echo hello; echo world"])
+        # Run before: offered again.
+        self.c.search("ech")
+        self.assertTrue(wait_for(lambda: self.names() == ["ech", "echo hello; echo world"]))
+        self.c.search("false")
+        self.assertTrue(wait_for(lambda: self.names() == ["false"]))
+        self.key(Qt.Key.Key_Return)
+        self.assertTrue(wait_for(lambda: self.names()[1:] == ["(exit code 1)"]))
+
+    def test_shell_scope_output_elsewhere(self):
+        from qtedit import run
+        for pref, run_in in (("command-output-window", run.OUTPUT_WINDOW),
+                             ("new-console", run.NEW_CONSOLE), ("no-console", run.NO_CONSOLE)):
+            self.window.ran.clear()
+            self.prefs.set("commando_shell_output", pref)
+            self.c.show_commando("scope-shell")
+            self.c.search("make all")
+            self.assertTrue(wait_for(lambda: self.names()[:1] == ["make all"]))
+            self.c.results.setCurrentRow(0)
+            self.key(Qt.Key.Key_Return)
+            self.assertFalse(self.c.isVisible())
+            self.assertEqual(self.window.ran, [("make all", self.root, run_in)])
 
     def test_toggle_hides(self):
         self.c.toggle()
