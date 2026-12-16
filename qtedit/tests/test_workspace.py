@@ -7,7 +7,10 @@ from PySide6.QtCore import QMimeData, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, WIDGET_MIME, KoPane  # noqa: E402
+from PySide6.QtWidgets import QBoxLayout, QTabBar  # noqa: E402
+
+from qtedit.workspace import (TYPE_HORIZONTAL, TYPE_ICONS, TYPE_SIDEBAR, TYPE_VERTICAL,  # noqa: E402
+                              WIDGET_MIME, KoPane)
 
 _app = QApplication.instance() or QApplication([])
 
@@ -55,6 +58,43 @@ class KoPaneTestCase(unittest.TestCase):
         self.assertEqual(dropped, ["placesViewbox"])
         self.bottom.set_customizing(False)
         self.assertFalse(self.bottom.acceptDrops())
+
+    def test_tab_styles(self):
+        """ko-pane[type]: icon tabs; labels without icons on the side
+        panes, with icons on the bottom one; vertical tabs on the outer
+        edge; a sidebar's label and widget list."""
+        tabs = self.left._tabs
+        self.assertEqual(tabs.tabText(0), "")
+        self.left.set_type(TYPE_HORIZONTAL)
+        self.assertEqual(tabs.tabText(0), "Places")
+        self.assertTrue(tabs.tabIcon(0).isNull())
+        self.assertFalse(self.bottom._tabs.tabIcon(0).isNull())
+        self.left.set_type(TYPE_VERTICAL)
+        self.assertEqual(tabs.shape(), QTabBar.Shape.RoundedWest)
+        self.assertEqual(self.left._layout.direction(), QBoxLayout.Direction.LeftToRight)
+        right = KoPane("workspace_right_area", TYPE_VERTICAL)
+        self.addCleanup(right.deleteLater)
+        self.assertEqual(right._tabs.shape(), QTabBar.Shape.RoundedEast)
+        self.assertEqual(right._layout.direction(), QBoxLayout.Direction.RightToLeft)
+        self.left.set_type(TYPE_SIDEBAR)
+        self.assertTrue(tabs.isHidden())
+        self.assertFalse(self.left._sidebar.isHidden())
+        self.assertEqual(self.left._sidebar.label.text(), "Places")
+        self.left.set_widget_visible("scc-widget", True)
+        self.left._sidebar._fill_menu()
+        actions = self.left._sidebar.menu.actions()
+        self.assertEqual([(a.text(), a.isChecked()) for a in actions], [("Places", True), ("Git", False)])
+        actions[1].trigger()
+        self.assertEqual(self.left.current_widget_id(), "scc-widget")
+        self.assertEqual(self.left._sidebar.label.text(), "Git")
+        self.left.set_label("scc-widget", "Git (main)")
+        self.assertEqual(self.left._sidebar.label.text(), "Git (main)")
+        self.left.set_type(TYPE_ICONS)
+        self.assertFalse(tabs.isHidden())
+        self.assertEqual(tabs.shape(), QTabBar.Shape.RoundedNorth)
+        self.assertEqual(tabs.tabText(1), "")
+        self.left.set_type("bogus")
+        self.assertEqual(self.left.pane_type(), TYPE_ICONS)
 
 
 if __name__ == "__main__":

@@ -16,18 +16,30 @@ import os
 import zipfile
 
 from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen, QRawFont
+from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPainter, QPen, QRawFont
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QSplitter, QStackedWidget, QStyle, QStyleOptionTab,
-                               QStylePainter, QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSplitter,
+                               QStackedWidget, QStyle, QStyleOptionTab, QStylePainter, QTabBar,
+                               QToolButton, QWidget)
 
 from qtedit import icons
 from qtedit.skin.css import komodo_stylesheet
 
-# Pane layout types (ko-pane[type=...]) as persisted by Komodo's xulstore:
-# side panes default to icon-only tabs, the bottom pane to icon + label.
+# Pane layout types (ko-pane[type=...], the ui.tabs.sidepanes.*.layout
+# prefs): side panes default to icon-only tabs, the bottom pane to icon +
+# label. "vertical" has rotated labels along the pane's outer edge,
+# "sidebar" the current widget's name with a list of the others.
 TYPE_ICONS = "icons"
 TYPE_HORIZONTAL = "horizontal"
+TYPE_VERTICAL = "vertical"
+TYPE_SIDEBAR = "sidebar"
+TYPES = (TYPE_SIDEBAR, TYPE_VERTICAL, TYPE_HORIZONTAL, TYPE_ICONS)
+# The pref per pane (uilayout.setTabPaneLayout).
+LAYOUT_PREFS = {
+    "workspace_left_area": "ui.tabs.sidepanes.left.layout",
+    "workspace_right_area": "ui.tabs.sidepanes.right.layout",
+    "workspace_bottom_area": "ui.tabs.sidepanes.bottom.layout",
+}
 
 
 ICON_GLYPH_PX = 14  # tab[widget="..."] { font-size: 14px }
@@ -285,6 +297,56 @@ class _DropTarget(QWidget):
         self._press = None
 
 
+class SidebarHeader(QWidget):
+    """scrolltabs.xml's tabs-droplist, the tab strip of a "sidebar" pane:
+    the current widget's name and a button listing the pane's widgets
+    (checked: the current one) to switch to."""
+
+    def __init__(self, pane):
+        super().__init__()
+        self.pane = pane
+        self.setObjectName("koSidebarTabs")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.label = QLabel()
+        self.label.setObjectName("koSidebarLabel")
+        self.button = QToolButton()
+        self.button.setObjectName("tabs-list")
+        self.button.setAutoRaise(True)
+        self.button.setToolTip("List all tabs")
+        self.button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.button.setIcon(icons.glyph(icons.css_glyph(
+            komodo_stylesheet().value(".tabs-select-button > .toolbarbutton-icon-box:before", "content")
+            or '"\\e01c"')))
+        self.menu = QMenu(self.button)
+        self.menu.aboutToShow.connect(self._fill_menu)
+        self.button.setMenu(self.menu)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.label, 1)
+        layout.addWidget(self.button)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setHeight(max(hint.height(), self.pane._tabs._file_tab_height()))
+        return hint
+
+    def update_label(self):
+        widget_id = self.pane.current_widget_id()
+        labels = dict(self.pane.visible_widgets())
+        self.label.setText(labels.get(widget_id, ""))
+
+    def _fill_menu(self):
+        """getTabList: a checkbox item per widget."""
+        self.menu.clear()
+        current = self.pane.current_widget_id()
+        for widget_id, label in self.pane.visible_widgets():
+            action = self.menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(widget_id == current)
+            action.triggered.connect(lambda _checked=False, w=widget_id: self.pane.show_widget(w))
+
+
 class KoPane(QWidget):
     # A widget dragged onto this pane while customizing: its id.
     widget_dropped = Signal(str)
@@ -300,10 +362,14 @@ class KoPane(QWidget):
         self.drag_status = None  # ko-pane-drag-status: None, "waiting", "dragover"
         self._drop_target = None
 
+        self._position = {"workspace_left_area": "left", "workspace_right_area": "right"}.get(
+            pane_id, "bottom")
+        self._labels = []  # per tab
         self._tabs = KoPaneTabBar(pane_type)
         self._tabs.pane = self
         self._tabs.setProperty("koTabs", True)
         self._tabs.setProperty("koPaneType", pane_type)
+        self._tabs.setProperty("koPanePosition", self._position)
         self._tabs.setDrawBase(False)
         self._tabs.setDocumentMode(True)
         # ko-pane[type="icons"] tab { -moz-box-flex: 1 }: icon tabs share
@@ -313,20 +379,86 @@ class KoPane(QWidget):
         self._tabs.currentChanged.connect(self._on_tab_changed)
 
         self._stack = QStackedWidget()
+        self._sidebar = SidebarHeader(self)
+        self._sidebar.hide()
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self._tabs)
-        layout.addWidget(self._stack, 1)
+        # tabs over the widgets; vertical tabs beside them, on the
+        # window's outer edge (#workspace_right_area[type="vertical"]
+        # .pane-container's reversed direction).
+        self._tab_box = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self._tab_box.setContentsMargins(0, 0, 0, 0)
+        self._tab_box.setSpacing(0)
+        self._tab_box.addWidget(self._tabs)
+        self._tab_box.addStretch(0)
+        self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        self._layout.addWidget(self._sidebar)
+        self._layout.addLayout(self._tab_box)
+        self._layout.addWidget(self._stack, 1)
+        if pane_type != TYPE_ICONS:
+            self.set_type(pane_type)
+
+    def pane_type(self):
+        return self._type
+
+    def set_type(self, pane_type):
+        """uilayout._setTabPaneLayoutForTabbox: switch the tab style."""
+        if pane_type not in TYPES:
+            return
+        self._type = pane_type
+        vertical = pane_type == TYPE_VERTICAL
+        tabs = self._tabs
+        tabs._icons = pane_type == TYPE_ICONS
+        tabs.setProperty("koPaneType", pane_type)
+        if vertical:
+            # rotation 270 on the left (and bottom), 90 on the right
+            right = self._position == "right"
+            tabs.setShape(QTabBar.Shape.RoundedEast if right else QTabBar.Shape.RoundedWest)
+            self._layout.setDirection(QBoxLayout.Direction.RightToLeft if right
+                                      else QBoxLayout.Direction.LeftToRight)
+            self._tab_box.setDirection(QBoxLayout.Direction.TopToBottom)
+            self._tab_box.setStretch(1, 1)
+            # setShape keeps the horizontal policy: the bar's whole length
+            # would become the pane's minimum height.
+            tabs.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        else:
+            tabs.setShape(QTabBar.Shape.RoundedNorth)
+            tabs.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self._layout.setDirection(QBoxLayout.Direction.TopToBottom)
+            self._tab_box.setStretch(1, 0)
+        tabs.setVisible(pane_type != TYPE_SIDEBAR)
+        self._sidebar.setVisible(pane_type == TYPE_SIDEBAR)
+        for index, label in enumerate(self._labels):
+            self._style_tab(index, label)
+        tabs.style().unpolish(tabs)
+        tabs.style().polish(tabs)
+        tabs.updateGeometry()
+        self._sidebar.update_label()
+
+    def _style_tab(self, index, label):
+        """The tab's text and icon for the pane type: icon panes only the
+        glyph; side panes' other types only the label (`:not([type=
+        "icons"]) tab:before { display: none }`), the bottom pane both."""
+        self._tabs.setTabText(index, "" if self._type == TYPE_ICONS else label)
+        side = self._position != "bottom"
+        if side and self._type != TYPE_ICONS:
+            self._tabs.setTabIcon(index, QIcon())
+        else:
+            widget_id = self._ids[index]
+            self._tabs.setTabIcon(index, widget_glyph(widget_id, self._fallbacks.get(widget_id)))
 
     def add_widget(self, widget_id, label, widget, glyph_fallback=None, visible=True):
         """Add a ko-widget tab. Hidden (visible=False) widgets keep their
         tab slot and appear via show_widget(), like Komodo's debug session
         and find results widgets that only exist while in use."""
-        icon = widget_glyph(widget_id, glyph_fallback)
-        text = "" if self._type == TYPE_ICONS else label
-        index = self._tabs.addTab(icon, text)
+        # The bookkeeping first: adding the first tab selects it.
+        index = self._tabs.count()
+        self._ids.insert(index, widget_id)
+        self._fallbacks[widget_id] = glyph_fallback
+        self._labels.insert(index, label)
+        self._tabs.addTab("")
+        self._style_tab(index, label)
         self._tabs.set_glyph(index, widget_id, glyph_fallback)
         self._tabs.setTabToolTip(index, label)
         if not visible:
@@ -334,8 +466,7 @@ class KoPane(QWidget):
             # tab leaves the bar laid out at zero height (Qt 6.10).
             self._tabs.setTabVisible(index, False)
         self._stack.addWidget(widget)
-        self._ids.append(widget_id)
-        self._fallbacks[widget_id] = glyph_fallback
+        self._sidebar.update_label()
         return index
 
     def widget_ids(self):
@@ -350,7 +481,9 @@ class KoPane(QWidget):
         visible = self._tabs.isTabVisible(index)
         self._stack.removeWidget(widget)
         self._ids.pop(index)
+        self._labels.pop(index)
         self._tabs.removeTab(index)
+        self._sidebar.update_label()
         return label, widget, self._fallbacks.pop(widget_id, None), visible
 
     # Customizing (the customizing property and the drag handlers) ------
@@ -428,8 +561,10 @@ class KoPane(QWidget):
     def set_label(self, widget_id, label):
         index = self._ids.index(widget_id)
         self._tabs.setTabToolTip(index, label)
+        self._labels[index] = label
         if self._type != TYPE_ICONS:
             self._tabs.setTabText(index, label)
+        self._sidebar.update_label()
 
     def set_widget(self, widget_id, widget):
         """Replace a tab's content widget (e.g. a panel rebuilt for a new
@@ -463,7 +598,7 @@ class KoPane(QWidget):
 
     def current_widget_id(self):
         index = self._tabs.currentIndex()
-        return self._ids[index] if index >= 0 else None
+        return self._ids[index] if 0 <= index < len(self._ids) else None
 
     def toggle(self):
         self.setVisible(not self.isVisible())
@@ -471,6 +606,7 @@ class KoPane(QWidget):
     def _on_tab_changed(self, index):
         if index >= 0:
             self._stack.setCurrentIndex(index)
+        self._sidebar.update_label()
 
 
 def make_splitter(orientation, object_name):

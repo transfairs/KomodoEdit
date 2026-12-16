@@ -95,7 +95,7 @@ from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
 from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
 from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
-from qtedit.workspace import TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
+from qtedit.workspace import LAYOUT_PREFS, TYPE_HORIZONTAL, TYPE_ICONS, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
 from qtedit.toolbox.macro_dialog import MacroPropertiesDialog
@@ -323,6 +323,7 @@ class MainWindow(QMainWindow):
         self._panes = {
             pane.objectName(): pane for pane in (self.left_pane, self.right_pane, self.bottom_pane)
         }
+        self._apply_pane_layouts()
 
         editor_box = QWidget()
         editor_box.setObjectName("komodo-editor-vbox-inner")
@@ -486,9 +487,21 @@ class MainWindow(QMainWindow):
             self._multiple_projects_pref_changed()
         elif name in CODEINTEL_PREFS and hasattr(self, "codeintel"):
             self._send_catalog_selections()
+        elif name in LAYOUT_PREFS.values() and hasattr(self, "_panes"):
+            self._apply_pane_layouts(name)
         elif name in (toolbar_module.CLASSIC_PREF, toolbar_module.NOTIFICATION_PREF,
                       toolbar_module.MODE_PREF) and getattr(self, "_toolbar", None) is not None:
             self._toolbar.apply_prefs()
+
+    def _apply_pane_layouts(self, name=None):
+        """uilayout.setTabPaneLayout: each pane's tab style from its
+        ui.tabs.sidepanes.*.layout pref."""
+        prefs = get_global_prefs()
+        for pane_id, pref in LAYOUT_PREFS.items():
+            if name in (None, pref):
+                pane_type = prefs.get(pref)
+                if pane_type:
+                    self._panes[pane_id].set_type(pane_type)
 
     def _apply_accesskeys(self):
         """uilayout _updateAccesskeys: keybindingDisableAccesskeys takes

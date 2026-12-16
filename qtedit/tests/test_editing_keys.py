@@ -160,6 +160,27 @@ class AccesskeysTestCase(unittest.TestCase):
             _app.processEvents()
 
 
+class PaneLayoutTestCase(unittest.TestCase):
+    def test_layout_prefs_switch_the_panes(self):
+        """uilayout's ui.tabs.sidepanes.*.layout observer."""
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+        window = MainWindow(restore=False)
+        try:
+            self.assertEqual(window.left_pane.pane_type(), "icons")
+            prefs.set("ui.tabs.sidepanes.left.layout", "vertical")
+            prefs.set("ui.tabs.sidepanes.bottom.layout", "sidebar")
+            self.assertEqual(window.left_pane.pane_type(), "vertical")
+            self.assertEqual(window.bottom_pane.pane_type(), "sidebar")
+            self.assertEqual(window.right_pane.pane_type(), "icons")
+        finally:
+            prefs.set("ui.tabs.sidepanes.left.layout", "icons")
+            prefs.set("ui.tabs.sidepanes.bottom.layout", "horizontal")
+            window.close_without_asking()
+            window.deleteLater()
+            _app.processEvents()
+
+
 class FindResultsInViewTestCase(unittest.TestCase):
     """find_in_view: "Open find results as file tabs"."""
 

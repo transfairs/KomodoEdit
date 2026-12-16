@@ -119,6 +119,15 @@ def build_qss(rem_px, line_px):
                           - _px(tab_selected["border-bottom"].split()[0], rem_px))
 
     icon_tab = rule('#komodo_main ko-pane[type="icons"] tab')
+    # Vertical pane tabs: a contrast strip with a line on the inner edge;
+    # the selected tab's underline moves to that edge.
+    vertical_tabs = rule('#komodo_main ko-pane[type="vertical"] tabs')
+    vertical_tab = rule('#komodo_main ko-pane[type="vertical"] tab')
+    vertical_left = rule('#komodo_main ko-pane[type="vertical"]#workspace_left_area tabs')
+    vertical_left_selected = rule('#komodo_main ko-pane[type="vertical"]#workspace_left_area tab[selected]')
+    vertical_right = rule('#komodo_main ko-pane[type="vertical"]#workspace_right_area tabs')
+    vertical_right_selected = rule('#komodo_main ko-pane[type="vertical"]#workspace_right_area tab[selected]')
+    select_button = rule(".tabs-select-button > .toolbarbutton-icon-box:before")
 
     # Classic statusbar mode (ui.classic.statusbar) overrides the base rule.
     statusbar = {
@@ -240,6 +249,56 @@ QTabBar[koTabs="true"]::tab:selected {{
 }}
 QTabBar[koPaneType="icons"]::tab {{
     padding: {_box(icon_tab["padding"], rem_px)};
+}}
+QTabBar[koPaneType="vertical"] {{
+    background: {vertical_tabs["background"]};
+    border: 0;
+}}
+QTabBar[koPaneType="vertical"][koPanePosition="left"],
+QTabBar[koPaneType="vertical"][koPanePosition="bottom"] {{
+    border-right: {vertical_left["border-right"]};
+}}
+QTabBar[koPaneType="vertical"][koPanePosition="right"] {{
+    border-left: {vertical_right["border-left"]};
+}}
+QTabBar[koPaneType="vertical"]::tab {{
+    border: 0;
+    padding: {_box(vertical_tab["padding"], rem_px)};
+    min-height: 0;
+    min-width: 0;
+    max-width: none;
+}}
+QTabBar[koPaneType="vertical"]::tab:left {{
+    padding-left: 4px;
+    padding-right: 4px;
+    margin-right: 1px;
+    border-right: 2px solid transparent;
+}}
+QTabBar[koPaneType="vertical"]::tab:right {{
+    padding-left: 4px;
+    padding-right: 4px;
+    margin-left: 1px;
+    border-left: 2px solid transparent;
+}}
+QTabBar[koPaneType="vertical"]::tab:left:selected {{
+    border-right: {vertical_left_selected["border-right"].replace(" !important", "")};
+}}
+QTabBar[koPaneType="vertical"]::tab:right:selected {{
+    border-left: {vertical_right_selected["border-left"].replace(" !important", "")};
+}}
+#koSidebarTabs {{
+    border-bottom: {tab_shadow_width}px solid {tab_shadow_color};
+}}
+#koSidebarLabel {{
+    color: {tab["color"]};
+}}
+#koSidebarTabs QToolButton {{
+    color: {select_button["color"]};
+    border: 0;
+    padding: 0 6px;
+}}
+#koSidebarTabs QToolButton::menu-indicator {{
+    image: none;
 }}
 
 QStatusBar {{

@@ -136,6 +136,8 @@ SUPPORTED_PREFS = {
     "editor-scheme",
     # editor.py CodeEditor._apply_font
     "editor-font-defer", "editor-font-size", "editor-line-spacing",
+    # workspace.py KoPane.set_type
+    "ui.tabs.sidepanes.left.layout", "ui.tabs.sidepanes.right.layout", "ui.tabs.sidepanes.bottom.layout",
     # skin/interface.py
     "interface-scheme", "widget-scheme", "link-schemes", "interface-font-defer", "interface-font-size",
     # printing.py
