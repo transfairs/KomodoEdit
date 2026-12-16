@@ -360,6 +360,9 @@ class Breadcrumbs(QWidget):
 
 class EditorStatusBar(QStatusBar):
     open_requested = Signal(str)
+    # ko.statusBar.AddMessage: Komodo 12's statusbar shows no messages,
+    # they go to notify (MainWindow sends them as "status-message").
+    message_sent = Signal(str, int)  # text, timeout (ms, 0: none)
 
     # Measured against Komodo 12.10: the last panel ends 3px before the edge.
     RIGHT_MARGIN = 5
@@ -430,6 +433,22 @@ class EditorStatusBar(QStatusBar):
         menus_layout.addWidget(self._encoding_button)
         menus_layout.addWidget(self._language_button)
         self.addPermanentWidget(menus)
+
+    _message = ""
+
+    def showMessage(self, text, timeout=0):
+        self._message = text or ""
+        if text:
+            self.message_sent.emit(text, timeout)
+        self.messageChanged.emit(self._message)
+
+    def currentMessage(self):
+        return self._message
+
+    def clearMessage(self):
+        if self._message:
+            self._message = ""
+            self.messageChanged.emit("")
 
     def _fill_encoding_menu(self, menu, items):
         """ko.widgets.getEncodingPopup: the encodings, by category."""

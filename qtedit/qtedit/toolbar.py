@@ -146,51 +146,137 @@ def icon_for(button, size=16):
 
 
 class NotificationBox(QFrame):
-    """#notification-widget: a white box in the middle of the toolbar
-    that shows the latest status message (notify.js from "widget")."""
+    """#notification-widget: a white box in the middle of the toolbar.
+    Without a notification it shows its default text (#notification-
+    widget-default); notify.Notifier shows its "widget" notifications in
+    it (#tpl-notify-widget: icon, text in the priority's color, undo, the
+    menu). The notification icon at the end toggles the Notifications
+    widget."""
+
+    clicked = Signal()
+    notifications_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("notification-widget-textbox")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 0, 8, 0)
+        layout.setSpacing(0)
+        self.icon = QLabel()
+        self.icon.hide()
         self.label = QLabel("")
         self.label.setObjectName("notification-widget-text")
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.undo_button = self._button("undo")
+        self.menu_button = self._button("menu > .box-inherit")
+        self.menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.notifications_button = self._button("notification-icon")
+        self.notifications_button.setToolTip("Notifications")
+        self.notifications_button.clicked.connect(self.notifications_requested)
+        layout.addWidget(self.icon)
         layout.addWidget(self.label, 1)
+        for button in (self.undo_button, self.menu_button, self.notifications_button):
+            layout.addWidget(button)
+        self.undo_button.hide()
+        self.menu_button.hide()
         self.setFixedHeight(32)
         self.setMinimumWidth(120)
         textbox = "#notification-widget #notification-widget-textbox"
         label = f'#komodo_main {textbox} label[anonid="notification-widget-text"]'
-        from qtedit.skin import qss
-        font_size = _css(label, "font-size", "1.2rem")
-        font_px = round(float(font_size[:-3]) * qss.rem_px()) if font_size.endswith("rem") else 14
+        self._color = _css(label, "color", "#28282e")
+        self._font_px = self._rem_px(_css(label, "font-size", "1.2rem"), 14)
+        self._small_px = self._rem_px(_css(label + ".small", "font-size", "0.9rem"), 11)
         self.setStyleSheet(
             f"QFrame#notification-widget-textbox {{ background: {_css(textbox, 'background', '#ffffff')};"
             f" border-radius: {_css(textbox, 'border-radius', '2px')}; }}"
-            f" QLabel {{ color: {_css(label, 'color', '#28282e')}; background: transparent;"
-            f" font-size: {font_px}px; }}")
+            " QToolButton { background: transparent; border: 0; padding: 0; margin: 0 2px; }"
+            " QToolButton::menu-indicator { image: none; width: 0; }")
+        self._notif = None
+        self._on_click = None
+        self._set_label_style(self._color, self._font_px)
+        self._set_icon_color(self._color)
 
-    clicked = Signal()
+    @staticmethod
+    def _rem_px(size, default):
+        from qtedit.skin import qss
+        return round(float(size[:-3]) * qss.rem_px()) if size.endswith("rem") else default
+
+    def _button(self, selector):
+        button = QToolButton(self)
+        button.setObjectName(selector.split()[0])
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button._glyph = icons.css_glyph(
+            _css(f"#notification-widget-textbox button.{selector}:before", "content", '"?"'))
+        return button
+
+    def _set_icon_color(self, color):
+        for button in (self.undo_button, self.menu_button, self.notifications_button):
+            button.setIcon(icons.glyph(button._glyph, 16, QColor(color)))
+
+    def _set_label_style(self, color, font_px):
+        self.label.setStyleSheet(f"color: {color}; background: transparent; font-size: {font_px}px;"
+                                 " margin: 0 8px;")
 
     _default_text = ""
 
     def set_default_text(self, text):
         """#notification-widget-default-text: shown while there is no
-        message (Commando sets "Go to Anything")."""
+        notification (Commando sets "Go to Anything")."""
         self._default_text = text
-        if not self.label.text():
+        if self._notif is None:
             self.label.setText(text)
         self.label.setCursor(Qt.CursorShape.IBeamCursor)
 
-    def show_message(self, text):
-        self.label.setText(text or self._default_text)
-        self.label.setToolTip(text)
+    def show_notification(self, notif, menu=None, on_click=None):
+        """#tpl-notify-widget for a notify._Notif."""
+        from qtedit import notify
+        from qtedit.skin.css import load_colors
+        self._notif = notif
+        self._on_click = on_click if notif.command else None
+        color = notify.priority_color(notif.priority, load_colors()) or self._color
+        self._set_label_style(color, self._small_px)
+        self._set_icon_color(color)
+        self.label.setText(notif.message)
+        self.label.setToolTip(notif.message)
+        self.label.setCursor(Qt.CursorShape.PointingHandCursor if notif.command
+                             else Qt.CursorShape.ArrowCursor)
+        if notif.icon:
+            self.icon.setPixmap(icons.ko_svg(*notif.icon, 16, color).pixmap(16, 16))
+        self.icon.setVisible(bool(notif.icon))
+        self.undo_button.setVisible(bool(notif.undo))
+        if notif.undo:
+            try:
+                self.undo_button.clicked.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self.undo_button.clicked.connect(notif.undo)
+        self.menu_button.setMenu(menu)
+        self.menu_button.setVisible(menu is not None)
+
+    def clear_notification(self):
+        self._notif = None
+        self._on_click = None
+        self._set_label_style(self._color, self._font_px)
+        self._set_icon_color(self._color)
+        self.label.setText(self._default_text)
+        self.label.setToolTip("")
+        self.label.setCursor(Qt.CursorShape.IBeamCursor)
+        self.icon.hide()
+        self.undo_button.hide()
+        self.menu_button.hide()
+        self.menu_button.setMenu(None)
+
+    def notification(self):
+        return self._notif
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
+            if self._notif is None:
+                self.clicked.emit()
+            elif self._on_click is not None:
+                self._on_click()
             event.accept()
             return
         super().mousePressEvent(event)

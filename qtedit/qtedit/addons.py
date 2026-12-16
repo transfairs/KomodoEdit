@@ -320,10 +320,13 @@ class Addon:
         window = self.window()
         return window._editor() if window is not None else None
 
-    def notify(self, message, timeout=5000):
-        """notify/notify send: a message in the active window's status bar."""
+    def notify(self, message, timeout=5000, category=None, **opts):
+        """notify/notify send, in the active window (notify.Notifier.send)."""
         window = self.window()
-        if window is not None:
+        notifier = getattr(window, "notifier", None)
+        if notifier is not None:
+            notifier.send(message, category, duration=timeout or None, **opts)
+        elif window is not None:
             window.status_bar.showMessage(message, timeout)
 
     # ko/prefs ------------------------------------------------------------------

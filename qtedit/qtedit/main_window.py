@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
-from qtedit import hyperlinks, klint, view_history
+from qtedit import hyperlinks, klint, notifications_pane, notify, view_history
+from qtedit.notifications_pane import NotificationsWidget
 from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
@@ -1065,8 +1066,14 @@ class MainWindow(QMainWindow):
             "tabPicker": self._fill_tabs_and_sidebars_menu,
         }, parent=self)
         self._toolbar = toolbar
-        self.status_bar.messageChanged.connect(toolbar.notification_box.show_message)
+        self.notifier = notify.Notifier(
+            self, box=lambda: (toolbar.notification_box
+                               if toolbar.notification_box.isVisibleTo(self) else None),
+            area=lambda: self._editor_deck, editor=self._editor)
+        self.status_bar.message_sent.connect(self._status_message)
         toolbar.notification_box.set_default_text("Go to Anything")
+        toolbar.notification_box.notifications_requested.connect(
+            lambda: self.toggle_tab(notifications_pane.WIDGET_ID))
         toolbar.notification_box.clicked.connect(lambda: self.commando().show_commando(quick=True))
         # #unifiedMenuButton: the menus in one popup while the menubar is hidden.
         self._unified_menu = QMenu(self)
@@ -1652,6 +1659,13 @@ class MainWindow(QMainWindow):
     def open_find_bar(self, replace=False, search_in=None, dirs=None):
         self._find_bar.set_editor(self._editor())
         self._find_bar.show_bar(replace=replace, search_in=search_in, dirs=dirs)
+
+    def _status_message(self, text, timeout):
+        """ko.statusBar.AddMessage -> notify.send(msg, "status-message"):
+        the latest replaces the one showing, each gets its own entry in
+        the Notifications widget."""
+        self.notifier.send(text, "status-message", id="status-message", list_id="",
+                           duration=timeout or None)
 
     def _return_focus_to_editor(self):
         editor = self._editor()
@@ -3334,6 +3348,9 @@ class MainWindow(QMainWindow):
         self._output_view = self._run_pane.view  # the debugger's output goes here too
         self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._run_pane)
         self._runner = run.Runner(self, self._run_pane)
+        self._notifications = NotificationsWidget(parent=self)
+        self.bottom_pane.add_widget(notifications_pane.WIDGET_ID, notifications_pane.LABEL,
+                                    self._notifications, "info2")
         # modules/console: the Console widget (position 100, after the
         # Command Output).
         self._console = ConsolePane(self, get_global_prefs())

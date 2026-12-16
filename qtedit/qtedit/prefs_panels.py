@@ -64,6 +64,7 @@ SUPPORTED_PREFS = {
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "find_in_view",  # main_window._show_find_results
     "isearchKeysToEditor",  # incremental_search.IncrementalSearchBar.eventFilter
+    "notify_use_opacity", "notify_use_animations",  # notify.Notifier
     "donotask_restore_workspace", "donotask_action_restore_workspace", "workspace_restory_history",
     "checkDiskFile", "donotask_reload_changed_files", "donotask_action_reload_changed_files",
     "donotask_close_deleted_files", "donotask_action_close_deleted_files",
@@ -2163,6 +2164,78 @@ class WebPanelScript(QObject):
         self.combo.setCurrentIndex(self.combo.count() - 1)
 
 
+class NotifyPanelScript(QObject):
+    """pref-notify.js: for each level of the menulist its categories
+    (notify.categories(), by label) as checkboxes in two columns, checked
+    unless disabled; OK saves the unchecked ones in the level's
+    notify_disabled_categories[_warning|_error], keeping the disabled ids
+    no category lists (codeintel-event...)."""
+
+    BOXES = (("enabled-notifications-vbox", "INFO"),
+             ("enabled-notifications-warning-vbox", "WARNING"),
+             ("enabled-notifications-error-vbox", "ERROR"))
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        from qtedit import notify
+        self.panel = panel
+        self.level = panel.elements.get("level")
+        priorities = {"INFO": notify.P_INFO, "WARNING": notify.P_WARNING, "ERROR": notify.P_ERROR}
+        self.checks = {}  # priority -> {category id: checkbox}
+        self.boxes = {}  # priority -> box widget
+        for box_id, level in self.BOXES:
+            box = panel.elements.get(box_id)
+            if box is None:
+                continue
+            priority = priorities[level]
+            self.boxes[priority] = box
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 4, 0, 0)
+            checks = self.checks[priority] = {}
+            for i, category in enumerate(notify.categories()):
+                check = WrappingCheckBox(category["label"])
+                check.setObjectName(f"category-{category['id']}")
+                check.toggled.connect(panel.changed)
+                grid.addWidget(check, i // 2, i % 2)
+                checks[category["id"]] = check
+            box.layout().insertLayout(0, grid)
+        if self.level is not None:
+            self.level.currentIndexChanged.connect(self.update)
+
+    def _priority(self):
+        from qtedit import notify
+        index = self.level.currentIndex() if self.level is not None else 0
+        return (notify.P_INFO, notify.P_WARNING, notify.P_ERROR)[max(index, 0)]
+
+    def loaded(self):
+        from qtedit import notify
+        for priority, checks in self.checks.items():
+            disabled = notify.disabled_categories(self.panel.prefs, priority)
+            for key, check in checks.items():
+                check.setChecked(key not in disabled)
+        self.update()
+
+    def update(self, *_args):
+        current = self._priority()
+        for priority, box in self.boxes.items():
+            box.setVisible(priority == current)
+
+    def changes(self, prefs):
+        from qtedit import notify
+        result = {}
+        for priority, checks in self.checks.items():
+            disabled = notify.disabled_categories(prefs, priority)
+            wanted = list(disabled)
+            for key, check in checks.items():
+                if not check.isChecked() and key not in wanted:
+                    wanted.append(key)
+                elif check.isChecked() and key in wanted:
+                    wanted.remove(key)
+            if wanted != disabled:
+                result[notify.DISABLED_PREFS[priority]] = wanted
+        return result
+
+
 PANEL_SCRIPTS = {
     "pref-web.xul": WebPanelScript,
     "pref-indentation.xul": IndentationPanelScript,
@@ -2176,5 +2249,6 @@ PANEL_SCRIPTS = {
     "pref-association.xul": AssociationPanelScript,
     "pref-ui.xul": AppearancePanelScript,
     "pref-alllangfonts.xul": ColorSchemePanelScript,
+    "pref-notify.xul": NotifyPanelScript,
     **{name: InterpreterPanelScript for name in InterpreterPanelScript.PAGES},
 }
