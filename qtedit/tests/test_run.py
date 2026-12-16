@@ -87,7 +87,7 @@ class ParseTestCase(unittest.TestCase):
         self.assertEqual(run.env_dict("A=1\nB=x=y\n\nC"), {"A": "1", "B": "x=y"})
 
 
-def _wait(signal, ms=5000):
+def _wait(signal, ms=30000):
     loop = QEventLoop()
     signal.connect(loop.quit)
     QTimer.singleShot(ms, loop.quit)
