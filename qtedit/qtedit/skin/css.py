@@ -126,22 +126,36 @@ def load_colors(path=None):
     Read from the profile-generated colors.less rather than from the CSS,
     since these named roles are what a Qt QPalette needs.
     """
-    path = path or os.path.join(SNAPSHOT_DIR, "colors.less")
+    path = path or os.path.join(_skin_dir, "colors.less")
     with open(path, encoding="utf-8") as f:
         text = _COMMENT_RE.sub("", f.read())
     return {name: value.strip() for name, value in _LESS_VAR_RE.findall(text)}
 
 
 _default = None
+# The compiled skin in use: the snapshot, or interface.py's build for
+# other interface and widget schemes (the same files, other colors).
+_skin_dir = SNAPSHOT_DIR
+COMPILED_FILES = ("global.css", "scrollbars.css", "breadcrumbs.css", "find2.css")
+
+
+def set_skin_dir(path):
+    global _skin_dir, _default
+    if path != _skin_dir:
+        _skin_dir = path
+        _default = None
+
+
+def skin_dir():
+    return _skin_dir
 
 
 def komodo_stylesheet():
     global _default
     if _default is None:
         _default = Stylesheet(
-            os.path.join(SNAPSHOT_DIR, name)
-            for name in (
-                "global.css", "scrollbars.css", "breadcrumbs.css", "find2.css", "findbar.css",
-            )
+            [os.path.join(_skin_dir, name) for name in COMPILED_FILES]
+            # plain CSS, not from the LESS skin
+            + [os.path.join(SNAPSHOT_DIR, "findbar.css")]
         )
     return _default

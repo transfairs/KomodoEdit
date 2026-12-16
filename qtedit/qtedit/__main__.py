@@ -75,7 +75,12 @@ def main():
     # MainWindow -- set both.
     if os.path.isfile(APP_ICON_PATH):
         app.setWindowIcon(QIcon(APP_ICON_PATH))
-    skin.apply(app)
+    from qtedit.prefs import get_global_prefs
+    from qtedit.skin import interface
+    # The interface and widget color schemes and the interface font.
+    interface.activate(get_global_prefs())
+    skin.apply(app, get_global_prefs())
+    interface.watch(app, get_global_prefs())
     from qtedit import startup_wizard
     new_profile = startup_wizard.is_new_profile()
     project_dir = sys.argv[1] if len(sys.argv) > 1 else None
@@ -85,7 +90,6 @@ def main():
     # session, then markClosedWindows for those not reopened.
     from qtedit import windows
     from qtedit.main_window import open_window
-    from qtedit.prefs import get_global_prefs
     if window._restore_allowed():
         loaded = {w.window_num for w in windows.open_windows()}
         for num in windows.to_restore(get_global_prefs()):

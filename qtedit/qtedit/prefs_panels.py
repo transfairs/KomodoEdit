@@ -136,6 +136,8 @@ SUPPORTED_PREFS = {
     "editor-scheme",
     # editor.py CodeEditor._apply_font
     "editor-font-defer", "editor-font-size", "editor-line-spacing",
+    # skin/interface.py
+    "interface-scheme", "widget-scheme", "link-schemes", "interface-font-defer", "interface-font-size",
     # printing.py
     "print_showLineNos", "printHeaderFilepath", "printFooterPageNumber", "printFooterTimeStamp",
     "print_useColor", "print_lineLength", "print_scalingRatio",
@@ -1680,15 +1682,21 @@ class AssociationPanelScript(QObject):
 
 
 class AppearancePanelScript(QObject):
-    """pref-ui.js, the editor parts: the editor color scheme list (in
-    each scheme's colors, dark ones first, Komodo's before the user's)
-    and the font list, which shows the effective family of editor-font
-    and OK saves the chosen one; font, size and spacing are off while
-    the color scheme decides. (Interface and widget schemes, linking
-    them, and the interface font aren't supported: qtedit's chrome is
-    the Komodo skin.)"""
+    """pref-ui.js: the color scheme lists (in each scheme's colors, dark
+    ones first, Komodo's before the user's); "Use the same color scheme
+    for everything" shows the interface scheme in the widget and editor
+    lists and turns them off. The font lists show the effective family
+    of editor-font and interface-font and OK saves the chosen ones; font
+    and size are off while the color scheme decides. Saving applies the
+    interface prefs (skin/interface.py)."""
 
     SCHEME_IDS = ("interface-scheme", "widget-scheme", "editor-scheme")
+    LINKED_IDS = ("widget-scheme", "editor-scheme")
+    # (defer checkbox, font list, the widgets it turns off) per group
+    FONT_GROUPS = (
+        ("editor-font-defer", "editor-font", ("editor-font-size", "editor-line-spacing")),
+        ("interface-font-defer", "interface-font", ("interface-font-size",)),
+    )
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -1698,39 +1706,60 @@ class AppearancePanelScript(QObject):
             combo = e.get(scheme_id)
             if combo is not None and not combo.count():
                 schemes.fill_combo(combo)
-        self.defer = e.get("editor-font-defer")
-        self.font = e.get("editor-font")
-        self.size = e.get("editor-font-size")
-        self.spacing = e.get("editor-line-spacing")
-        if None in (self.defer, self.font, self.size, self.spacing):
-            self.defer = None
-            return
-        self.font.setToolTip("")
-        self.font.fontChosen.connect(lambda _f: panel.changed.emit())
-        self.defer.toggled.connect(self.update_font_state)
+        self.groups = []
+        for defer_id, font_id, other_ids in self.FONT_GROUPS:
+            widgets = [e.get(i) for i in (defer_id, font_id) + other_ids]
+            if None in widgets:
+                continue
+            defer, font = widgets[:2]
+            font.setToolTip("")
+            font.fontChosen.connect(lambda _f: panel.changed.emit())
+            defer.toggled.connect(self.update_font_state)
+            self.groups.append((font_id, defer, font, widgets[2:]))
+        self.link = e.get("link-schemes")
+        self.interface = e.get("interface-scheme")
+        if self.link is not None and self.interface is not None:
+            # The user's commands only, not loading the prefs.
+            self.link.clicked.connect(lambda _checked: self.update_links())
+            self.interface.activated.connect(lambda _i: self.update_links())
 
     def loaded(self):
-        if self.defer is None:
-            return
-        self.font.setValue(effective_font(self.panel.prefs.get("editor-font", "")))
-        interface = self.panel.elements.get("interface-font")
-        if interface is not None:  # shown like Komodo, not supported
-            interface.setValue(effective_font(self.panel.prefs.get("interface-font", "")))
+        for font_id, _defer, font, _others in self.groups:
+            font.setValue(effective_font(self.panel.prefs.get(font_id, "")))
         self.update_font_state()
+        if self.link is not None and self.interface is not None:
+            # pref-ui.js's onload only turns the linked lists off.
+            self.update_links(copy_scheme=False)
 
     def update_font_state(self):
-        on = not self.defer.isChecked()
-        for widget in (self.font, self.size, self.spacing):
-            widget.setEnabled(on)
+        for _font_id, defer, font, others in self.groups:
+            on = defer.isEnabled() and not defer.isChecked()
+            for widget in (font,) + tuple(others):
+                widget.setEnabled(on)
+
+    def update_links(self, copy_scheme=True):
+        """The link-schemes and interface-scheme command handlers."""
+        linked = self.link.isChecked()
+        name = self.interface.currentData()
+        for scheme_id in self.LINKED_IDS:
+            combo = self.panel.elements.get(scheme_id)
+            if combo is None:
+                continue
+            if linked and name and copy_scheme:
+                index = combo.findData(name)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
+            combo.setEnabled(not linked)
 
     def changes(self, prefs):
-        """OnPreferencePageOK: editor-font becomes the shown family."""
-        if self.defer is None:
-            return {}
-        family = self.font.value()
-        if not family or family == effective_font(prefs.get("editor-font", "")):
-            return {}
-        return {"editor-font": family}
+        """OnPreferencePageOK: editor-font and interface-font become the
+        shown families."""
+        result = {}
+        for font_id, _defer, font, _others in self.groups:
+            family = font.value()
+            if family and family != effective_font(prefs.get(font_id, "")):
+                result[font_id] = family
+        return result
 
 
 class ColorSchemePanelScript(QObject):

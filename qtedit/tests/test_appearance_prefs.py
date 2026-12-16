@@ -62,7 +62,7 @@ class AppearancePanelTestCase(unittest.TestCase):
         self.e["editor-font-defer"].setChecked(False)
         self.assertTrue(self.e["editor-font"].isEnabled())
         self.assertTrue(self.e["editor-line-spacing"].isEnabled())
-        self.assertFalse(self.e["interface-font"].isEnabled())  # not supported
+        self.assertFalse(self.e["interface-font"].isEnabled())  # its own defer box
         self.assertEqual(self.dialog.changes(), {"editor-font-defer": False})
 
     def test_choosing_a_font_saves_it(self):
@@ -78,15 +78,59 @@ class AppearancePanelTestCase(unittest.TestCase):
 
     def test_editor_scheme_list(self):
         combo = self.e["editor-scheme"]
+        self.assertTrue(self.e["link-schemes"].isChecked())
+        self.e["link-schemes"].click()  # off, so the editor scheme is its own
         self.assertTrue(combo.isEnabled())
         self.assertEqual(combo.currentData(), "Default")
-        self.assertFalse(self.e["interface-scheme"].isEnabled())  # not supported
         names = [combo.itemData(i) for i in range(combo.count()) if combo.itemData(i)]
         self.assertIn("Monokai", names)
         self.assertLess(names.index("Monokai"), names.index("Classic"))  # dark first
         combo.setCurrentIndex(combo.findData("Monokai"))
         self.dialog.accept()
         self.assertEqual(self.prefs.get("editor-scheme"), "Monokai")
+
+    def test_link_schemes(self):
+        self.assertTrue(self.e["interface-scheme"].isEnabled())
+        self.assertFalse(self.e["widget-scheme"].isEnabled())
+        self.assertFalse(self.e["editor-scheme"].isEnabled())
+        self.e["link-schemes"].click()
+        self.assertTrue(self.e["widget-scheme"].isEnabled())
+        interface = self.e["interface-scheme"]
+        interface.setCurrentIndex(interface.findData("Monokai"))
+        interface.activated.emit(interface.currentIndex())
+        self.assertEqual(self.e["editor-scheme"].currentData(), "Default")  # not linked
+        self.e["link-schemes"].click()
+        self.assertFalse(self.e["editor-scheme"].isEnabled())
+        self.assertEqual(self.e["widget-scheme"].currentData(), "Monokai")
+        self.assertEqual(self.e["editor-scheme"].currentData(), "Monokai")
+        interface.setCurrentIndex(interface.findData("Classic"))
+        interface.activated.emit(interface.currentIndex())
+        self.assertEqual(self.e["editor-scheme"].currentData(), "Classic")
+        self.dialog.accept()
+        for pref in ("interface-scheme", "widget-scheme", "editor-scheme"):
+            self.assertEqual(self.prefs.get(pref), "Classic")
+
+    def test_loading_keeps_differing_schemes(self):
+        prefs = PrefSet()
+        prefs.set("editor-scheme", "Monokai")
+        dialog = PreferencesDialog(prefs=prefs)
+        self.addCleanup(dialog.deleteLater)
+        e = dialog.panel(URL).elements
+        self.assertEqual(e["editor-scheme"].currentData(), "Monokai")
+        self.assertEqual(dialog.changes(), {})
+
+    def test_interface_font(self):
+        self.assertFalse(self.e["interface-font-size"].isEnabled())
+        self.e["interface-font-defer"].setChecked(False)
+        self.assertTrue(self.e["interface-font"].isEnabled())
+        self.assertTrue(self.e["interface-font-size"].isEnabled())
+        family = QFontDatabase.families()[-1]
+        self.e["interface-font"]._choose(family)
+        self.e["interface-font-size"].setCurrentIndex(self.e["interface-font-size"].findData("1.1rem"))
+        self.dialog.accept()
+        self.assertEqual(self.prefs.get("interface-font"), family)
+        self.assertEqual(self.prefs.get("interface-font-size"), "1.1rem")
+        self.assertFalse(self.prefs.get("interface-font-defer"))
 
 
 if __name__ == "__main__":

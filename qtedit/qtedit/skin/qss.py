@@ -666,14 +666,47 @@ _THEMED_FONT_CLASSES = (
 )
 
 
-def apply(app):
+_desktop = None
+
+
+def _desktop_fonts(app):
+    """The desktop's font and its per-class point sizes, as they were
+    before the first apply() (later calls would see qtedit's own)."""
+    global _desktop
+    if _desktop is None:
+        _desktop = (QFont(app.font()),
+                    {name: QApplication.font(name).pointSizeF() for name in _THEMED_FONT_CLASSES})
+    return _desktop
+
+
+def _font_px(font, app):
+    px = font.pixelSize()
+    if px <= 0:
+        px = font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
+    return px
+
+
+def apply(app, prefs=None):
     """Style a QApplication like Komodo. Uses the app font as 1rem, the
-    same way Gecko resolves Komodo's `font: message-box` root font."""
+    same way Gecko resolves Komodo's `font: message-box` root font; the
+    interface font prefs (skin/interface.py) can change its family and
+    size. Can be called again after those prefs change."""
     # Komodo draws its own chrome (-moz-appearance: none throughout), so
     # start from Qt's neutral Fusion style rather than the desktop theme.
     app.setStyle("Fusion")
     app.setPalette(build_palette())
-    ui_font = gecko_ui_font(app.font())
+    desktop_font, themed_sizes = _desktop_fonts(app)
+    ui_font = gecko_ui_font(desktop_font)
+    desktop_px = _font_px(ui_font, app)
+    scale = 1.0
+    if prefs is not None:
+        from qtedit.skin import interface
+        family, px = interface.font_settings(prefs, ui_font.family(), desktop_px)
+        if family:
+            ui_font.setFamilies([family])
+        if abs(px - desktop_px) > 0.01:
+            scale = px / desktop_px
+            ui_font.setPixelSize(max(1, round(px)))
     # The app font keeps default hinting: Scintilla's Qt layer builds every
     # editor font from a default-constructed QFont (= the app font), and
     # full hinting there changes the code text and its line height
@@ -682,9 +715,7 @@ def apply(app):
     app_font = QFont(ui_font)
     app_font.setHintingPreference(QFont.HintingPreference.PreferDefaultHinting)
     app.setFont(app_font)
-    rem_px = ui_font.pixelSize()
-    if rem_px <= 0:
-        rem_px = ui_font.pointSizeF() * app.primaryScreen().logicalDotsPerInch() / 72
+    rem_px = _font_px(ui_font, app)
     global _rem_px
     _rem_px = rem_px
     # Komodo's popup menus and check/radio glyphs, drawn below the
@@ -696,9 +727,13 @@ def apply(app):
     app.setStyleSheet(build_qss(rem_px, QFontMetrics(ui_font).height()))
     # After setStyleSheet(), which resets the per-class font table.
     QApplication.setFont(ui_font, "QWidget")
+    dpi = app.primaryScreen().logicalDotsPerInch()
     for class_name in _THEMED_FONT_CLASSES:
         font = QFont(ui_font)
-        themed_size = QApplication.font(class_name).pointSizeF()
+        themed_size = themed_sizes.get(class_name, 0)
         if themed_size > 0:
-            font.setPointSizeF(themed_size)
+            if scale == 1.0:
+                font.setPointSizeF(themed_size)
+            else:  # the interface font size scales the themed ones too
+                font.setPixelSize(max(1, round(themed_size * dpi / 72 * scale)))
         QApplication.setFont(font, class_name)
