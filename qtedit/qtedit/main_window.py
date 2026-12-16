@@ -46,6 +46,7 @@ from qtedit import troubleshooting
 from qtedit import catalogs
 from qtedit import diff_view
 from qtedit import help_menu
+from qtedit import html_relocator
 from qtedit import places_dnd
 from qtedit import key_modes, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
@@ -414,6 +415,7 @@ class MainWindow(QMainWindow):
                            "cmd_wordPartRightExtend", "cmd_lineTransposeUp", "cmd_lineTransposeDown",
                            "cmd_findNextSelected", "cmd_findPreviousSelected", "cmd_findNextResult",
                            "cmd_findPreviousResult", "cmd_fontZoomReset", "cmd_viewPlaces", "cmd_viewToolbox",
+                           "cmd_htmlTagRelocator",
                            *(f"cmd_{kind}QuickBookmark_{n}" for kind in ("toggle", "goTo") for n in range(10)),
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
@@ -805,6 +807,9 @@ class MainWindow(QMainWindow):
         self._commands["cmd_findPreviousResult"] = Command(lambda: self.jump_to_find_result(-1))
         self._commands["cmd_fontZoomReset"] = Command(self._editor_call("setZoom", 0), enabled=has_editor)
         self._commands["cmd_viewPlaces"] = Command(lambda: self.toggle_tab("placesViewbox"))
+        self._commands["cmd_htmlTagRelocator"] = Command(
+            self._on_editor(html_relocator.relocate, lambda message: self.status_bar.showMessage(message, 5000)),
+            enabled=lambda: hasattr(editor(), "udl_style_at"))
         self._commands["cmd_viewToolbox"] = Command(lambda: self.toggle_tab("toolbox2viewbox"))
         self._commands["cmd_createMappedURI"] = Command(self.create_mapped_uri, enabled=has_file)
         self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
