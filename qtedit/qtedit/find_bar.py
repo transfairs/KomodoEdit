@@ -266,7 +266,7 @@ class FindFrame(QWidget):
     def set_editor(self, editor):
         self._editor = editor
 
-    def show_bar(self, replace=False, search_in=None):
+    def show_bar(self, replace=False, search_in=None, dirs=None):
         """ko.launch.find()/replace(): preload the pattern from a single-line
         selection, or search within a multi-line one (find2.p.js on_load)."""
         editor = self._editor
@@ -287,7 +287,9 @@ class FindFrame(QWidget):
             search_in = SEARCH_DOCUMENT
         if search_in is not None:
             self._search_in.setCurrentIndex(self._search_in.findData(search_in))
-        if search_in in _IN_FILES and not self._dirs.text():
+        if dirs:
+            self._dirs.setText(dirs)  # ko.launch.findInFiles(pattern, dirs)
+        elif search_in in _IN_FILES and not self._dirs.text():
             self._dirs.setText(self.default_dir_provider() or "")
         self._opt_repl.setChecked(replace)
         self.show()

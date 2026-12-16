@@ -3,7 +3,7 @@ import re
 import shutil
 import uuid
 
-from PySide6.QtCore import QFile, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
@@ -865,6 +865,25 @@ class MainWindow(QMainWindow):
                                (self._macro_recorder.append_command(c), f())[1])
             if command_id != "cmd_repeatNextCommandBy":
                 command.run = lambda f=command.run: [f() for _ in range(self._take_repeat_count())]
+        # places.js _placeCommandsToTranslate and the places controller:
+        # with the Places tree focused, these keys act on its items.
+        selected = lambda: self._places.selected_paths()  # noqa: E731
+        for command_id, places_run in (
+                ("cmd_cut", lambda: self.places_copy(copying=False)),
+                ("cmd_copy", self.places_copy),
+                ("cmd_paste", self.places_paste),
+                ("cmd_undo", self.places_undo),
+                ("cmd_find", self.places_find),
+                ("cmd_startIncrementalSearch", self.places_find),
+                ("cmd_replaceInFiles", lambda: self.places_find(replace=True)),
+                ("cmd_delete", lambda: len(selected()) == 1 and self._places_delete(selected()[0])),
+                ("cmd_lineScrollUp", lambda: self._places.go_up()),
+                ("cmd_historyBack", lambda: self._places.go_back()),
+                ("cmd_historyForward", lambda: self._places.go_forward())):
+            command = self._commands.get(command_id)
+            if command is not None:
+                command.run = (lambda f=command.run, g=places_run:
+                               g() if self._places_focused() else f())
         return self._commands
 
     def _raw_key(self):
@@ -1628,9 +1647,9 @@ class MainWindow(QMainWindow):
         self.open_find_bar()
         self._find_bar.set_pattern(pattern)
 
-    def open_find_bar(self, replace=False, search_in=None):
+    def open_find_bar(self, replace=False, search_in=None, dirs=None):
         self._find_bar.set_editor(self._editor())
-        self._find_bar.show_bar(replace=replace, search_in=search_in)
+        self._find_bar.show_bar(replace=replace, search_in=search_in, dirs=dirs)
 
     def _return_focus_to_editor(self):
         editor = self._editor()
@@ -2156,6 +2175,7 @@ class MainWindow(QMainWindow):
         """modules/places: the Places widget, first in the left pane. The
         place is `place`, else the last one, else the home directory."""
         self._project = None
+        self._places_undo = None  # (from, to) of the last move in Places
         prefs = get_global_prefs()
         self._places = PlacesPanel(prefs)
         self._places.file_activated.connect(self.open_file)
@@ -2512,6 +2532,13 @@ class MainWindow(QMainWindow):
                         and prefs.get("donotask_action_" + places_dnd.ALLOW_PREF) == "No"):
                     self.status_bar.showMessage(places_dnd.DRAG_SUPPRESSED, 5000)
                 return False
+        return self.finish_file_copy(sources, target, copying)
+
+    def finish_file_copy(self, sources, target, copying):
+        """places.js finishFileCopyOperation (drops and Paste): asks
+        about unsaved changes and files in the way, then moves or copies.
+        The last move can be undone (dragDropUndoCommand)."""
+        prefs = get_global_prefs()
         open_editors = {os.path.abspath(e.filepath): e for e in self._file_editors()
                         if not remotefiles.is_remote(e.filepath)}
         dirty = [p for p in sources if p in open_editors and open_editors[p].modify()]
@@ -2570,6 +2597,12 @@ class MainWindow(QMainWindow):
                 alert(prefs, str(exc), parent=self)
                 continue
             done.append(source)
+            # koPlaceTreeView: a move can be undone, a copy with a new name
+            # clears what could be.
+            if not copying and new_path is None:
+                self._places_undo = (source, destination)
+            elif new_path is not None:
+                self._places_undo = None
             if not copying and new_path is None:
                 # Unlike Komodo, files open from a moved folder follow it too.
                 for path, editor in open_editors.items():
@@ -2584,11 +2617,12 @@ class MainWindow(QMainWindow):
         return True
 
     def _fill_places_context_menu(self, menu, paths):
-        """places-files-popup, the items qtedit has so far."""
+        """places-files-popup, without what is only for remote places,
+        projects and folder templates."""
         is_file = bool(paths) and all(os.path.isfile(p) for p in paths)
-        folder = paths[0] if len(paths) == 1 and os.path.isdir(paths[0]) else None
-        target_dir = folder or (os.path.dirname(paths[0]) if len(paths) == 1
-                                else self._places.place())
+        single = len(paths) == 1
+        folder = paths[0] if single and os.path.isdir(paths[0]) else None
+        target_dir = self._places_target_dir(paths)
         if not is_file:
             menu.addAction("New File...").triggered.connect(
                 lambda: self._places_new_item(target_dir, folder=False))
@@ -2597,23 +2631,158 @@ class MainWindow(QMainWindow):
         if is_file:
             menu.addAction("Open").triggered.connect(
                 lambda: [self.open_file(p) for p in paths])
-        if len(paths) == 1:
+            if single:
+                menu.addAction("Compare File With\u2026").triggered.connect(
+                    lambda: self.places_compare_file_with(paths[0]))
+            if len(paths) == 2:
+                menu.addAction("Compare Files...").triggered.connect(lambda: self.open_diff_window(*paths))
+        if not is_file:
             menu.addSeparator()
+            menu.addAction("New File From Template...").triggered.connect(
+                lambda: self.places_new_file_from_template(target_dir))
+        menu.addSeparator()
+        menu.addAction("Cut").triggered.connect(lambda: self.places_copy(paths, copying=False))
+        menu.addAction("Copy").triggered.connect(lambda: self.places_copy(paths, copying=True))
+        action = menu.addAction("Paste")
+        action.setEnabled(not is_file and bool(self._places_clipboard()[0]))
+        action.triggered.connect(lambda: self.places_paste(paths))
+        action = menu.addAction("Undo")
+        action.setEnabled(self._places_undo is not None)
+        action.triggered.connect(self.places_undo)
+        menu.addSeparator()
+        menu.addAction("Find...").triggered.connect(lambda: self.places_find(paths))
+        menu.addAction("Replace...").triggered.connect(lambda: self.places_find(paths, replace=True))
+        if single:
             menu.addAction("Rename...").triggered.connect(lambda: self._places_rename(paths[0]))
             menu.addSeparator()
             menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
-            menu.addSeparator()
+        menu.addSeparator()
+        menu.addAction("Refresh Status").triggered.connect(self._refresh_status)
+        if single:
             menu.addAction("Show in File Manager").triggered.connect(
                 lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
                     paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0]))))
         if folder:
             menu.addAction("Make This Folder Root").triggered.connect(
                 lambda: self._places.set_place(folder))
-        if len(paths) == 1:
+        if single:
             # placesContextMenu_editProperties: disabled on folders.
-            action = menu.addAction("File Preferences...")
+            action = menu.addAction("File Preferences")
             action.setEnabled(is_file)
             action.triggered.connect(lambda: self.edit_file_properties(paths))
+
+    def _places_target_dir(self, paths):
+        """The folder a Places action works in: the selected folder, a
+        selected file's, else (nothing or several selected) the place."""
+        if len(paths) != 1:
+            return self._places.place()
+        return paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0])
+
+    def _places_focused(self):
+        return self._places.tree.hasFocus()
+
+    def places_find(self, paths=None, replace=False):
+        """places.js doFindInPlace / doReplaceInPlace: Find (or Replace)
+        in Files, in the selected folder, a selected file's, or the place."""
+        if paths is None:
+            paths = self._places.selected_paths()
+        self.open_find_bar(replace=replace, search_in=SEARCH_FILES, dirs=self._places_target_dir(paths))
+
+    PLACES_MIME = "x-application/komodo-places"
+
+    def places_copy(self, paths=None, copying=True):
+        """doCopyPlaceItem / doCutPlaceItem: the items on the clipboard,
+        marked as copied or cut; a cut item moves when it is pasted."""
+        if paths is None:
+            paths = self._places.selected_paths()
+        if not paths:
+            paths = [self._places.place()]
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        data.setText("\n".join(QUrl.fromLocalFile(p).toString() for p in paths))
+        data.setData(self.PLACES_MIME, b"1" if copying else b"0")
+        QApplication.clipboard().setMimeData(data)
+
+    def _places_clipboard(self):
+        """(local paths on the clipboard, whether they are copied)."""
+        data = QApplication.clipboard().mimeData()
+        if data is None:
+            return [], True
+        if data.hasUrls():
+            paths = [u.toLocalFile() for u in data.urls() if u.isLocalFile()]
+        else:
+            paths = [QUrl(line.strip()).toLocalFile() if line.strip().startswith("file:") else line.strip()
+                     for line in data.text().splitlines()]
+        paths = [os.path.abspath(p.rstrip(os.sep) or os.sep) for p in paths if p and os.path.exists(p)]
+        copying = bytes(data.data(self.PLACES_MIME)) != b"0" if data.hasFormat(self.PLACES_MIME) else True
+        return paths, copying
+
+    def places_paste(self, paths=None):
+        """doPastePlaceItem: the clipboard's files into the selected
+        folder (a selected file's, or the place); cut ones move, and the
+        clipboard is emptied then."""
+        if paths is None:
+            paths = self._places.selected_paths()
+        sources, copying = self._places_clipboard()
+        if not sources:
+            return False
+        target = self._places_target_dir(paths)
+        problem = places_dnd.drop_problem(sources, target, copying)
+        if problem:
+            self.status_bar.showMessage(problem, 5000)
+            return False
+        self.finish_file_copy(sources, target, copying)
+        if not copying:
+            QApplication.clipboard().clear()
+        return True
+
+    def places_undo(self):
+        """undoTreeOperation: the last move in Places, moved back."""
+        if self._places_undo is None:
+            return False
+        source, destination = self._places_undo
+        self._places_undo = None
+        try:
+            shutil.move(destination, source)
+        except OSError as exc:
+            alert(get_global_prefs(), str(exc), parent=self)
+            return False
+        prefix = destination.rstrip(os.sep)
+        for editor in self._file_editors():
+            path = os.path.abspath(editor.filepath) if not remotefiles.is_remote(editor.filepath) else None
+            if path and (path == prefix or path.startswith(prefix + os.sep)):
+                self._file_moved(editor, path, source.rstrip(os.sep) + path[len(prefix):])
+        return True
+
+    def places_compare_file_with(self, path, ask=None):
+        """compareFileWith: the file against one chosen."""
+        other = (ask or (lambda d: QFileDialog.getOpenFileName(self, "Compare File With", d)[0]))(
+            os.path.dirname(path))
+        if other:
+            self.open_diff_window(path, other)
+        return bool(other)
+
+    def places_new_file_from_template(self, directory, choose=None, ask_name=None):
+        """addNewFileFromTemplate (ko.projects.chooseTemplate with a
+        folder): a new file from a template, saved in `directory` under a
+        name asked for."""
+        if choose is None:
+            def choose():
+                found = toolbox_model.templates(toolbox_model.scan_toolbox(self._toolbox_root))
+                dialog = TemplateChoiceDialog(found, self)
+                if dialog.exec() == QDialog.DialogCode.Accepted:
+                    return dialog.selected()
+                return None
+        item = choose()
+        if item is None:
+            return None
+        editor = self._use_template(item)
+        if editor.filepath:
+            return editor
+        name = (ask_name or (lambda: prompt("Filename:", "", "Saving to " + directory, parent=self)))()
+        if name:
+            self._save_editor_to(editor, os.path.join(directory, name))
+        return editor
 
     def edit_file_properties(self, paths=None, ask=None):
         """peFile cmd_editProperties (Alt+Return in Places):
@@ -2669,6 +2838,7 @@ class MainWindow(QMainWindow):
             self, "Delete", f"Are you sure you want to delete '{os.path.basename(path)}'?")
         if answer != QMessageBox.StandardButton.Yes:
             return
+        self._places_undo = None  # deleteItems
         if not QFile.moveToTrash(path):
             QMessageBox.warning(self, "Delete", f"Could not delete {path}")
 

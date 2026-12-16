@@ -49,7 +49,7 @@ class PlacesFilePrefsTestCase(unittest.TestCase):
         self.assertEqual(self.dialogs, [])
         menu = QMenu()
         self.window._fill_places_context_menu(menu, [self.tmp.name])
-        action = next(a for a in menu.actions() if a.text() == "File Preferences...")
+        action = next(a for a in menu.actions() if a.text() == "File Preferences")
         self.assertFalse(action.isEnabled())
 
     def test_key_needs_places_focus(self):
