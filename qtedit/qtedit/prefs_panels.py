@@ -162,7 +162,7 @@ SUPPORTED_PREFS = {
     "phpDefaultInterpreter", "rubyDefaultInterpreter", "nodejsDefaultInterpreter",
     "golangDefaultLocation",
     "perlExtraPaths", "rubyExtraPaths", "pythonExtraPaths", "python3ExtraPaths",
-    "pythonExcludePaths", "python3ExcludePaths",
+    "pythonExcludePaths", "python3ExcludePaths", "perlExcludePaths", "rubyExcludePaths",
     # codeintel3's JavaScript and Node.js (main_window.CODEINTEL_JS_PREFS)
     "javascriptExtraPaths", "javascriptExcludePaths", "javascriptNamespaceMapping",
     "nodejsExtraPaths", "nodejsExcludePaths", "nodejsNamespaceMapping",

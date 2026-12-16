@@ -14,7 +14,7 @@ from qtedit.main_window import MainWindow  # noqa: E402
 from qtedit.paths import KOMODO_ROOT  # noqa: E402
 from qtedit.prefs import get_global_prefs  # noqa: E402
 
-from test_codeintel_js import DriverTestCase as _DriverTestCase, wait_for  # noqa: E402
+from test_codeintel_js import DriverBase as _DriverTestCase, wait_for  # noqa: E402
 
 
 class DriverTestCase(_DriverTestCase):

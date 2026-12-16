@@ -517,7 +517,6 @@ class CSS_UDL_HTMLTest(_BaseCSSTestCase):
         #    [("element", "body"), ("element", "li")])
 
 
-@pytest.mark.skip(reason="RHTML needs Ruby code intelligence (lang_ruby), not ported yet")
 class CSS_UDL_RHTMLTest(CSS_UDL_HTMLTest):
     lang = "RHTML"
 

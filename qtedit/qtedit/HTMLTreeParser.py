@@ -275,9 +275,9 @@ class HTMLTreeBuilder(ElementTree.TreeBuilder):
         return self._last
 
     def data(self, data):
-        if isinstance(data, type('')) and is_not_ascii(data):
-            # convert to unicode, but only if necessary
-            data = str(data, self.encoding, "ignore")
+        if isinstance(data, bytes):
+            # Python 2's byte strings: decode, the text is str already
+            data = data.decode(self.encoding or "utf-8", "ignore")
         ElementTree.TreeBuilder.data(self, data)
 
     def close(self):

@@ -26,9 +26,10 @@ def wait_for(results, key, timeout=60):
     return results.get(key)
 
 
-class DriverTestCase(unittest.TestCase):
+class DriverBase(unittest.TestCase):
     """One driver for the class: starting it and loading the JavaScript
-    standard library takes a moment."""
+    standard library takes a moment. No tests of its own, so the other
+    languages' end-to-end tests can build on it."""
 
     @classmethod
     def setUpClass(cls):
@@ -65,6 +66,8 @@ class DriverTestCase(unittest.TestCase):
         resp = wait_for(results, "eval")
         return [tuple(c) for c in resp.get("cplns") or []]
 
+
+class DriverTestCase(DriverBase):
     def test_javascript_string_members(self):
         cplns = self.complete("strings.js", 'var s = "abc";\ns.', "JavaScript")
         self.assertIn(("function", "indexOf"), cplns)
@@ -103,11 +106,12 @@ class MainWindowTestCase(unittest.TestCase):
 
     def test_languages(self):
         for language, served in (("JavaScript", "JavaScript"), ("Node.js", "Node.js"),
-                                 ("Python3", "Python"), ("Python", "Python")):
+                                 ("Python3", "Python"), ("Python", "Python"),
+                                 ("Perl", "Perl"), ("Ruby", "Ruby"), ("RHTML", "RHTML")):
             editor = self.window.new_file(language)
             self.assertEqual(self.window.codeintel_language(editor), served)
             self.assertIn(language, self.window.CODEINTEL_LANGUAGES)
-        self.assertNotIn("Perl", self.window.CODEINTEL_LANGUAGES)
+        self.assertNotIn("Tcl", self.window.CODEINTEL_LANGUAGES)
 
     def test_prefs_sent(self):
         prefs = get_global_prefs()

@@ -526,7 +526,18 @@ class XMLParsingBufferMixin(CitadelBuffer):
             # codeintel detail.
             path = None
         content = self.accessor.text
-        if hasattr(self, "text_chunks_from_lang"):
+        if (hasattr(self, "text_chunks_from_lang")
+                and not hasattr(self.accessor, "udl_family_chunk_ranges")):
+            # qtedit: SilverCity's tokens carry character offsets but the
+            # accessor's text is bytes, so blank out the other languages
+            # token by token instead of slicing the bytes at the offsets.
+            m_min, m_max = (ScintillaConstants.SCE_UDL_M_DEFAULT,
+                            ScintillaConstants.SCE_UDL_M_UPPER_BOUND)
+            content = "".join(
+                tok["text"] if m_min <= tok["style"] <= m_max
+                else re.sub(r"[^\r\n]", " ", tok["text"])
+                for tok in self.accessor.gen_tokens())
+        elif hasattr(self, "text_chunks_from_lang"):
             # Grab only the text that's in markup regions; this skils scripts
             # that might have things that look like tags, see bug 101280
             stripped = b""

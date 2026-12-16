@@ -89,7 +89,7 @@ class CodeIntelPanelTestCase(CatalogsTestCase):
         self.assertTrue(self.tree.is_checked(rows["PyWin32"], 0))
         self.assertFalse(self.tree.is_checked(rows["jQuery"], 0))
         self.assertTrue(rows["jQuery"].flags() & Qt.ItemFlag.ItemIsEnabled)
-        self.assertFalse(rows["Rails"].flags() & Qt.ItemFlag.ItemIsEnabled)  # no Ruby codeintel
+        self.assertTrue(rows["Rails"].flags() & Qt.ItemFlag.ItemIsEnabled)  # Ruby codeintel
         langs = [self.tree.topLevelItem(i).text(2) for i in range(self.tree.topLevelItemCount())]
         self.assertEqual(langs, sorted(langs))  # (lang, name) order
         self.assertFalse(self.panel.elements["remove-catalog"].isEnabled())

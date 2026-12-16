@@ -122,7 +122,6 @@ class GeneralTestCase(CodeIntelTestCase):
 
 
 
-@pytest.mark.skip(reason="RHTML needs Ruby code intelligence (lang_ruby), not ported yet")
 class RHTMLTestCase(CodeIntelTestCase):
     """Use RHTML for this test case. Any UDL-based XML-y/HTML-y lang
     would have done.

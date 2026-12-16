@@ -120,7 +120,7 @@ class InterpreterPanelTestCase(unittest.TestCase):
         combo.setCurrentIndex(1)
         self.assertEqual(dialog.changes(), {"perlDefaultInterpreter": perl})
         self.assertTrue(panel.elements["perlExtraPaths"].isEnabled())
-        self.assertFalse(panel.elements["perlExcludePaths"].isEnabled())  # codeintel only
+        self.assertTrue(panel.elements["perlExcludePaths"].isEnabled())  # codeintel uses it
 
     def test_a_configured_interpreter_not_found_is_listed(self):
         self.prefs.set("perlDefaultInterpreter", "/opt/perl/bin/perl")
