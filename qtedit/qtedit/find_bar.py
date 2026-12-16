@@ -395,6 +395,30 @@ class FindFrame(QWidget):
     def find_next(self):
         self._find(backward=False)
 
+    def find_literal(self, text, backward=False):
+        """ko.find.findNext in the current document for `text` as it is
+        (case and whole word from the options, never a regex)."""
+        editor = self._editor
+        if editor is None or not text:
+            return False
+        flags = self._scintilla_flags() & ~(int(Scintilla.FindOption.RegExp) | int(Scintilla.FindOption.Cxx11RegEx))
+        if backward:
+            here = editor.selectionStart()
+            start, end = editor.findText(flags, text, here, 0)
+            if start == -1:
+                start, end = editor.findText(flags, text, editor.length(), here)
+        else:
+            here = editor.selectionEnd()
+            start, end = editor.findText(flags, text, here, editor.length())
+            if start == -1:
+                start, end = editor.findText(flags, text, 0, here)
+        if start == -1:
+            self.message.emit(f'"{text}" was not found')
+            return False
+        editor.setSel(start, end)
+        editor.scrollRange(start, end)
+        return True
+
     def find_previous(self):
         self._find(backward=True)
 

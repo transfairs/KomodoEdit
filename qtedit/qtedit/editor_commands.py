@@ -1324,3 +1324,41 @@ def indent(ed, tab_completes=False, reposition_caret=True):
         if char and _WORD_CHAR_RE.match(char) and complete_word(ed):
             return
     _tab(ed, ed.tab, reposition_caret)
+
+
+# ---- line transposition (koScintillaController) -------------------------
+
+def transpose_line(ed, up):
+    """_do_cmd_lineTransposeUp / Down: the selected lines, or the caret's
+    line keeping its column, move past the line above / below."""
+    if ed.selections() > 1:
+        return False  # not for multiple or rectangular selections
+    has_selection = ed.selectionStart() != ed.selectionEnd()
+    line = ed.lineFromPosition(ed.currentPos())
+    column = ed.currentPos() - ed.positionFromLine(line)
+    ed.beginUndoAction()
+    try:
+        if up:
+            ed.moveSelectedLinesUp()
+        else:
+            ed.moveSelectedLinesDown()
+        if not has_selection:
+            target = max(0, min(ed.lineCount() - 1, line + (-1 if up else 1)))
+            pos = ed.positionFromLine(target) + column
+            ed.setSel(pos, pos)
+    finally:
+        ed.endUndoAction()
+    return True
+
+
+def selected_or_word(ed):
+    """editor.js do_cmd_findNextSelected's pattern: the selection, else
+    the word at the caret (wordLeft, then its word characters; the caret
+    ends after them)."""
+    if not ed.selectionEmpty():
+        return bytes(ed.getSelText()).decode("utf-8", "replace").rstrip("\0")
+    ed.wordLeft()
+    start = ed.currentPos()
+    end = ed.wordEndPosition(start, True)
+    ed.gotoPos(end)
+    return _text(ed, start, end)

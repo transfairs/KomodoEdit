@@ -410,6 +410,10 @@ class MainWindow(QMainWindow):
                            "cmd_bufferNext", "cmd_bufferPrevious",
                            "cmd_bufferNextMostRecent", "cmd_bufferNextLeastRecent",
                            "cmd_helpLanguage", "cmd_helpLanguageAlternate",
+                           "cmd_wordPartLeft", "cmd_wordPartRight", "cmd_wordPartLeftExtend",
+                           "cmd_wordPartRightExtend", "cmd_lineTransposeUp", "cmd_lineTransposeDown",
+                           "cmd_findNextSelected", "cmd_findPreviousSelected", "cmd_findNextResult",
+                           "cmd_findPreviousResult", "cmd_fontZoomReset", "cmd_viewPlaces", "cmd_viewToolbox",
                            *(f"cmd_{kind}QuickBookmark_{n}" for kind in ("toggle", "goTo") for n in range(10)),
                            *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
             self._window_shortcuts[command_id] = add_window_shortcut(
@@ -787,6 +791,21 @@ class MainWindow(QMainWindow):
         self._commands["cmd_openTabInNewWindow"] = Command(self.open_tab_in_new_window, enabled=can_open_elsewhere)
         self._commands["cmd_moveTabToNewWindow"] = Command(lambda: self.open_tab_in_new_window(move=True),
                                                            enabled=can_open_elsewhere)
+        for command_id, method in (("cmd_wordPartLeft", "wordPartLeft"), ("cmd_wordPartRight", "wordPartRight"),
+                                   ("cmd_wordPartLeftExtend", "wordPartLeftExtend"),
+                                   ("cmd_wordPartRightExtend", "wordPartRightExtend")):
+            self._commands[command_id] = Command(self._editor_call(method), enabled=has_editor)
+        for command_id, up in (("cmd_lineTransposeUp", True), ("cmd_lineTransposeDown", False)):
+            self._commands[command_id] = Command(
+                self._on_editor(editor_commands.transpose_line, up),
+                enabled=lambda: editor() is not None and editor().selections() == 1)
+        self._commands["cmd_findNextSelected"] = Command(lambda: self.find_selected(False), enabled=has_editor)
+        self._commands["cmd_findPreviousSelected"] = Command(lambda: self.find_selected(True), enabled=has_editor)
+        self._commands["cmd_findNextResult"] = Command(lambda: self.jump_to_find_result(1))
+        self._commands["cmd_findPreviousResult"] = Command(lambda: self.jump_to_find_result(-1))
+        self._commands["cmd_fontZoomReset"] = Command(self._editor_call("setZoom", 0), enabled=has_editor)
+        self._commands["cmd_viewPlaces"] = Command(lambda: self.toggle_tab("placesViewbox"))
+        self._commands["cmd_viewToolbox"] = Command(lambda: self.toggle_tab("toolbox2viewbox"))
         self._commands["cmd_createMappedURI"] = Command(self.create_mapped_uri, enabled=has_file)
         self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
                                                                  enabled=has_selection)
@@ -3118,6 +3137,57 @@ class MainWindow(QMainWindow):
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
                                   options.get("cwd", ""))
         self._refresh_toolbox()
+
+    def find_selected(self, backward):
+        """editor.js do_cmd_findNextSelected / findPreviousSelected: find
+        the selection (or the word at the caret) in the current document,
+        with the find options of the moment, the text taken literally."""
+        editor = self._editor()
+        if editor is None:
+            return False
+        pattern = editor_commands.selected_or_word(editor)
+        if not pattern:
+            return False
+        self._find_bar.set_pattern(pattern)
+        return self._find_bar.find_literal(pattern, backward)
+
+    def jump_to_find_result(self, step):
+        """findResultsTab.js jumpToNextResult / jumpToPrevResult, when the
+        find results are shown: the next row (wrapping), opened."""
+        pane = self.pane_with("findresults_tabpanel")
+        if pane is None or not pane.isVisible() or pane.current_widget_id() != "findresults_tabpanel":
+            return False
+        view = self._results_view
+        count = view.topLevelItemCount()
+        if count < 1:
+            alert(get_global_prefs(), "Could not find next result because the find results list is empty.",
+                  parent=self)
+            return False
+        current = view.indexOfTopLevelItem(view.currentItem()) if view.currentItem() is not None else -1
+        if step > 0:
+            index = 0 if current == -1 or current >= count - 1 else current + 1
+        else:
+            index = count - 1 if current <= 0 else current - 1
+        item = view.topLevelItem(index)
+        view.setCurrentItem(item)
+        view.scrollToItem(item)
+        self._on_find_result_double_clicked(item, 0)
+        return True
+
+    def toggle_tab(self, widget_id):
+        """ko.uilayout.toggleTab: a shown widget's pane collapses (the
+        focus going back to the editor); otherwise it is shown, focused."""
+        pane = self.pane_with(widget_id)
+        if pane is None:
+            return
+        if pane.isVisible() and pane.current_widget_id() == widget_id:
+            focus = QApplication.focusWidget()
+            if focus is not None and pane.isAncestorOf(focus):
+                self._return_focus_to_editor()
+            pane.setVisible(False)
+            return
+        pane.show_widget(widget_id)
+        pane.setFocus()
 
     def open_tab_in_new_window(self, move=False):
         """views.p.js do_cmd_openTabInNewWindow / do_cmd_moveTabToNewWindow

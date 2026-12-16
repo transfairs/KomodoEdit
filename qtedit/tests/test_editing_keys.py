@@ -1,0 +1,128 @@
+"""Default-scheme keys of commands that have no menu item: word parts,
+line transposition, Find Next Selected, find results, zoom reset and
+the Places / Toolbox toggles."""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from qtedit import editor_commands, keybindings  # noqa: E402
+from qtedit.find_in_files import FileHit  # noqa: E402
+from qtedit.main_window import MainWindow  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+
+class EditingKeysTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "a.txt")
+        with open(self.path, "w") as f:
+            f.write("one\ntwo\nthree\n")
+        self.window = MainWindow(restore=False)
+        self.window.open_file(self.path)
+        self.ed = self.window._editor()
+        self.commands = self.window._komodo_commands()
+
+    def tearDown(self):
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+        self.tmp.cleanup()
+
+    def text(self):
+        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+
+    def test_keys_are_bound(self):
+        tree = keybindings.current().tree
+        for key, command_id in (("Alt+Up", "cmd_lineTransposeUp"), ("Ctrl+F3", "cmd_findNextSelected"),
+                                ("Ctrl+0", "cmd_fontZoomReset"), ("Ctrl+Shift+P", "cmd_viewPlaces")):
+            self.assertEqual(tree.get(tuple(keybindings.sequence_of(key))), command_id)
+            self.assertTrue(self.window._window_shortcuts[command_id].shortcuts())
+
+    def test_transpose_keeps_column(self):
+        self.ed.gotoPos(self.ed.positionFromLine(1) + 2)
+        self.commands["cmd_lineTransposeUp"].run()
+        self.assertEqual(self.text(), "two\none\nthree\n")
+        self.assertEqual(self.ed.currentPos(), 2)
+        self.commands["cmd_lineTransposeDown"].run()
+        self.commands["cmd_lineTransposeDown"].run()
+        self.assertEqual(self.text(), "one\nthree\ntwo\n")
+        self.assertEqual(self.ed.currentPos(), self.ed.positionFromLine(2) + 2)
+        self.ed.undo()
+        self.assertEqual(self.text(), "one\ntwo\nthree\n")
+
+    def test_transpose_selection(self):
+        self.ed.setSel(self.ed.positionFromLine(1), self.ed.positionFromLine(3))
+        self.assertTrue(editor_commands.transpose_line(self.ed, True))
+        self.assertEqual(self.text(), "two\nthree\none\n")
+
+    def test_find_next_selected(self):
+        self.ed.setText("foo bar foo bar Foo")
+        self.ed.gotoPos(1)
+        self.commands["cmd_findNextSelected"].run()
+        self.assertEqual((self.ed.selectionStart(), self.ed.selectionEnd()), (8, 11))
+        self.commands["cmd_findNextSelected"].run()  # smart case: wraps past "Foo"
+        self.assertEqual((self.ed.selectionStart(), self.ed.selectionEnd()), (16, 19))
+        self.commands["cmd_findPreviousSelected"].run()
+        self.assertEqual((self.ed.selectionStart(), self.ed.selectionEnd()), (8, 11))
+
+    def test_find_selected_is_literal(self):
+        self.ed.setText("a.c abc a.c")
+        self.ed.setSel(0, 3)
+        self.window.find_selected(False)
+        self.assertEqual((self.ed.selectionStart(), self.ed.selectionEnd()), (8, 11))
+
+    def test_zoom_reset(self):
+        self.ed.setZoom(5)
+        self.commands["cmd_fontZoomReset"].run()
+        self.assertEqual(self.ed.zoom(), 0)
+
+    def test_word_parts(self):
+        self.ed.setText("fooBarBaz")
+        self.ed.gotoPos(0)
+        self.commands["cmd_wordPartRight"].run()
+        self.assertEqual(self.ed.currentPos(), 3)
+        self.commands["cmd_wordPartRightExtend"].run()
+        self.assertEqual((self.ed.selectionStart(), self.ed.selectionEnd()), (3, 6))
+
+    def test_toggle_places(self):
+        self.window.show()
+        pane = self.window.pane_with("placesViewbox")
+        pane.setVisible(False)
+        self.commands["cmd_viewPlaces"].run()
+        self.assertTrue(pane.isVisible())
+        self.assertEqual(pane.current_widget_id(), "placesViewbox")
+        self.commands["cmd_viewPlaces"].run()
+        self.assertFalse(pane.isVisible())
+
+    def test_next_result(self):
+        hits = [FileHit(self.path, n + 1, 0, text, 0, 2) for n, text in enumerate(("one", "two", "three"))]
+        self.window.show()
+        self.window._on_find_in_files_hits(hits)
+        self.assertTrue(self.commands["cmd_findNextResult"].run() is not False)
+        self.assertEqual(self.ed.lineFromPosition(self.ed.currentPos()), 0)
+        self.window.jump_to_find_result(1)
+        self.window.jump_to_find_result(1)
+        self.assertEqual(self.ed.lineFromPosition(self.ed.currentPos()), 2)
+        self.window.jump_to_find_result(1)  # wraps
+        self.assertEqual(self.ed.lineFromPosition(self.ed.currentPos()), 0)
+        self.window.jump_to_find_result(-1)
+        self.assertEqual(self.ed.lineFromPosition(self.ed.currentPos()), 2)
+
+    def test_next_result_empty(self):
+        self.window.show()
+        self.window._on_find_in_files_hits([])
+        with mock.patch("qtedit.main_window.alert") as alert:
+            self.assertFalse(self.window.jump_to_find_result(1))
+        alert.assert_called_once()
+
+    def test_next_result_needs_the_tab(self):
+        self.window.pane_with("findresults_tabpanel").setVisible(False)
+        with mock.patch("qtedit.main_window.alert") as alert:
+            self.assertFalse(self.window.jump_to_find_result(1))
+        alert.assert_not_called()
