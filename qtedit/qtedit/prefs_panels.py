@@ -160,7 +160,7 @@ SUPPORTED_PREFS = {
     # the interpreter pages (InterpreterPanelScript)
     "perlDefaultInterpreter", "pythonDefaultInterpreter", "python3DefaultInterpreter",
     "phpDefaultInterpreter", "rubyDefaultInterpreter", "nodejsDefaultInterpreter",
-    "golangDefaultLocation",
+    "golangDefaultLocation", "gocodeDefaultLocation", "godefDefaultLocation",
     "perlExtraPaths", "rubyExtraPaths", "pythonExtraPaths", "python3ExtraPaths",
     "pythonExcludePaths", "python3ExcludePaths", "perlExcludePaths", "rubyExcludePaths",
     # codeintel3's JavaScript and Node.js (main_window.CODEINTEL_JS_PREFS)

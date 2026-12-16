@@ -202,7 +202,8 @@ class InterpreterPanelTestCase(unittest.TestCase):
         e = panel.elements
         self.assertEqual(self.items(e["golangDefaultLocation"]), [("Find on Path", ""), (go, go)])
         self.assertTrue(e["golangDefaultLocation"].isEnabled())
-        self.assertFalse(e["gocodeDefaultLocation"].isEnabled())  # code intelligence
+        self.assertTrue(e["gocodeDefaultLocation"].isEnabled())  # codeintel3/lang_go.py
+        self.assertTrue(e["godefDefaultLocation"].isEnabled())
         self.assertTrue(e["invalid-version-message"].isHidden())
         self.assertFalse(e["gopath-not-set"].isHidden())
         e["gopath-not-set"].findChildren(QPushButton)[0].click()

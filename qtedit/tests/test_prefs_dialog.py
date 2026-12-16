@@ -105,9 +105,10 @@ class DialogTestCase(unittest.TestCase):
                                                  "donotask_action_reload_changed_files": ""})
 
     def test_unsupported_prefs_are_disabled(self):
-        panel = self.dialog.panel("chrome://golang/content/pref/pref-golang.xul")
-        self.assertFalse(panel.elements["gocodeDefaultLocation"].isEnabled())
-        self.assertEqual(panel.elements["gocodeDefaultLocation"].toolTip(),
+        # pychecker: Python 2 only and long dead
+        panel = self.dialog.panel("chrome://komodo/content/pref/pref-syntax-checking.xul")
+        self.assertFalse(panel.elements["lint_python_with_pychecker"].isEnabled())
+        self.assertEqual(panel.elements["lint_python_with_pychecker"].toolTip(),
                          prefs_panels.NOT_SUPPORTED_TIP)
         self.dialog.show_panel("editorItem")
         panel = self.dialog.stack.currentWidget().widget()

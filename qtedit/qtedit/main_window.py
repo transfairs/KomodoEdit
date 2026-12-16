@@ -133,6 +133,8 @@ CODEINTEL_PHP_PREFS = ("phpConfigFile", "phpExtraPaths", "phpExcludePaths")
 # Perl's and Ruby's import directories (lang_perl, lang_ruby).
 CODEINTEL_PERL_RUBY_PREFS = ("perlExtraPaths", "perlExcludePaths", "rubyExtraPaths",
                              "rubyExcludePaths")
+# The Go tools lang_go runs (gocode, godef, go).
+CODEINTEL_GO_PREFS = ("golangDefaultLocation", "gocodeDefaultLocation", "godefDefaultLocation")
 CODEINTEL_MARKUP_PREFS = ("defaultHTMLDecl", "defaultHTMLNamespace", "defaultHTML5Decl",
                           "defaultHTML5Namespace")
 # The global prefs the code intelligence gets (_send_catalog_selections).
@@ -140,7 +142,7 @@ CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInt
                    "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths",
                    "python3ExcludePaths", "phpDefaultInterpreter", "perlDefaultInterpreter", "rubyDefaultInterpreter",
                    catalogs.XML_CATALOGS_PREF) + CODEINTEL_JS_PREFS + CODEINTEL_PHP_PREFS \
-    + CODEINTEL_PERL_RUBY_PREFS + CODEINTEL_MARKUP_PREFS
+    + CODEINTEL_PERL_RUBY_PREFS + CODEINTEL_GO_PREFS + CODEINTEL_MARKUP_PREFS
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
@@ -3926,7 +3928,8 @@ class MainWindow(QMainWindow):
             self.codeintel.prefs[name] = value
         for lang in ("php", "perl", "ruby"):
             self.codeintel.prefs[lang] = prefs.get(f"{lang}DefaultInterpreter") or ""
-        for name in CODEINTEL_PHP_PREFS + CODEINTEL_PERL_RUBY_PREFS + CODEINTEL_MARKUP_PREFS:
+        for name in CODEINTEL_PHP_PREFS + CODEINTEL_PERL_RUBY_PREFS + CODEINTEL_GO_PREFS \
+                + CODEINTEL_MARKUP_PREFS:
             value = prefs.get(name)
             if value is not None:
                 self.codeintel.prefs[name] = value
@@ -3972,7 +3975,7 @@ class MainWindow(QMainWindow):
                            "JavaScript": "JavaScript", "Node.js": "Node.js",
                            **{lang: lang for lang in (
                                "HTML", "HTML5", "XML", "XSLT", "XUL", "XBL", "CSS", "Less",
-                               "SCSS", "Sass", "PHP", "Perl", "Ruby", "RHTML", "AngularJS",
+                               "SCSS", "Sass", "PHP", "Perl", "Ruby", "RHTML", "Go", "AngularJS",
                                "Django", "Handlebars", "JSX", "Jinja2", "Mason", "Mustache",
                                "Smarty", "TemplateToolkit", "Twig")}}
 
