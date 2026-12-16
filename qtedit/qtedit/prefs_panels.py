@@ -63,6 +63,7 @@ SUPPORTED_PREFS = {
     "mruFileSize", "mruProjectSize", "mruTemplateSize", "commando_shell_output",
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "ui.classic.toolbar",  # toolbar.KomodoToolbar.apply_prefs
+    "ui.classic.statusbar",  # main_window._apply_statusbar_mode
     "ui.hide.chrome", "ui.windowbuttons.left", "ui.windowbuttons.min.ordinal",
     "ui.windowbuttons.max.ordinal", "ui.windowbuttons.close.ordinal",  # chromeless.Chromeless
     "places.multiple_project_view",  # main_window.multiple_project_view

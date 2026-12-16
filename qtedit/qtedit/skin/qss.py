@@ -129,9 +129,11 @@ def build_qss(rem_px, line_px):
     vertical_right_selected = rule('#komodo_main ko-pane[type="vertical"]#workspace_right_area tab[selected]')
     select_button = rule(".tabs-select-button > .toolbarbutton-icon-box:before")
 
-    # Classic statusbar mode (ui.classic.statusbar) overrides the base rule.
+    # Classic statusbar mode (ui.classic.statusbar) overrides the base rule;
+    # without it the statusbar sits above the editor (koClassic false).
+    statusbar_top = rule("#komodo_main statusbar")
     statusbar = {
-        **rule("#komodo_main statusbar"),
+        **statusbar_top,
         **rule('#komodo_main[classic-statusbar="true"] statusbar'),
     }
     statusbar_label = rule("#komodo_main statusbar statusbarpanel > label")
@@ -308,6 +310,12 @@ QStatusBar {{
     min-height: {_px(statusbar["height"], rem_px) - 1}px;
     max-height: {_px(statusbar["height"], rem_px) - 1}px;
     color: {statusbar_text};
+}}
+QStatusBar[koClassic="false"] {{
+    border-top: 0;
+    border-bottom: {statusbar_top.get("border-bottom", "0")};
+    min-height: {_px(statusbar_top.get("height", "28px"), rem_px) - 1}px;
+    max-height: {_px(statusbar_top.get("height", "28px"), rem_px) - 1}px;
 }}
 QStatusBar QWidget {{
     background: transparent;

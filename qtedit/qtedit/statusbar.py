@@ -1,6 +1,7 @@
-"""Komodo's editor statusbar (views-editor.p.xml's <statusbar>), in classic
-statusbar mode (ui.classic.statusbar): below the editor, above the find
-frame.
+"""Komodo's editor statusbar (views-editor.p.xml's <statusbar>): above the
+editor, below the current view group's tabs, or in classic statusbar mode
+(ui.classic.statusbar) below the editor, above the find frame
+(MainWindow._apply_statusbar_mode).
 
 Panels, left to right, as in the XBL binding:
 - statusbar-message-panel: the breadcrumb bar (modules/breadcrumbs), which
@@ -34,6 +35,8 @@ from qtedit.paths import KOMODO_ROOT
 
 FOLDER_ICON_PATH = os.path.join(KOMODO_ROOT, "src", "images", "icons", "folder_closed.svg")
 FILEICONS_DIR = os.path.join(KOMODO_ROOT, "src", "images", "fileicons")
+
+CLASSIC_PREF = "ui.classic.statusbar"
 
 # Menus list at most this many directory entries, like a breadcrumb menu
 # that stays usable on huge folders.

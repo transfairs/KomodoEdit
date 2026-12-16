@@ -29,6 +29,9 @@ DEFAULT_PREFS = {
     # qtedit keeps the desktop's, which also snaps, shadows and tiles the
     # window, until the user turns native borders off.
     "ui.hide.chrome": False,
+    # Komodo 12 put the statusbar above the editor by default; qtedit
+    # started out with the classic one below it and keeps that.
+    "ui.classic.statusbar": True,
     # Mozilla's print settings (print.print_headerleft etc.), not Komodo
     # prefs; printing.py prints the path, page number and time by default.
     "printHeaderFilepath": True,

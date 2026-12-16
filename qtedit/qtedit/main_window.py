@@ -3,7 +3,7 @@ import re
 import shutil
 import uuid
 
-from PySide6.QtCore import QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
@@ -89,7 +89,7 @@ from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
 from qtedit.dialogs import (SaveModifiedDialog, alert, custom_buttons, prompt, select_from_list, yes_no,
                             yes_no_cancel)
-from qtedit.statusbar import EditorStatusBar, file_icon
+from qtedit.statusbar import CLASSIC_PREF as CLASSIC_STATUSBAR_PREF, EditorStatusBar, file_icon
 from qtedit import vcs
 from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
@@ -339,6 +339,10 @@ class MainWindow(QMainWindow):
         editor_layout.addWidget(self._isearch_bar)
         editor_layout.addWidget(self.status_bar)
         editor_layout.addWidget(self._find_bar)
+        self._editor_layout = editor_layout
+        self._statusbar_group = None
+        self.tabs.currentChanged.connect(lambda _i: self._apply_statusbar_mode(only_moves=True))
+        self._apply_statusbar_mode()
 
         self._editor_splitter = make_splitter(Qt.Orientation.Vertical, "bottom_splitter")
         self._editor_splitter.addWidget(editor_box)
@@ -494,6 +498,60 @@ class MainWindow(QMainWindow):
             self._toolbar.apply_prefs()
         elif name in chromeless.PREFS and getattr(self, "_chromeless", None) is not None:
             self._chromeless.apply()
+        elif name == CLASSIC_STATUSBAR_PREF and hasattr(self, "_editor_layout"):
+            self._apply_statusbar_mode()
+
+    def _apply_statusbar_mode(self, only_moves=False):
+        """ui.classic.statusbar: below the views (classic) or, Komodo's
+        default, between the current view group's tabs and its editor
+        (the views-editor binding's statusbar without the
+        classic-statusbar ordinal). qtedit has one statusbar, for the
+        current view, so it follows the current group."""
+        classic = bool(get_global_prefs().get(CLASSIC_STATUSBAR_PREF))
+        bar = self.status_bar
+        target = None if classic else self.tabs.active
+        if only_moves and (classic or target is self._statusbar_group):
+            return
+        old = self._statusbar_group
+        if old is not None:
+            old.removeEventFilter(self)
+            old.tabBar().removeEventFilter(self)
+            old.setStyleSheet("")
+        self._statusbar_group = target
+        if bar.property("koClassic") != classic:
+            bar.setProperty("koClassic", classic)
+            bar.style().unpolish(bar)
+            bar.style().polish(bar)
+        layout = self._editor_layout
+        if target is None:
+            if layout.indexOf(bar) < 0:
+                layout.insertWidget(layout.indexOf(self._isearch_bar) + 1, bar)
+            bar.show()
+            return
+        layout.removeWidget(bar)
+        bar.setParent(target)
+        target.setStyleSheet(f"QTabWidget::pane {{ padding-top: {bar.sizeHint().height()}px; }}")
+        target.installEventFilter(self)
+        target.tabBar().installEventFilter(self)
+        bar.show()
+        self._place_statusbar()
+
+    def eventFilter(self, obj, event):
+        group = getattr(self, "_statusbar_group", None)
+        if group is not None and (obj is group or obj is group.tabBar()) and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Move):
+            self._place_statusbar()
+        return super().eventFilter(obj, event)
+
+    def _place_statusbar(self):
+        group = self._statusbar_group
+        if group is None:
+            return
+        bar = self.status_bar
+        tab_bar = group.tabBar()
+        top = tab_bar.geometry().bottom() + 1 if tab_bar.isVisibleTo(group) else 0
+        bar.setGeometry(0, top, group.width(), bar.sizeHint().height())
+        bar.raise_()
 
     def _apply_pane_layouts(self, name=None):
         """uilayout.setTabPaneLayout: each pane's tab style from its
