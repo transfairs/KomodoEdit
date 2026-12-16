@@ -31,6 +31,15 @@ dev = ["pytest>=8", "pyftpdlib>=1.5", "coverage>=7.6", "flake8>=7.1", "pip-audit
 # discovered").
 include = ["qtedit*"]
 
+# Everything under qtedit/ that is not Python: the codeintel3 catalogs and
+# Node.js sources, the support scripts, keybinding schemes, prefs UI
+# JSON, ... (directories without __init__.py too).
+[tool.setuptools.package-data]
+qtedit = ["**/*"]
+
+[tool.setuptools.exclude-package-data]
+qtedit = ["**/__pycache__/*", "**/*.pyc"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Only classes ending in "TestCase" (this codebase's own convention,

@@ -11,3 +11,6 @@ tests/tmp-db-base-dir/
 .tox/
 .coverage
 logs/
+# tools/stage_komodo_data.py and tools/build_snap.sh
+/build-data/
+/build-snap/

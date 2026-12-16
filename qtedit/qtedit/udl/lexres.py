@@ -26,9 +26,7 @@ whatever is currently in the scratch buffer.
 import os
 from dataclasses import dataclass, field
 
-KOMODO_ROOT = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-)
+from qtedit.paths import KOMODO_ROOT
 
 # ASTC_* opcodes (LexUDL.cxx:244-297)
 ASTC_META_COMMENTS = 1

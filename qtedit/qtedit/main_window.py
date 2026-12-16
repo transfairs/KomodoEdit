@@ -105,7 +105,8 @@ from qtedit.toolbox.tree_model import (
     build_toolbox_model,
 )
 
-KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from qtedit.paths import KOMODO_ROOT
+
 # The real Komodo app icons, already sitting in the repo from a prior build
 # rather than duplicated into qtedit/ -- the same "reuse prior build
 # artifacts" pattern used for the codeintel3/stdlibs/*.cix catalogs.

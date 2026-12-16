@@ -34,11 +34,11 @@ import xml.parsers.expat
 
 from qtedit import environ, which
 from qtedit.lint import SEV_ERROR, SEV_WARNING, LintResult, LintResults, create_add_result
+from qtedit.paths import KOMODO_ROOT
 
 SUPPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "support")
 PYCOMPILE = os.path.join(SUPPORT_DIR, "pycompile.py")
 JSHINT_WRAPPER = os.path.join(SUPPORT_DIR, "jshint_wrapper.js")
-KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 JSHINT = os.path.join(KOMODO_ROOT, "contrib", "jslint", "jshint.js")
 TIMEOUT = 60  # seconds
 _COMPILE_WARNING = re.compile(r"\w*Warning: ")

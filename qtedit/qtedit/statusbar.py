@@ -30,7 +30,8 @@ from qtedit import file_encoding, icons
 from qtedit.random_color import random_color
 from qtedit.skin.css import komodo_stylesheet, load_colors
 
-KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from qtedit.paths import KOMODO_ROOT
+
 FOLDER_ICON_PATH = os.path.join(KOMODO_ROOT, "src", "images", "icons", "folder_closed.svg")
 FILEICONS_DIR = os.path.join(KOMODO_ROOT, "src", "images", "fileicons")
 

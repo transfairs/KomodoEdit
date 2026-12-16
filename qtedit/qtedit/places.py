@@ -34,7 +34,8 @@ from qtedit.skin.css import komodo_stylesheet, load_colors
 from qtedit.statusbar import file_icon
 from qtedit.workspace import gecko_baseline
 
-KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from qtedit.paths import KOMODO_ROOT
+
 TREE_ICONS_DIR = os.path.join(KOMODO_ROOT, "src", "images", "icons")
 
 PLACE_PREF = "places_currentPlace"

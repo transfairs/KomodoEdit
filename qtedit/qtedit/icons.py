@@ -30,7 +30,8 @@ from PySide6.QtGui import (
     QPixmap,
 )
 
-KOMODO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from qtedit.paths import KOMODO_ROOT
+
 _SKIN_ICONS_DIR = os.path.join(KOMODO_ROOT, "src", "chrome", "komodo", "skin", "global", "icons")
 FONT_PATH = os.path.join(_SKIN_ICONS_DIR, "fonts", "icomoon.ttf")
 VARIABLES_PATH = os.path.join(_SKIN_ICONS_DIR, "variables.less")

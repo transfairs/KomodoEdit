@@ -23,6 +23,7 @@ import os
 import re
 
 from qtedit.lint import SEV_ERROR, SEV_WARNING, LintResult, LintResults
+from qtedit.paths import KOMODO_ROOT
 
 _doctype_re = re.compile(r"<!doctype\s+html\s*?(.*?)\s*>", re.IGNORECASE | re.DOTALL)
 
@@ -490,8 +491,7 @@ HTML5_TIDY_ARGV_ADDITIONS = [
 ]
 
 
-PERL_LINT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                             "src", "lint", "perl")
+PERL_LINT_DIR = os.path.join(KOMODO_ROOT, "src", "lint", "perl")
 PERL_HTML_LINTERS = {  # pref -> (wrapper, Perl module)
     "lintHTML_CheckWith_Perl_HTML_Lint": ("htmllint.pl", "HTML::Lint"),
     "lintHTML_CheckWith_Perl_HTML_Tidy": ("htmltidy.pl", "HTML::Tidy"),

@@ -2,17 +2,21 @@ name: komodoedit-qt
 version: '0.0.1'
 summary: KomodoEdit Qt/PySide6 frontend (MVP)
 description: |
-  Early native Qt/PySide6 rewrite of the KomodoEdit UI shell, reusing the
-  existing Scintilla-based editing model and the unmodified codeintel2
-  engine. Proof-of-architecture MVP, not feature-complete -- see
-  /home/mause/.claude/plans/synthetic-crafting-umbrella.md for scope.
+  Native Qt/PySide6 rewrite of the KomodoEdit UI, reusing the
+  Scintilla-based editing model and Komodo's code intelligence (ported to
+  Python 3 as codeintel3).
+
+# Build with tools/build_snap.sh: it packs from a clean copy of the
+# tracked files plus build-data/komodo, the parts of the Komodo tree
+# qtedit reads (tools/stage_komodo_data.py), instead of this directory
+# with its virtualenvs.
 
 base: core24
 confinement: devmode
 grade: devel
-# The real Komodo app icon, already in the repo from a prior build rather
-# than duplicated into qtedit/ -- see main_window.py's APP_ICON_PATH.
-icon: ../build/release/main/komodo128.edit.png
+# The real Komodo app icon, from the staged Komodo data (see
+# main_window.py's APP_ICON_PATH).
+icon: build-data/komodo/build/release/main/komodo128.edit.png
 
 apps:
   komodoedit-qt:
@@ -34,6 +38,9 @@ apps:
       # platformthemes/libqgtk3.so) -- they just weren't being selected.
       QT_WAYLAND_DECORATION: adwaita
       QT_QPA_PLATFORMTHEME: gtk3
+      # Komodo's skins, icons, UDL lexers, catalogs, add-ons, ... (the
+      # komodo-data part; qtedit/paths.py).
+      QTEDIT_KOMODO_ROOT: $SNAP/komodo
 
 parts:
   qtedit:
@@ -46,6 +53,9 @@ parts:
       - libxkbcommon-x11-0
       - fontconfig
       - git
+      # pyenchant (Check Spelling) and a dictionary for it
+      - libenchant-2-2
+      - hunspell-en-us
     override-build: |
       craftctl default
       install -Dm755 "$CRAFT_PART_INSTALL/bin/python3" \
@@ -55,3 +65,8 @@ parts:
       exec "$SNAP/bin/python3" -m qtedit "$@"
       EOF
       chmod +x "$CRAFT_PART_INSTALL/bin/qtedit"
+  komodo-data:
+    plugin: dump
+    source: build-data/komodo
+    organize:
+      '*': komodo/
