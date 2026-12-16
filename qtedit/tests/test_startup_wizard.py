@@ -43,8 +43,10 @@ class StartupWizardTestCase(unittest.TestCase):
         self.assertFalse(f["showLineNumbers"].isChecked())
         self.assertEqual(f["browser"].currentData(), "/opt/b")
         self.assertEqual(f["colorScheme"].currentData(), "Default")
-        for name in ("classicMode", "nativeBorders", "analytics"):
+        for name in ("classicMode", "analytics"):
             self.assertFalse(f[name].isEnabled(), name)
+        self.assertTrue(f["nativeBorders"].isEnabled())
+        self.assertTrue(f["nativeBorders"].isChecked())  # qtedit's ui.hide.chrome default
         self.assertFalse(f["analytics"].isChecked())
 
     def test_finish_writes_the_supported_prefs(self):
@@ -53,6 +55,7 @@ class StartupWizardTestCase(unittest.TestCase):
         f["indentWidth"].setValue(2)
         f["taborspace"].setChecked(True)
         f["minimap"].setChecked(True)
+        f["nativeBorders"].setChecked(False)
         f["softchars"].setChecked(False)
         f["autoDelimiters"].setChecked(False)
         f["autofill"].setChecked(True)
@@ -68,6 +71,7 @@ class StartupWizardTestCase(unittest.TestCase):
         self.assertEqual((prefs.get("tabWidth"), prefs.get("indentWidth")), (2, 2))
         self.assertTrue(prefs.get("useTabs"))
         self.assertTrue(prefs.get("editShowMinimap"))
+        self.assertTrue(prefs.get("ui.hide.chrome"))
         self.assertFalse(prefs.get("editSmartSoftCharacters"))
         self.assertFalse(prefs.get("codeintelAutoInsertEndTag"))
         self.assertEqual(prefs.get("browser"), "/usr/bin/firefox")

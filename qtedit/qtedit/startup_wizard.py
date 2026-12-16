@@ -167,8 +167,7 @@ class StartupWizard(QDialog):
         f["colorScheme"] = scheme
         self._check("classicMode", "Classic Mode (I'm happy with the way things were)",
                     prefs.get("ui.classic.mode"), supported=False)
-        self._check("nativeBorders", "Use native window borders", not prefs.get("ui.hide.chrome"),
-                    supported=False)
+        self._check("nativeBorders", "Use native window borders", not prefs.get("ui.hide.chrome"))
         self._check("minimap", "Use code minimap", prefs.get(minimap.PREF))
 
         keys = Menulist()
@@ -305,6 +304,7 @@ class StartupWizard(QDialog):
         prefs.set(keybindings.PREF, f["keybinding"].currentData())
         prefs.set("browser", f["browser"].currentData())
         prefs.set(minimap.PREF, f["minimap"].isChecked())
+        prefs.set("ui.hide.chrome", not f["nativeBorders"].isChecked())
         prefs.set("useTabs", f["taborspace"].isChecked())
         prefs.set("showLineNumbers", f["showLineNumbers"].isChecked())
         prefs.set("codeintel_completion_auto_fillups_enabled", f["autofill"].isChecked())

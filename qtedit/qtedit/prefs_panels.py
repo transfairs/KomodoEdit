@@ -63,6 +63,8 @@ SUPPORTED_PREFS = {
     "mruFileSize", "mruProjectSize", "mruTemplateSize", "commando_shell_output",
     "keybindingDisableAccesskeys",  # main_window._apply_accesskeys
     "ui.classic.toolbar",  # toolbar.KomodoToolbar.apply_prefs
+    "ui.hide.chrome", "ui.windowbuttons.left", "ui.windowbuttons.min.ordinal",
+    "ui.windowbuttons.max.ordinal", "ui.windowbuttons.close.ordinal",  # chromeless.Chromeless
     "places.multiple_project_view",  # main_window.multiple_project_view
     "find_in_view",  # main_window._show_find_results
     "isearchKeysToEditor",  # incremental_search.IncrementalSearchBar.eventFilter
@@ -1724,6 +1726,15 @@ class AppearancePanelScript(QObject):
             # The user's commands only, not loading the prefs.
             self.link.clicked.connect(lambda _checked: self.update_links())
             self.interface.activated.connect(lambda _i: self.update_links())
+        self.native_borders = e.get("ui.hide.chrome")
+        self.window_button_prefs = e.get("windowButtonPrefs")
+        if self.native_borders is not None and self.window_button_prefs is not None:
+            self.native_borders.toggled.connect(lambda _c: self.update_window_buttons())
+
+    def update_window_buttons(self):
+        """The .ui-hide-chrome command handler: the window button prefs
+        only without native borders."""
+        self.window_button_prefs.setVisible(not self.native_borders.isChecked())
 
     def loaded(self):
         for font_id, _defer, font, _others in self.groups:
@@ -1732,6 +1743,8 @@ class AppearancePanelScript(QObject):
         if self.link is not None and self.interface is not None:
             # pref-ui.js's onload only turns the linked lists off.
             self.update_links(copy_scheme=False)
+        if self.native_borders is not None and self.window_button_prefs is not None:
+            self.update_window_buttons()
 
     def update_font_state(self):
         for _font_id, defer, font, others in self.groups:

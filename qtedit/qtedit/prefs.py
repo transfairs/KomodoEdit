@@ -25,6 +25,10 @@ DEFAULT_PREFS = {
     # against Legacy (what Komodo 12 kept for upgraded profiles), so that
     # stays qtedit's until the user picks another.
     "keybinding-scheme": "Legacy",
+    # Komodo 12 drew its own window frame by default (ui.hide.chrome);
+    # qtedit keeps the desktop's, which also snaps, shadows and tiles the
+    # window, until the user turns native borders off.
+    "ui.hide.chrome": False,
     # Mozilla's print settings (print.print_headerleft etc.), not Komodo
     # prefs; printing.py prints the path, page number and time by default.
     "printHeaderFilepath": True,

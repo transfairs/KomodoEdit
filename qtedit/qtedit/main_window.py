@@ -41,7 +41,7 @@ from qtedit.debugger import breakpoint_store
 from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
 from qtedit.debugger.dbgp import DbgpSession
 from qtedit.debugger.session import DebugSession
-from qtedit import autosave, disk_check, save_cleanup
+from qtedit import autosave, chromeless, disk_check, save_cleanup
 from qtedit import lint
 from qtedit import troubleshooting
 from qtedit import catalogs
@@ -492,6 +492,8 @@ class MainWindow(QMainWindow):
         elif name in (toolbar_module.CLASSIC_PREF, toolbar_module.NOTIFICATION_PREF,
                       toolbar_module.MODE_PREF) and getattr(self, "_toolbar", None) is not None:
             self._toolbar.apply_prefs()
+        elif name in chromeless.PREFS and getattr(self, "_chromeless", None) is not None:
+            self._chromeless.apply()
 
     def _apply_pane_layouts(self, name=None):
         """uilayout.setTabPaneLayout: each pane's tab style from its
@@ -1127,6 +1129,8 @@ class MainWindow(QMainWindow):
         self._unified_menu_action = toolbar.add_trailing_widget(button)
         self.addToolBar(toolbar)
         self._set_menubar_visibility(get_global_prefs().get(MENUBAR_PREF, True))
+        self._chromeless = chromeless.Chromeless(self, toolbar, get_global_prefs())
+        self._chromeless.apply()
 
     def customize(self):
         """ko.uilayout.customize: the customize page in place of the

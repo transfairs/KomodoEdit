@@ -132,6 +132,23 @@ class AppearancePanelTestCase(unittest.TestCase):
         self.assertEqual(self.prefs.get("interface-font-size"), "1.1rem")
         self.assertFalse(self.prefs.get("interface-font-defer"))
 
+    def test_window_borders(self):
+        """ui.hide.chrome is inverted ("Use native window borders"); the
+        window button prefs show only without them."""
+        borders, button_prefs = self.e["ui.hide.chrome"], self.e["windowButtonPrefs"]
+        self.assertTrue(borders.isEnabled())
+        self.assertTrue(borders.isChecked())
+        self.assertTrue(button_prefs.isHidden())
+        borders.setChecked(False)
+        self.assertFalse(button_prefs.isHidden())
+        self.assertTrue(self.e["ui.windowbuttons.left"].isEnabled())
+        self.e["ui.windowbuttons.left"].setChecked(True)
+        self.e["ui.windowbuttons.close.ordinal"].setText("0")
+        self.dialog.accept()
+        self.assertTrue(self.prefs.get("ui.hide.chrome"))
+        self.assertTrue(self.prefs.get("ui.windowbuttons.left"))
+        self.assertEqual(self.prefs.get("ui.windowbuttons.close.ordinal"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
