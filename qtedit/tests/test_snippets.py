@@ -52,7 +52,7 @@ class SnippetTestCase(unittest.TestCase):
         self.ed.deleteLater()
 
     def text(self):
-        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+        return self.ed.getText().rstrip("\0")
 
     def insert(self, value, start="", caret=0, sel=None, **attrs):
         self.ed.setText(start)
@@ -148,7 +148,7 @@ class CompleteWordTestCase(unittest.TestCase):
         self.ed.deleteLater()
 
     def text(self):
-        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+        return self.ed.getText().rstrip("\0")
 
     def test_cycles_through_buffer_words(self):
         self.ed.setText("alpha alpine\nal\nalbum")

@@ -92,12 +92,12 @@ class HighlightTestCase(unittest.TestCase):
         self.ed.prefs.set("codeintel_highlight_variables_auto_keyboard", True)
         self.ed.prefs.set("codeintel_highlight_variables_auto_delay", 0)
         self.ed.gotoPos(9)
-        self.ed.addText(1, "x")
+        self.ed.addText("x")
         self.ed.deleteBack()
         QTest.qWait(20)
         self.assertEqual(highlighted(self.ed), [6, 16, 22, 56])
         self.ed.gotoPos(TEXT.index("# abc") + 5)  # in the comment: nothing
-        self.ed.addText(1, " ")
+        self.ed.addText(" ")
         QTest.qWait(20)
         self.assertEqual(highlighted(self.ed), [])
 

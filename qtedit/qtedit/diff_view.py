@@ -203,7 +203,7 @@ class DiffWindow(QWidget):
         self._message_action.setVisible(bool(message))
 
     def _lines(self):
-        text = bytes(self.view.getText(self.view.textLength() + 1)).decode("utf-8", "replace").rstrip("\0")
+        text = self.view.getText().rstrip("\0")
         return _EOL_RE.split(text)
 
     def _context_menu(self, pos):

@@ -23,7 +23,7 @@ class MainWindowSnippetTestCase(unittest.TestCase):
         _app.processEvents()
 
     def text(self):
-        return bytes(self.editor.getText(self.editor.length() + 1)).decode().rstrip("\0")
+        return self.editor.getText().rstrip("\0")
 
     def test_snippet_fields_and_tab(self):
         item = toolbox_model.ToolboxItem(

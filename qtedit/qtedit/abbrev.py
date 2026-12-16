@@ -55,11 +55,11 @@ def _true(value):
 def _char(ed, pos):
     if pos < 0 or pos >= ed.length():
         return ""
-    return bytes(ed.textRange(pos, ed.positionAfter(pos))).decode("utf-8", "replace")
+    return ed.textRange(pos, ed.positionAfter(pos))
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", "replace") if end > start else ""
+    return ed.textRange(start, end) if end > start else ""
 
 
 def word_start(ed, last_char_pos, use_word_boundary):

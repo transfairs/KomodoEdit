@@ -880,10 +880,7 @@ class BookmarksScope:
                 if line < 0:
                     break
                 number = str(line + 1)
-                text = editor.getLine(line)
-                if not isinstance(text, str):
-                    text = bytes(text).decode("utf-8", "replace")
-                text = text.rstrip("\r\n")
+                text = editor.getLine(line).rstrip("\r\n")
                 line += 1
                 if query != "" and query != number and query not in text:
                     continue

@@ -31,11 +31,6 @@ STRING_STYLES = (2, 20)
 NO_ANCHOR = "Could not find anchor named: {}"
 
 
-def _bgr(rgb):
-    r, g, b = rgb
-    return r | (g << 8) | (b << 16)
-
-
 def open_url(url):
     """ko.browse.openUrlInDefaultBrowser."""
     QDesktopServices.openUrl(QUrl(url))
@@ -48,7 +43,7 @@ def _notify(ed, message):
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", "replace")
+    return ed.textRange(start, end)
 
 
 def _blen(s):
@@ -383,7 +378,7 @@ class ColorPickerHandler(RegexHandler):
             return
         new_text = color_text(picked, old_text)
         ed.setTargetRange(link.start, link.end)
-        ed.replaceTarget(_blen(new_text), new_text)
+        ed.replaceTarget(new_text)
         caret = link.start + _blen(new_text)
         ed.setEmptySelection(caret)
 

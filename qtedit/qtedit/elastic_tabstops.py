@@ -17,7 +17,7 @@ STYLE_DEFAULT = 32
 
 def _line_bytes(editor, line):
     """The line's text without its end of line."""
-    data = bytes(editor.getLine(line))
+    data = editor.getLine(line).encode("utf-8")
     return data.rstrip(b"\r\n")
 
 

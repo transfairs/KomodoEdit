@@ -7,6 +7,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from pyside6_scintilla import colour_to_scintilla  # noqa: E402
+
 from qtedit import dialogs, prefs, scheme_editor, schemes  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 
@@ -51,7 +53,7 @@ class ColorSchemeEditorTestCase(unittest.TestCase):
         self.assertEqual(e.scheme.name, "Mine")
         self.assertEqual(e.scheme_list.currentData(), "Mine")
         self.assertTrue(e.save_button.isVisibleTo(e))
-        self.assertEqual(e.sample.styleFore(1), 0x0000FF)
+        self.assertEqual(colour_to_scintilla(e.sample.styleFore(1)), 0x0000FF)  # red, as 0xBBGGRR
         self.assertEqual(schemes.load("Default").aspect("", "comments", "fore"),
                          schemes.editable("Default").aspect("", "comments", "fore"))
         self.assertNotIn("Mine", schemes.scheme_names())  # not saved yet

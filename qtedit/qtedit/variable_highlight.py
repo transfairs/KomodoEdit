@@ -47,7 +47,7 @@ class VariableHighlighter:
         self._generation = 0
 
     def _text(self, start, end):
-        return bytes(self.ed.textRange(start, end)).decode("utf-8", "replace")
+        return self.ed.textRange(start, end)
 
     def _styles(self, start, end):
         return [self.ed.styleAt(p) for p in range(start, end)]
@@ -84,7 +84,7 @@ class VariableHighlighter:
             min_length = prefs.get("codeintel_highlight_variables_min_auto_length")
             if range_end - range_start < (3 if min_length is None else int(min_length)):
                 return False
-        search = bytes(ed.textRange(range_start, range_end))
+        search = ed.getBytes(range_start, range_end).data()
         use_scopes = (reason != "manual" and bool(prefs.get("codeintel_highlight_variables_use_scope"))
                       and self.defns_at is not None and self.scoped())
 
@@ -110,7 +110,7 @@ class VariableHighlighter:
             if end_pos <= 0:
                 end_pos = ed.length()
         ed.colourise(0, end_pos)
-        text = bytes(ed.textRange(start_pos, end_pos))
+        text = ed.getBytes(start_pos, end_pos).data()
         ranges, queued = [], []
 
         def paint():

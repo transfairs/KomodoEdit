@@ -137,10 +137,7 @@ class PersonalDictionary:
 
 
 def _text(ed, start, end):
-    data = ed.textRange(start, end)
-    if not isinstance(data, str):
-        data = bytes(data).decode("utf-8", "replace")
-    return data
+    return ed.textRange(start, end)
 
 
 class Session:
@@ -306,7 +303,7 @@ class Session:
     def _replace_range(self, start, end, new_word):
         ed = self.ed
         ed.setTargetRange(start, end)
-        ed.replaceTarget(len(new_word.encode("utf-8")), new_word)
+        ed.replaceTarget(new_word)
         new_end = start + len(new_word.encode("utf-8"))
         self.end += new_end - end
         return new_end

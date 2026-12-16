@@ -18,6 +18,7 @@ import os
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from qtedit import eol
+from pyside6_scintilla import colour_from_scintilla
 
 SEV_INFO, SEV_WARNING, SEV_ERROR = 0, 1, 2
 DECORATOR_ERROR = 15
@@ -199,14 +200,14 @@ def setup_indicators(ed):
         if indic is not None:
             style, color, alpha, outline, under = indic
             ed.indicSetStyle(indicator, style)
-            ed.indicSetFore(indicator, color)
+            ed.indicSetFore(indicator, colour_from_scintilla(int(color)))
             ed.indicSetAlpha(indicator, alpha)
             ed.indicSetOutlineAlpha(indicator, outline)
             ed.indicSetUnder(indicator, under)
             continue
         style = INDICATOR_STYLES[indicator]
         ed.indicSetStyle(indicator, style["style"])
-        ed.indicSetFore(indicator, style["color"])
+        ed.indicSetFore(indicator, colour_from_scintilla(style["color"]))
         ed.indicSetAlpha(indicator, style["alpha"])
         ed.indicSetOutlineAlpha(indicator, style["outline_alpha"])
         ed.indicSetUnder(indicator, style["under"])

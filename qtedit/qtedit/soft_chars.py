@@ -25,6 +25,7 @@ import re
 from pyside6_scintilla import Scintilla
 
 from qtedit import indentation
+from pyside6_scintilla import colour_from_scintilla
 
 INDICATOR = indentation.SOFT_CHAR_INDICATOR  # koILintResult.DECORATOR_SOFT_CHAR = 17
 INDICATOR_COLOR = 0xBEA281  # Default.ksf soft_characters color 12493441 (BGR)
@@ -37,7 +38,7 @@ DEFAULT_STYLES = (0, 32)  # unstyled text, STYLE_DEFAULT
 
 def setup(ed):
     ed.indicSetStyle(INDICATOR, Scintilla.IndicatorStyle.Plain)
-    ed.indicSetFore(INDICATOR, INDICATOR_COLOR)
+    ed.indicSetFore(INDICATOR, colour_from_scintilla(INDICATOR_COLOR))
     ed.indicSetAlpha(INDICATOR, 255)
     ed.indicSetOutlineAlpha(INDICATOR, 255)
     ed.indicSetUnder(INDICATOR, False)
@@ -73,8 +74,7 @@ def determine(ed, rules, char, char_pos, inside_line):
     line_end = ed.lineEndPosition(line)
     if next_pos != line_end:
         if inside_line:
-            next_char = bytes(ed.textRange(next_pos, ed.positionAfter(next_pos))).decode(
-                "utf-8", errors="replace")
+            next_char = ed.textRange(next_pos, ed.positionAfter(next_pos))
             if _IDENT_RE.match(next_char):
                 return None
         elif not is_soft(ed, next_pos):
@@ -143,7 +143,7 @@ def before_backspace(ed):
         left, right = _char(ed, pos - 1), _char(ed, pos)
         if left == right or BRACKETS.get(left) == right:
             ed.setTargetRange(pos, pos + 1)
-            ed.replaceTarget(0, "")
+            ed.replaceTarget("")
 
 
 def skip(ed):

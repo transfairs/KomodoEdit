@@ -35,7 +35,7 @@ class EditingKeysTestCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def text(self):
-        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+        return self.ed.getText().rstrip("\0")
 
     def test_keys_are_bound(self):
         tree = keybindings.current().tree

@@ -17,12 +17,12 @@ import re
 import string
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QToolTip
 from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
 from pygments.util import ClassNotFound
 from pygments.token import Token
-from pyside6_scintilla import ScintillaEdit, Scintilla
+from pyside6_scintilla import ScintillaEdit, Scintilla, colour_from_scintilla
 
 from qtedit import abbrev, editor_commands, elastic_tabstops, folding, indentation, lint, soft_chars, tabstops
 from qtedit import hyperlinks, tag_match, variable_highlight
@@ -493,9 +493,9 @@ class CodeEditor(ScintillaEdit):
             BREAKPOINT_MARGIN, (1 << MARKER_BREAKPOINT) | (1 << MARKER_BREAKPOINT_COND)
         )
         self.markerDefine(MARKER_BREAKPOINT, Scintilla.MarkerSymbol.Circle)
-        self.markerSetBack(MARKER_BREAKPOINT, BREAKPOINT_COLOR)
+        self.markerSetBack(MARKER_BREAKPOINT, colour_from_scintilla(BREAKPOINT_COLOR))
         self.markerDefine(MARKER_BREAKPOINT_COND, Scintilla.MarkerSymbol.Circle)
-        self.markerSetBack(MARKER_BREAKPOINT_COND, BREAKPOINT_COND_COLOR)
+        self.markerSetBack(MARKER_BREAKPOINT_COND, colour_from_scintilla(BREAKPOINT_COND_COLOR))
         # Komodo's bookmark pixmap shares the symbol margin.
         editor_commands.setup_bookmark_marker(self, BREAKPOINT_MARGIN)
 
@@ -503,7 +503,7 @@ class CodeEditor(ScintillaEdit):
         # not tied to any margin -- set/cleared by main_window.py while a
         # debug session is stopped.
         self.markerDefine(MARKER_CURRENT_LINE, Scintilla.MarkerSymbol.Background)
-        self.markerSetBack(MARKER_CURRENT_LINE, CURRENT_LINE_COLOR)
+        self.markerSetBack(MARKER_CURRENT_LINE, colour_from_scintilla(CURRENT_LINE_COLOR))
 
         # Margin 3: folding gutter, driven by udl/interpreter.py's
         # compute_fold_levels() for UDL-lexed buffers (see _rehighlight
@@ -647,7 +647,7 @@ class CodeEditor(ScintillaEdit):
                                ("eolfilled", self.styleSetEOLFilled)):
             value = style.get(aspect)
             if value is not None and (always or value != default.get(aspect)):
-                setter(style_id, int(value) if aspect in ("fore", "back") else bool(value))
+                setter(style_id, colour_from_scintilla(int(value)) if aspect in ("fore", "back") else bool(value))
 
     def scheme(self):
         """The scheme this view shows: scheme_override (the Color Scheme
@@ -663,8 +663,8 @@ class CodeEditor(ScintillaEdit):
         default = scheme.default_style(language)
         # styleClearAll() copies STYLE_DEFAULT's attributes to every style,
         # so the default goes first.
-        self.styleSetFore(STYLE_DEFAULT, int(default.get("fore", 0)))
-        self.styleSetBack(STYLE_DEFAULT, int(default.get("back", 0xFFFFFF)))
+        self.styleSetFore(STYLE_DEFAULT, colour_from_scintilla(int(default.get("fore", 0))))
+        self.styleSetBack(STYLE_DEFAULT, colour_from_scintilla(int(default.get("back", 0xFFFFFF))))
         self.styleSetBold(STYLE_DEFAULT, bool(default.get("bold")))
         self.styleSetItalic(STYLE_DEFAULT, bool(default.get("italic")))
         self.styleSetEOLFilled(STYLE_DEFAULT, bool(default.get("eolfilled")))
@@ -683,17 +683,17 @@ class CodeEditor(ScintillaEdit):
             self._set_style(style_id, scheme.style(name, language), default)
 
         colors, booleans = scheme.colors, scheme.booleans
-        self.setCaretFore(colors.get("caretFore", default.get("fore", 0)))
-        self.setSelBack(True, colors.get("selBack", 0x4C4444))
-        self.setSelFore(bool(booleans.get("useSelFore")), colors.get("selFore", 0xFFFFFF))
-        self.setCaretLineBack(colors.get("caretLineBack", 0x242020))
+        self.setCaretFore(colour_from_scintilla(int(colors.get("caretFore", default.get("fore", 0)))))
+        self.setSelBack(True, colour_from_scintilla(int(colors.get("selBack", 0x4C4444))))
+        self.setSelFore(bool(booleans.get("useSelFore")), colour_from_scintilla(int(colors.get("selFore", 0xFFFFFF))))
+        self.setCaretLineBack(colour_from_scintilla(int(colors.get("caretLineBack", 0x242020))))
         self.setCaretLineVisible(bool(booleans.get("caretLineVisible", True)))
         if "edgeColor" in colors:
-            self.setEdgeColour(colors["edgeColor"])
+            self.setEdgeColour(colour_from_scintilla(int(colors["edgeColor"])))
         if colors.get("whitespaceColor") is not None:
-            self.setWhitespaceFore(True, colors["whitespaceColor"])
+            self.setWhitespaceFore(True, colour_from_scintilla(int(colors["whitespaceColor"])))
         else:
-            self.setWhitespaceFore(False, 0)
+            self.setWhitespaceFore(False, colour_from_scintilla(0))
         # Fold markers, their colors swapped ("Scintilla swaps the fore and
         # back colors for margins"), and the margin where there are none.
         fold = dict(default)
@@ -701,14 +701,14 @@ class CodeEditor(ScintillaEdit):
         fold.update(scheme.languages.get(language, {}).get("fold markers", {}) if language else {})
         for marker in FOLD_MARKERS:
             if fold.get("back") is not None:
-                self.markerSetFore(marker, int(fold["back"]))
+                self.markerSetFore(marker, colour_from_scintilla(int(fold["back"])))
             if fold.get("fore") is not None:
-                self.markerSetBack(marker, int(fold["fore"]))
+                self.markerSetBack(marker, colour_from_scintilla(int(fold["fore"])))
         margin = colors.get("foldMarginColor")
-        self.setFoldMarginColour(margin is not None, margin or 0)
-        self.setFoldMarginHiColour(margin is not None, margin or 0)
+        self.setFoldMarginColour(margin is not None, colour_from_scintilla(int(margin or 0)))
+        self.setFoldMarginHiColour(margin is not None, colour_from_scintilla(int(margin or 0)))
         for marker in (MARKER_BREAKPOINT, MARKER_BREAKPOINT_COND):
-            self.markerSetFore(marker, int(default.get("fore", 0)))
+            self.markerSetFore(marker, colour_from_scintilla(int(default.get("fore", 0))))
         schemes.apply_indicators(self, scheme)
         self._apply_font(self._prefs)
         if getattr(self, "minimap", None) is not None:
@@ -851,7 +851,7 @@ class CodeEditor(ScintillaEdit):
 
     def set_hyperlink(self, link):
         self.indicSetStyle(hyperlinks.INDICATOR, link.handler.indic_style)
-        self.indicSetFore(hyperlinks.INDICATOR, hyperlinks._bgr(link.handler.indic_color))
+        self.indicSetFore(hyperlinks.INDICATOR, QColor(*link.handler.indic_color))
         self.setIndicatorCurrent(hyperlinks.INDICATOR)
         self.indicatorClearRange(0, self.length())
         self.indicatorFillRange(link.start, link.end - link.start)
@@ -975,11 +975,11 @@ class CodeEditor(ScintillaEdit):
                 style = self.styleAt(start)
                 if any(self.styleAt(i) != style for i in range(start + 1, end)):
                     return False
-            selected = bytes(self.textRange(start, end)).decode("utf-8", "replace")
+            selected = self.textRange(start, end)
             replacement = char + selected + self._WRAP_PAIRS.get(char, char)
             if prefs.get("editSmartWrapSelectionKeep"):
                 self.targetFromSelection()
-                self.replaceTarget(len(replacement.encode("utf-8")), replacement)
+                self.replaceTarget(replacement)
                 self.setSel(self.targetStart() + 1, self.targetEnd() - 1)
             else:
                 self.replaceSel(replacement)
@@ -1281,9 +1281,7 @@ class CodeEditor(ScintillaEdit):
         return [n for n in names if n]
 
     def current_text(self):
-        length = self.length()
-        data = self.getText(length + 1)
-        return bytes(data)[:length].decode("utf-8", errors="replace")
+        return self.getText()
 
     def _apply_elastic_tabstops(self):
         """elastic-tabstops.js observe(enableElasticTabstops): stretch
@@ -1300,7 +1298,7 @@ class CodeEditor(ScintillaEdit):
         if getattr(self, "_elastic_tabstops", False):
             elastic_tabstops.update_all(self)
 
-    def _on_modified(self, mod_type, position=0, length=0, _lines_added=0, text=b"", *_rest):
+    def _on_modified(self, mod_type, position=0, length=0, _lines_added=0, text="", *_rest):
         if self.tabstop_table is not None:
             tabstops.on_modified(self, int(mod_type), position, length, text)
         changed_text = mod_type & (

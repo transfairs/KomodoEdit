@@ -9,7 +9,7 @@ border), inside a viewport margin of the editor.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame
-from pyside6_scintilla import Scintilla, ScintillaEdit
+from pyside6_scintilla import Scintilla, ScintillaEdit, colour_from_scintilla
 
 DEFAULT_ZOOM = -7  # viewManager.DEFAULT_MINIMAP_ZOOM
 WIDTH = 200
@@ -61,12 +61,12 @@ class Minimap(ScintillaEdit):
             self.styleSetBold(style, ed.styleBold(style))
             self.styleSetItalic(style, ed.styleItalic(style))
             self.styleSetSize(style, ed.styleSize(style))
-            self.styleSetFont(style, bytes(ed.styleFont(style)).decode("utf-8", "replace").rstrip("\0"))
+            self.styleSetFont(style, ed.styleFont(style).rstrip("\0"))
         from qtedit import schemes
         sel_back = schemes.current(ed.prefs).color("selBack", 0x4C4444)
-        self.setSelBack(True, sel_back)
+        self.setSelBack(True, colour_from_scintilla(sel_back))
         # Never focused: the editor's region shows as the inactive selection.
-        self.setElementColour(Scintilla.Element.SelectionInactiveBack, 0xFF000000 | sel_back)
+        self.setElementColour(Scintilla.Element.SelectionInactiveBack, colour_from_scintilla(sel_back))
         # Komodo's minimap keeps the editor's line spacing.
         self.setExtraAscent(ed.extraAscent())
         self.setExtraDescent(ed.extraDescent())

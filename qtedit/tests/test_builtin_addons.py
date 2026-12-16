@@ -377,7 +377,7 @@ if __name__ == "__main__":
 
 
 def text_of(editor):
-    return bytes(editor.getText(editor.length() + 1)).decode("utf-8")
+    return editor.getText()
 
 
 class FakeDictionary:
@@ -459,8 +459,7 @@ class SpellCheckTestCase(_Base):
     def test_selects_the_word(self):
         editor, session = self.session("# a coment\n")
         session.find_next()
-        self.assertEqual(editor.textRange(editor.selectionStart(), editor.selectionEnd()).data(),
-                         b"coment")
+        self.assertEqual(editor.textRange(editor.selectionStart(), editor.selectionEnd()), "coment")
 
     def test_replace_and_replace_all(self):
         editor, session = self.session("# helo helo, wrld helo\nhelo = 1  # helo\n")

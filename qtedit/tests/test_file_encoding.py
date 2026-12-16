@@ -126,7 +126,7 @@ class WindowTestCase(unittest.TestCase):
         path, editor = self.open(codecs.BOM_UTF8 + "ä\n".encode())
         self.assertEqual((editor.current_text(), editor.encoding, editor.use_bom), ("ä\n", "utf-8", True))
         self.assertEqual(self.window.status_bar._encoding_button.text(), "UTF-8")
-        editor.appendText(len("ö".encode()), "ö")
+        editor.appendText("ö")
         self.window._save_editor(editor)
         self.assertEqual(self.read(path), codecs.BOM_UTF8 + "ä\nö".encode())
 
@@ -134,13 +134,13 @@ class WindowTestCase(unittest.TestCase):
         path, editor = self.open("ä\n".encode("latin-1"))
         self.assertEqual(editor.encoding, "iso8859-1")
         self.assertEqual(self.window.status_bar._encoding_button.text(), "Latin-1")
-        editor.appendText(1, "x")
+        editor.appendText("x")
         self.window._save_editor(editor)
         self.assertEqual(self.read(path), "ä\nx".encode("latin-1"))
 
     def test_unencodable_save(self):
         path, editor = self.open("ä\n".encode("latin-1"))
-        editor.appendText(len("€".encode()), "€")
+        editor.appendText("€")
         with mock.patch.object(main_window, "custom_buttons", return_value="Cancel"):
             self.assertFalse(self.window._save_editor(editor))
         self.assertEqual(self.read(path), "ä\n".encode("latin-1"))

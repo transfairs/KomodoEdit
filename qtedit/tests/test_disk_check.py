@@ -54,7 +54,7 @@ class ClassifyTestCase(unittest.TestCase):
             with open(e.filepath, "w") as f:
                 f.write("two\n")
         os.remove(removed.filepath)
-        dirty.appendText(1, "x")
+        dirty.appendText("x")
         self.assertEqual(disk_check.classify(self.editors), ([changed], [removed], [dirty]))
         # Each change is reported once.
         self.assertEqual(disk_check.classify(self.editors), ([], [], []))

@@ -26,6 +26,7 @@ from pyside6_scintilla import Scintilla
 from qtedit import icons
 from qtedit.prefs import get_global_prefs
 from qtedit.skin.css import komodo_stylesheet, load_colors
+from pyside6_scintilla import colour_from_scintilla
 
 # koIFindOptions values, as stored in the isearch* prefs.
 FOC_INSENSITIVE, FOC_SENSITIVE, FOC_SMART = 0, 1, 2
@@ -68,7 +69,7 @@ def highlight_all_matches(editor, find, start, end, prefs):
         Scintilla.IndicatorStyle.StraightBox, FIND_HIGHLIGHT_COLOR, FIND_HIGHLIGHT_ALPHA,
         FIND_HIGHLIGHT_ALPHA, True)
     editor.indicSetStyle(FIND_HIGHLIGHT_INDICATOR, style)
-    editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, color)
+    editor.indicSetFore(FIND_HIGHLIGHT_INDICATOR, colour_from_scintilla(int(color)))
     editor.indicSetAlpha(FIND_HIGHLIGHT_INDICATOR, alpha)
     editor.indicSetOutlineAlpha(FIND_HIGHLIGHT_INDICATOR, outline)
     editor.indicSetUnder(FIND_HIGHLIGHT_INDICATOR, under)
@@ -224,7 +225,7 @@ class IncrementalSearchBar(QWidget):
         self._editor = editor
         self._start_pos = min(editor.currentPos(), editor.anchor())
         start, end = editor.selectionStart(), editor.selectionEnd()
-        pattern = bytes(editor.textRange(start, end)).decode("utf-8", errors="replace")
+        pattern = editor.textRange(start, end)
         if "\n" in pattern:
             pattern = ""  # ignore multi-line selections
         pattern = pattern or self._last_pattern
@@ -377,8 +378,7 @@ class IncrementalSearchBar(QWidget):
                 editor = self._editor
                 pos = max(editor.currentPos(), editor.anchor())
                 if pos < editor.length():
-                    next_char = bytes(editor.textRange(pos, editor.positionAfter(pos))).decode(
-                        "utf-8", errors="replace")
+                    next_char = editor.textRange(pos, editor.positionAfter(pos))
                     self._textbox.setText(self._textbox.text() + next_char)
                     self._on_input(self._textbox.text())
                 return True

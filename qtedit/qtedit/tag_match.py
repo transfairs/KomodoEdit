@@ -24,6 +24,7 @@ import re
 
 from qtedit import xml_indent
 from qtedit.xml_indent import ETAGC, ETAGO, OPERATOR, STAGC, STAGO, STRING, TAGNAME, TAGSPACE, ATTRNAME
+from pyside6_scintilla import colour_from_scintilla
 
 # koILintResult.DECORATOR_TAG_MATCH_HIGHLIGHT (Default.ksf Indicators.tag_matching)
 INDICATOR = 29
@@ -192,7 +193,7 @@ def _setup_indicator(ed):
     indic = schemes.current(getattr(ed, "prefs", None)).indicator("tag_matching")
     style, color, alpha, outline, under = indic or (INDIC_PLAIN, 0x0000FF, 100, 100, False)
     ed.indicSetStyle(INDICATOR, style)
-    ed.indicSetFore(INDICATOR, color)
+    ed.indicSetFore(INDICATOR, colour_from_scintilla(int(color)))
     ed.indicSetAlpha(INDICATOR, alpha)
     ed.indicSetOutlineAlpha(INDICATOR, outline)
     ed.indicSetUnder(INDICATOR, under)

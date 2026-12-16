@@ -84,7 +84,7 @@ def clean(ed, ensure_final_eol, clean_line_ends, clean_current_line=False, lines
                 if start >= end and not eol_len:
                     continue
                 ed.setTargetRange(start, end)
-                ed.replaceTarget(len(eol) if eol_len else 0, eol if eol_len else "")
+                ed.replaceTarget(eol if eol_len else "")
                 changed = True
             changed |= _drop_trailing_empty_lines(ed, lines, current, clean_current_line, lines_to_strip)
     finally:
@@ -130,7 +130,7 @@ def _drop_trailing_empty_lines(ed, lines, current, clean_current_line, lines_to_
     if end <= start:
         return False
     ed.setTargetRange(start, end)
-    ed.replaceTarget(0, "")
+    ed.replaceTarget("")
     return True
 
 

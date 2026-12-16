@@ -21,7 +21,7 @@ import re
 import threading
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QFont
+from PySide6.QtGui import QColor, QCursor, QFont
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QPushButton, QTextBrowser, QToolTip,
                                QVBoxLayout, QWidget)
 
@@ -174,15 +174,6 @@ def _move(direction):
             tracker.move_to_previous_change()
 
 
-def _bgr(css_color):
-    """"#d8e778" -> Scintilla's 0xBBGGRR."""
-    value = css_color.strip().lstrip("#")
-    if len(value) == 3:
-        value = "".join(c * 2 for c in value)
-    r, g, b = int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
-    return (b << 16) | (g << 8) | r
-
-
 def interface_colors():
     """The scc colors of the interface scheme, as margin.js took them."""
     try:
@@ -288,7 +279,7 @@ class ChangeTracker(QObject):
         for marker, key in ((MARKER_INSERTION, "new"), (MARKER_DELETION, "deleted"),
                             (MARKER_REPLACEMENT, "modified")):
             ed.markerDefine(marker, SC_MARK_LEFTRECT)
-            ed.markerSetBack(marker, _bgr(colors[key]))
+            ed.markerSetBack(marker, QColor(colors[key]))
         ed.setMarginTypeN(MARGIN, SC_MARGIN_SYMBOL)
         # Respect what someone else put in this margin.
         ed.setMarginMaskN(MARGIN, ed.marginMaskN(MARGIN) | MARKER_MASK)
@@ -456,9 +447,7 @@ class ChangeTracker(QObject):
             ed = self.editor
             start = ed.positionFromLine(new_range[0])
             end = ed.lineEndPosition(new_range[1] - 1)
-            text = ed.textRange(start, end) if start < end else b""
-            if not isinstance(text, str):
-                text = bytes(text).decode("utf-8", errors="replace")
+            text = ed.textRange(start, end) if start < end else ""
             new_lines = split_lines(text) if text else [""] * (new_range[1] - new_range[0])
         return old_range, new_range, old_lines, new_lines
 
@@ -490,11 +479,10 @@ class ChangeTracker(QObject):
             # Lines that went after the last one.
             start = end = ed.length()
             text = eol + eol.join(old_lines) + old_eol
-        data = text.encode("utf-8")
         ed.beginUndoAction()
         try:
             ed.setTargetRange(start, end)
-            ed.replaceTarget(len(data), text)
+            ed.replaceTarget(text)
         finally:
             ed.endUndoAction()
         self.update()
@@ -644,8 +632,6 @@ class ChangesPanel(QFrame):
 
 def _editor_font(editor):
     face = editor.styleFont(32)
-    if face is not None and not isinstance(face, str):
-        face = bytes(face).decode("utf-8", errors="replace")
     font = QFont(face or "monospace")
     size = editor.styleSize(32)
     if size > 0:

@@ -4,12 +4,10 @@ version = "0.0.1"
 description = "KomodoEdit Qt/PySide6 frontend MVP (see /home/mause/.claude/plans/synthetic-crafting-umbrella.md)"
 requires-python = ">=3.11"
 dependencies = [
-    # pyside6-scintilla 5.6.3.8 and later bind a str-only API (ScintillaEditFixed:
-    # getText() -> str, setText(str), ...); qtedit still uses the byte-based one of
-    # 5.6.3.6. That release is yanked (it fails beside PySide6 6.12), but an exact
-    # pin still installs it, so PySide6 stays below 6.12 until qtedit is ported.
-    "PySide6>=6.10,<6.12",
-    "pyside6-scintilla==5.6.3.6",
+    # pyside6-scintilla's str API (text as str, colours as QColor, byte
+    # positions), which 5.6.3.8 introduced and 5.6.9 rounds off.
+    "PySide6>=6.12",
+    "pyside6-scintilla>=5.6.9,<5.7",
     "pygments>=2.18",
     # SFTP and SCP remote files (Komodo used paramiko too)
     "paramiko>=3.2",

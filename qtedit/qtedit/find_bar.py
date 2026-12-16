@@ -273,7 +273,7 @@ class FindFrame(QWidget):
         self._selection_range = None
         if editor is not None and editor.selectionStart() != editor.selectionEnd():
             start, end = editor.selectionStart(), editor.selectionEnd()
-            selected = bytes(editor.textRange(start, end)).decode("utf-8", errors="replace")
+            selected = editor.textRange(start, end)
             line = editor.lineFromPosition(start)
             whole_line = (start == editor.positionFromLine(line)
                           and end == editor.lineEndPosition(line))
@@ -475,10 +475,9 @@ class FindFrame(QWidget):
         replacement = self._repl.text()
         editor.setSearchFlags(self._scintilla_flags())
         editor.setTargetRange(start, end)
-        byte_len = len(replacement.encode("utf-8"))
         if self._opt_regex.isChecked():
-            return editor.replaceTargetRE(byte_len, replacement)
-        return editor.replaceTarget(byte_len, replacement)
+            return editor.replaceTargetRE(replacement)
+        return editor.replaceTarget(replacement)
 
     def replace_all(self):
         if self.search_in() in _IN_FILES or self.search_in() == SEARCH_OPEN_FILES:
@@ -489,7 +488,6 @@ class FindFrame(QWidget):
         if editor is None or not pattern:
             return
         pos, hi = self._range(editor)
-        pattern_len = len(pattern.encode("utf-8"))
         count = 0
         # One undo step for the whole Replace All, like Komodo.
         editor.beginUndoAction()
@@ -497,7 +495,7 @@ class FindFrame(QWidget):
             while pos <= hi:
                 editor.setSearchFlags(self._scintilla_flags())
                 editor.setTargetRange(pos, hi)
-                found = editor.searchInTarget(pattern_len, pattern)
+                found = editor.searchInTarget(pattern)
                 if found == -1:
                     break
                 old_len = editor.targetEnd() - editor.targetStart()

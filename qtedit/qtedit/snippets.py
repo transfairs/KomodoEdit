@@ -84,11 +84,11 @@ def _eol(ed):
 def _char_at(ed, pos):
     if pos < 0 or pos >= ed.length():
         return ""
-    return bytes(ed.textRange(pos, ed.positionAfter(pos))).decode("utf-8", "replace")
+    return ed.textRange(pos, ed.positionAfter(pos))
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", "replace") if end > start else ""
+    return ed.textRange(start, end) if end > start else ""
 
 
 def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notify=None, ask=None):
@@ -163,7 +163,7 @@ def _insert(ed, snippet, prefs, project, parent, alert, notify, ask):
         line_end = ed.lineEndPosition(ed.lineFromPosition(current))
         remaining = _text(ed, anchor, line_end)
         ed.setTargetRange(current, line_end)
-        ed.replaceTarget(0, "")
+        ed.replaceTarget("")
         lines = text.split(eol)
         for i in range(1, len(lines)):
             m = _LEADING_WS_RE.match(lines[i])

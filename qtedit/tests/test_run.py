@@ -15,7 +15,7 @@ _app = QApplication.instance() or QApplication([])
 
 
 def _text(editor):
-    return bytes(editor.getText(editor.length() + 1)).decode("utf-8").rstrip("\0")
+    return editor.getText().rstrip("\0")
 
 
 class EncodeTestCase(unittest.TestCase):

@@ -77,7 +77,7 @@ def _char(ed, pos):
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", errors="replace")
+    return ed.textRange(start, end)
 
 
 def _is_code(ed, pos):
@@ -347,7 +347,7 @@ def dedent_on_colon(ed):
     target = len(leading.expandtabs(ed.tabWidth())) - _indent_width(ed)
     fixed = make_indent(ed, target) if target > 0 else ""
     ed.setTargetRange(start, start + len(leading.encode("utf-8")))
-    ed.replaceTarget(len(fixed.encode("utf-8")), fixed)
+    ed.replaceTarget(fixed)
     return True
 
 
@@ -403,7 +403,7 @@ def newline(ed, rules, style=None, auto_style="smart"):
         else:
             ed.newLine()
             if indent:
-                ed.addText(len(indent.encode("utf-8")), indent)
+                ed.addText(indent)
     finally:
         ed.endUndoAction()
         ed.chooseCaretX()
@@ -439,7 +439,7 @@ def _electric_newline(ed, rules, style, closing_pos, allow_extra_newline):
         final = closing_pos + len(text.encode("utf-8"))
         if allow_extra_newline:
             text += eol + make_indent(ed, width)
-    ed.addText(len(text.encode("utf-8")), text)
+    ed.addText(text)
     return final
 
 
@@ -498,7 +498,7 @@ def close_char_typed(ed, rules, char):
     start = ed.positionFromLine(ed.lineFromPosition(char_pos))
     if not _text(ed, start, char_pos).strip():
         ed.setTargetRange(start, char_pos)
-        ed.replaceTarget(len(indent.encode("utf-8")), indent)
+        ed.replaceTarget(indent)
 
 
 # The document's indentation settings (koDocumentBase.useTabs /
@@ -534,7 +534,6 @@ def guess_indentation(ed, tab_width):
         start = ed.positionFromLine(line)
         end = ed.lineEndPosition(line)
         text = ed.textRange(start, end)
-        text = text.data().decode("utf-8", "replace") if hasattr(text, "data") else text
         if not text.strip():
             continue
         indent_end = ed.lineIndentPosition(line)

@@ -30,7 +30,7 @@ def _char(ed, pos):
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)) if end > start else b""
+    return ed.getBytes(start, end).data() if end > start else b""
 
 
 def _valid(ed, pos):

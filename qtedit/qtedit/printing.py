@@ -46,14 +46,12 @@ def _pref(prefs, name):
     return PREF_DEFAULTS[name] if value is None else value
 
 
-def _css_color(bgr):
-    bgr = int(bgr) & 0xFFFFFF
-    return "#%02x%02x%02x" % (bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF)
+def _css_color(color):
+    return color.name()
 
 
 def _style(ed, style):
     font = ed.styleFont(style)
-    font = font.data().decode() if hasattr(font, "data") else str(font)
     return {
         "face": font,
         "fore": _css_color(ed.styleFore(style)),
@@ -120,7 +118,7 @@ def _escape(text):
 
 def _styled_line(ed, start, end):
     """(characters, styles) of [start, end) without the line end."""
-    raw = bytes(ed.textRange(start, end))
+    raw = ed.getBytes(start, end).data()
     chars, styles = [], []
     pos = 0
     text = raw.decode("utf-8", "replace")

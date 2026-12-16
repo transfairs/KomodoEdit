@@ -29,12 +29,12 @@ class TailTestCase(unittest.TestCase):
         self.addCleanup(window.deleteLater)
         self.assertEqual(window.windowTitle(), f"Watch: app.log ({self.tmp})")
         self.assertTrue(window.view.readOnly())
-        self.assertEqual(bytes(window.view.getText(window.view.textLength() + 1)).decode().rstrip("\x00"), "one\ntwo\n")
+        self.assertEqual(window.view.getText().rstrip("\x00"), "one\ntwo\n")
         with open(self.path, "a") as f:
             f.write("three\n")
         os.utime(self.path, ns=(time.time_ns() + 10**9,) * 2)
         window.check_file()
-        text = bytes(window.view.getText(window.view.textLength() + 1)).decode().rstrip("\x00")
+        text = window.view.getText().rstrip("\x00")
         self.assertEqual(text, "one\ntwo\nthree\n")
         self.assertEqual(window.view.lineFromPosition(window.view.currentPos()), 3)
 

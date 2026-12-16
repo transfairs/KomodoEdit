@@ -19,7 +19,6 @@ Stream and rectangular selections are handled (Komodo's
 vi-only line selection mode is not. Scintilla positions are UTF-8 byte offsets,
 so all lengths handed back to it go through _byte_len.
 """
-import ctypes
 import json
 import os
 import re
@@ -111,12 +110,12 @@ def _byte_len(text):
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", errors="replace")
+    return ed.textRange(start, end)
 
 
 def _replace(ed, start, end, text):
     ed.setTargetRange(start, end)
-    ed.replaceTarget(_byte_len(text), text)
+    ed.replaceTarget(text)
 
 
 def _split_lines(text):
@@ -856,14 +855,11 @@ QUICK_BOOKMARK_MARKERS = {1: 7, 2: 8, 3: 9, 4: 11, 5: 12, 6: 14, 7: 15, 8: 16, 9
 
 
 def _define_xpm_marker(ed, marker, path, margin):
-    """The PySide bindings of markerDefinePixmap/markerDefineRGBAImage
-    are broken (NameError at call time), so Qt decodes the XPM and the
-    RGBA bytes go through send(); Scintilla copies them immediately."""
+    """Qt decodes the XPM; Scintilla takes it as RGBA bytes."""
     image = QImage(path).convertToFormat(QImage.Format.Format_RGBA8888)
-    pixels = ctypes.create_string_buffer(bytes(image.constBits()), image.sizeInBytes())
     ed.rGBAImageSetWidth(image.width())
     ed.rGBAImageSetHeight(image.height())
-    ed.send(int(Scintilla.Message.MarkerDefineRGBAImage), marker, ctypes.addressof(pixels))
+    ed.markerDefineRGBAImage(marker, bytes(image.constBits())[:image.sizeInBytes()])
     ed.setMarginMaskN(margin, ed.marginMaskN(margin) | (1 << marker))
 
 
@@ -1209,7 +1205,7 @@ def add_next_word_to_caret_set(ed):
     if ed.selections() == 1:
         flags = Scintilla.FindOption.MatchCase
         start, end = ed.selectionStart(), ed.selectionEnd()
-        text = bytes(ed.textRange(start, end)).decode("utf-8", "replace")
+        text = ed.textRange(start, end)
         if start == end or (ed.isRangeWord(start, end) and re.fullmatch(r"\w+", text)):
             flags |= Scintilla.FindOption.WholeWord
         ed.caret_set_search_flags = int(flags)
@@ -1229,7 +1225,7 @@ _LAST_WORD_RE = re.compile(r"(\w*)$")
 def _prev_word(ed):
     pos = ed.currentPos()
     start = ed.positionFromLine(ed.lineFromPosition(pos))
-    line = bytes(ed.textRange(start, pos)).decode("utf-8", "replace") if pos > start else ""
+    line = ed.textRange(start, pos) if pos > start else ""
     return _LAST_WORD_RE.search(line).group(1)
 
 
@@ -1239,8 +1235,8 @@ def _words_for(ed, word):
     if not word:
         return []
     pos = ed.currentPos()
-    before = bytes(ed.textRange(0, pos)).decode("utf-8", "replace") if pos else ""
-    after = bytes(ed.textRange(pos, ed.length())).decode("utf-8", "replace") if pos < ed.length() else ""
+    before = ed.textRange(0, pos) if pos else ""
+    after = ed.textRange(pos, ed.length()) if pos < ed.length() else ""
     pattern = re.compile(r"\b" + re.escape(word) + r"\w+\b")
     found = pattern.findall(before)[::-1] + pattern.findall(after)
     if not found:
@@ -1258,7 +1254,7 @@ def complete_word(ed, backwards=False):
     pos = ed.currentPos()
     line = ed.lineFromPosition(pos)
     start, end = ed.positionFromLine(line), ed.lineEndPosition(line)
-    current_line = bytes(ed.textRange(start, end)) if end > start else b""
+    current_line = ed.getBytes(start, end).data() if end > start else b""
     state = getattr(ed, "_complete_word_state", None)
     if state and state[2] == pos and state[3] == current_line:
         words, index = state[0], state[1]
@@ -1279,7 +1275,7 @@ def complete_word(ed, backwards=False):
     pos = ed.currentPos()
     line = ed.lineFromPosition(pos)
     start, end = ed.positionFromLine(line), ed.lineEndPosition(line)
-    ed._complete_word_state = (words, index, pos, bytes(ed.textRange(start, end)) if end > start else b"")
+    ed._complete_word_state = (words, index, pos, ed.getBytes(start, end).data() if end > start else b"")
     ed.scrollCaret()
     return True
 
@@ -1320,7 +1316,7 @@ def indent(ed, tab_completes=False, reposition_caret=True):
     if sel_start == sel_end and ed.selectionMode() != int(Scintilla.SelectionMode.Lines) and tab_completes:
         pos = ed.currentPos()
         before = ed.positionBefore(pos)
-        char = bytes(ed.textRange(before, pos)).decode("utf-8", "replace") if pos > 0 else ""
+        char = ed.textRange(before, pos) if pos > 0 else ""
         if char and _WORD_CHAR_RE.match(char) and complete_word(ed):
             return
     _tab(ed, ed.tab, reposition_caret)
@@ -1356,7 +1352,7 @@ def selected_or_word(ed):
     the word at the caret (wordLeft, then its word characters; the caret
     ends after them)."""
     if not ed.selectionEmpty():
-        return bytes(ed.getSelText()).decode("utf-8", "replace").rstrip("\0")
+        return ed.getSelText().rstrip("\0")
     ed.wordLeft()
     start = ed.currentPos()
     end = ed.wordEndPosition(start, True)

@@ -7,6 +7,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from pyside6_scintilla import colour_to_scintilla  # noqa: E402
+
 from qtedit import editor as editor_module, prefs, schemes  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 
@@ -111,9 +113,11 @@ class EditorSchemeTestCase(unittest.TestCase):
         for name in ("Tomorrow_Light", "Monokai"):
             self.prefs.set("editor-scheme", name)
             scheme = schemes.load(name)
-            self.assertEqual(self.editor.styleBack(editor_module.STYLE_DEFAULT), scheme.background)
-            self.assertEqual(self.editor.styleFore(1), scheme.style("comments")["fore"])
-            self.assertEqual(self.editor.styleBack(1), scheme.style("comments")["back"])
+            # The scheme keeps Scintilla's 0xBBGGRR; the editor gives QColors.
+            self.assertEqual(colour_to_scintilla(self.editor.styleBack(editor_module.STYLE_DEFAULT)),
+                             scheme.background)
+            self.assertEqual(colour_to_scintilla(self.editor.styleFore(1)), scheme.style("comments")["fore"])
+            self.assertEqual(colour_to_scintilla(self.editor.styleBack(1)), scheme.style("comments")["back"])
 
 
 if __name__ == "__main__":

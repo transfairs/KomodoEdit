@@ -64,7 +64,7 @@ class ExpandTestCase(unittest.TestCase):
         self.ed.deleteLater()
 
     def text(self):
-        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+        return self.ed.getText().rstrip("\0")
 
     def insert(self, ed, found):
         return abbrev.insert_item(ed, found, prefs={})
@@ -106,7 +106,7 @@ class SmartWrapTestCase(unittest.TestCase):
         self.ed.deleteLater()
 
     def text(self):
-        return bytes(self.ed.getText(self.ed.length() + 1)).decode().rstrip("\0")
+        return self.ed.getText().rstrip("\0")
 
     def test_typed_delimiter_wraps_the_selection(self):
         self.ed.setText("say hi")
@@ -146,7 +146,7 @@ class MainWindowAbbreviationTestCase(unittest.TestCase):
         _app.processEvents()
 
     def text(self):
-        return bytes(self.editor.getText(self.editor.length() + 1)).decode().rstrip("\0")
+        return self.editor.getText().rstrip("\0")
 
     def test_samples_are_imported_once(self):
         root = self.window._toolbox_root

@@ -46,7 +46,7 @@ _NON_WHITE_RE = re.compile(rb"[^ \t]")
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end))
+    return ed.getBytes(start, end).data()
 
 
 def _style(ed, pos):
@@ -275,7 +275,7 @@ def adjust_closing_tag(ed):
     if not before[line_start:left].strip():
         ed.setTargetRange(line_start, left)
         indent = indentation.make_indent(ed, ed.column(tag_start))
-        ed.replaceTarget(len(indent), indent)
+        ed.replaceTarget(indent)
     ed.chooseCaretX()
 
 
@@ -343,5 +343,5 @@ def internal_newline(ed, style, pos, allow_extra_newline):
     final = pos + len(text.encode("utf-8"))
     if allow_extra_newline:
         text += eol + indentation.make_indent(ed, close_width)
-    ed.addText(len(text.encode("utf-8")), text)
+    ed.addText(text)
     return final

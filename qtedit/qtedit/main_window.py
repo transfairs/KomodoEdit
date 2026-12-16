@@ -3834,7 +3834,7 @@ class MainWindow(QMainWindow):
             return None
         index = self._toolbox_view.currentIndex()
         folder = (index.data(FOLDER_PATH_ROLE) if index.isValid() else None) or self._toolbox_root
-        text = bytes(editor.getSelText()).decode("utf-8", "replace").rstrip("\0")
+        text = editor.getSelText().rstrip("\0")
         path = toolbox_model.create_snippet_from_text(folder, text)
         self._refresh_toolbox()
         return path
@@ -4084,7 +4084,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _char_pos(editor, pos):
-        return len(bytes(editor.textRange(0, pos)).decode("utf-8", "replace")) if pos else 0
+        return len(editor.textRange(0, pos)) if pos else 0
 
     @staticmethod
     def _byte_pos(editor, char_pos):
@@ -4149,7 +4149,7 @@ class MainWindow(QMainWindow):
         trigger: the list follows typing in the editor, which keeps the
         focus (codeintel_autocomplete_max_rows rows)."""
         caret = editor.currentPos()
-        typed = bytes(editor.textRange(pos, caret)).decode("utf-8", "replace") if caret > pos else ""
+        typed = editor.textRange(pos, caret) if caret > pos else ""
         if caret < pos or not re.fullmatch(r"\w*", typed) or editor.autoCActive():
             return
         names = sorted({name for _kind, name in cplns}, key=str.lower)
@@ -5280,7 +5280,7 @@ class MainWindow(QMainWindow):
     def _replace_buffer_text(editor, text):
         pos, anchor = editor.currentPos(), editor.anchor()
         editor.targetWholeDocument()
-        editor.replaceTarget(len(text.encode("utf-8")), text)
+        editor.replaceTarget(text)
         editor.setSel(min(anchor, editor.length()), min(pos, editor.length()))
 
     def _saved_text_for_cleanup(self, editor, path):

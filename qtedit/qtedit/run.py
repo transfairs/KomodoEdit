@@ -463,7 +463,7 @@ class Runner(QObject):
         editor = self._editor()
         selection = ""
         if editor is not None:
-            selection = bytes(editor.getSelText()).decode("utf-8", "replace").rstrip("\0")
+            selection = editor.getSelText().rstrip("\0")
         if operateOnSelection:
             if editor is None:
                 self._alert("Cannot 'operate on selection' because there is no current file.")
@@ -607,7 +607,7 @@ class Runner(QObject):
             end = max(editor.anchor(), editor.currentPos())
             editor.setTargetRange(start, end)
             size = len(output.encode("utf-8"))
-            editor.replaceTarget(size, output)
+            editor.replaceTarget(output)
             editor.setSel(start + size, start + size)
         if error:
             box = QMessageBox(QMessageBox.Icon.Warning, "Komodo", COMMAND_ERROR_TITLE, parent=self.window)
@@ -848,11 +848,11 @@ class RunCommandDialog(QDialog):
         operate-on-selection and insert-output."""
         if editor is None:
             return
-        selected = bytes(editor.getSelText()).decode("utf-8", "replace").rstrip("\0")
+        selected = editor.getSelText().rstrip("\0")
         if not selected:
             return
         line = editor.lineFromPosition(editor.currentPos())
-        cur_line = bytes(editor.getLine(line)).decode("utf-8", "replace").rstrip("\0")
+        cur_line = editor.getLine(line).rstrip("\0")
         if "\n" in selected or selected == cur_line[:-1]:
             self.op_on_sel.setChecked(True)
             self.insert_output.setChecked(True)

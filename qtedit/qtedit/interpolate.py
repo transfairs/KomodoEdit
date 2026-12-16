@@ -379,11 +379,11 @@ def view_data_for(editor, project=None):
     line = editor.lineFromPosition(pos)
     data["line_num"] = line + 1
     data["selection"] = editor.selected_text() if hasattr(editor, "selected_text") else \
-        bytes(editor.getSelText()).decode("utf-8", "replace").rstrip("\0")
+        editor.getSelText().rstrip("\0")
     start = editor.wordStartPosition(pos, True)
     end = editor.wordEndPosition(pos, True)
-    data["word"] = bytes(editor.textRange(start, end)).decode("utf-8", "replace") if end > start else ""
-    data["line_text"] = bytes(editor.getLine(line)).decode("utf-8", "replace")
+    data["word"] = editor.textRange(start, end) if end > start else ""
+    data["line_text"] = editor.getLine(line)
     return data
 
 

@@ -23,6 +23,7 @@ from PySide6.QtCore import QStandardPaths
 from pyside6_scintilla import Scintilla
 
 from qtedit import icons
+from pyside6_scintilla import colour_from_scintilla
 
 BUILTIN_DIR = os.path.join(icons.KOMODO_ROOT, "src", "schemes", "color_schemes")
 EXT = ".ksf"
@@ -386,7 +387,7 @@ def apply_indicators(ed, scheme):
     for n in range(19, 27):
         ed.indicSetUnder(n, True)
         ed.indicSetStyle(n, Scintilla.IndicatorStyle.Box)
-        ed.indicSetFore(n, 0xFF9999)
+        ed.indicSetFore(n, colour_from_scintilla(0xFF9999))
     ed.indicSetStyle(21, Scintilla.IndicatorStyle.Hidden)
     for name, number in INDICATOR_NUMBERS.items():
         indic = scheme.indicator(name)
@@ -396,7 +397,7 @@ def apply_indicators(ed, scheme):
         numbers = range(22, 27) if name == "tabstop_pending" else (number,)  # TS1..TS5
         for n in numbers:
             ed.indicSetStyle(n, style)
-            ed.indicSetFore(n, color)
+            ed.indicSetFore(n, colour_from_scintilla(int(color)))
             ed.indicSetAlpha(n, alpha)
             ed.indicSetOutlineAlpha(n, alpha if "alpha" in scheme.indicators[name] else outline)
             ed.indicSetUnder(n, under)

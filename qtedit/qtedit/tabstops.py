@@ -293,7 +293,7 @@ def _blen(text):
 
 
 def _text(ed, start, end):
-    return bytes(ed.textRange(start, end)).decode("utf-8", "replace") if end > start else ""
+    return ed.textRange(start, end) if end > start else ""
 
 
 def _fill(ed, indicator, start, length):
@@ -570,7 +570,7 @@ def on_modified(ed, mod_type, position, length, text):
         return
     if mod_type & _USER:
         kind = mod_type & (_BEFORE_DELETE | _INSERT | _DELETE)
-        unicode_text = bytes(text or b"").decode("utf-8", "replace")
+        unicode_text = text or ""
         if kind == _BEFORE_DELETE:
             # Before events can't modify the buffer: run now.
             _remove_before_delete(ed, position, position + length)
@@ -662,7 +662,7 @@ def force_update_zero_width_links(ed, position, unicode_text, utf8_length):
 
 def _replace(ed, start, end, text):
     ed.setTargetRange(start, end)
-    ed.replaceTarget(_blen(text), text)
+    ed.replaceTarget(text)
 
 
 def _update_all_hits(ed, position, indicator, new_text, new_length):

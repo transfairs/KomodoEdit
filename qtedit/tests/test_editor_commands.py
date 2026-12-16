@@ -454,7 +454,7 @@ class BraceMatchTestCase(EditorTestCase):
         self.set_text("")
         self.editor.gotoPos(0)
         self.editor.show()
-        self.editor.addText(2, "()")
+        self.editor.addText("()")
         self.editor.repaint()  # Scintilla reports SCN_UPDATEUI while painting
         _app.processEvents()
         self.assertTrue(self.editor._brace_timer.isActive())
