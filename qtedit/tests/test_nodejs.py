@@ -52,41 +52,9 @@ from codeintel3.util import indent, dedent, banner, markup_text, unmark_text
 from codeintel3.environment import SimplePrefsEnvironment
 
 from testlib import TestError, TestSkipped, TestFailed, tag
-from citestsupport import CodeIntelTestCase, run, writefile
+from citestsupport import CodeIntelTestCase, LooseVersion, run, writefile
 
 
-class LooseVersion:
-    """distutils.version.LooseVersion (gone in Python 3.12) for the "0.8"
-    style Node.js versions compared here, also against plain strings."""
-
-    def __init__(self, vstring):
-        self.vstring = vstring
-
-    @staticmethod
-    def _key(v):
-        v = v.vstring if isinstance(v, LooseVersion) else str(v)
-        return tuple(int(p) if p.isdigit() else p for p in re.findall(r"\d+|[a-z]+", v.lower()))
-
-    def __str__(self):
-        return self.vstring
-
-    def __eq__(self, other):
-        return self._key(self) == self._key(other)
-
-    def __ne__(self, other):
-        return self._key(self) != self._key(other)
-
-    def __lt__(self, other):
-        return self._key(self) < self._key(other)
-
-    def __le__(self, other):
-        return self._key(self) <= self._key(other)
-
-    def __gt__(self, other):
-        return self._key(self) > self._key(other)
-
-    def __ge__(self, other):
-        return self._key(self) >= self._key(other)
 
 
 log = logging.getLogger("test")

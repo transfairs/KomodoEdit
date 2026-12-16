@@ -19,7 +19,7 @@ PREF = "codeintel_selected_catalogs"
 KOMODO_CATALOG_DIR = os.path.join(icons.KOMODO_ROOT, "src", "codeintel", "lib", "codeintel2", "catalogs")
 # codeintel3's lang_python, lang_javascript and lang_nodejs (which
 # reads the JavaScript catalogs too).
-SUPPORTED_LANGS = {"Python", "JavaScript", "Node.js"}
+SUPPORTED_LANGS = {"Python", "JavaScript", "Node.js", "PHP"}
 
 
 # Called after catalog files were added or removed (the codeintel

@@ -1,4 +1,4 @@
-"""HTML, XML and CSS code intelligence end to end: qtedit's
+"""HTML, XML, CSS and PHP code intelligence end to end: qtedit's
 CodeIntelClient against the real codeintel3 driver process (UDL
 multi-language buffers, the XML catalogs), and the main window's routing
 and prefs for them."""
@@ -85,6 +85,19 @@ class DriverTestCase(_DriverTestCase):
         # The prefix is typed already.
         self.assertIn(("element", "template"), cplns)
 
+    def test_php_own_class(self):
+        text = ("<?php\nclass Greeter {\n    function hello($name) {}\n    public $count;\n}\n"
+                "$g = new Greeter();\n$g->")
+        cplns = self.complete("greeter.php", text, "PHP")
+        self.assertIn(("function", "hello"), cplns)
+        self.assertIn(("variable", "count"), cplns)
+
+    def test_php_builtin_functions(self):
+        text = "<?php\n$s = str_rep"
+        pos, cplns = self.complete_preceding("builtins.php", text, "PHP")
+        self.assertEqual(pos, len("<?php\n$s = "))
+        self.assertIn(("function", "str_replace"), cplns)
+
 
 class XMLCatalogsTestCase(unittest.TestCase):
     def test_order(self):
@@ -103,7 +116,7 @@ class MainWindowTestCase(unittest.TestCase):
         self.addCleanup(self.window.close_without_asking)
 
     def test_languages(self):
-        for language in ("HTML", "HTML5", "XML", "XSLT", "CSS", "Less", "SCSS", "Django", "Twig"):
+        for language in ("HTML", "HTML5", "XML", "XSLT", "CSS", "Less", "SCSS", "PHP", "Django", "Twig"):
             editor = self.window.new_file(language)
             self.assertEqual(self.window.codeintel_language(editor), language)
 
@@ -111,7 +124,13 @@ class MainWindowTestCase(unittest.TestCase):
         prefs = get_global_prefs()
         sent_catalogs = []
         self.window.codeintel.set_xml_catalogs = sent_catalogs.append
+        prefs.set("phpDefaultInterpreter", "/opt/php/bin/php")
+        prefs.set("phpExtraPaths", "/opt/php-lib")
         prefs.set(catalogs.XML_CATALOGS_PREF, "/my/catalog.xml")
-        self.addCleanup(prefs.delete, catalogs.XML_CATALOGS_PREF)
+        for name in ("phpDefaultInterpreter", "phpExtraPaths", catalogs.XML_CATALOGS_PREF):
+            self.addCleanup(prefs.delete, name)
         QCoreApplication.processEvents()
+        sent = self.window.codeintel.prefs
+        self.assertEqual(sent["php"], "/opt/php/bin/php")
+        self.assertEqual(sent["phpExtraPaths"], "/opt/php-lib")
         self.assertEqual(sent_catalogs[-1][0], "/my/catalog.xml")

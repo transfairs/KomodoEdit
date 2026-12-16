@@ -127,14 +127,16 @@ CODEINTEL_JS_PREFS = ("javascriptExtraPaths", "javascriptExcludePaths", "javascr
                       "nodejsDefaultInterpreter", "nodejsExtraPaths", "nodejsExcludePaths",
                       "nodejsNamespaceMapping", "codeintel_max_recursive_dir_depth",
                       "codeintel_scan_files_in_project")
-# codeintel3's markup prefs (koCodeIntelEnvironment's _prefs_allowed).
+# codeintel3's PHP and markup prefs (koCodeIntelEnvironment's
+# _prefs_allowed); "php" is what it calls phpDefaultInterpreter.
+CODEINTEL_PHP_PREFS = ("phpConfigFile", "phpExtraPaths", "phpExcludePaths")
 CODEINTEL_MARKUP_PREFS = ("defaultHTMLDecl", "defaultHTMLNamespace", "defaultHTML5Decl",
                           "defaultHTML5Namespace")
 # The global prefs the code intelligence gets (_send_catalog_selections).
 CODEINTEL_PREFS = (catalogs.PREF, "pythonDefaultInterpreter", "python3DefaultInterpreter",
                    "pythonExtraPaths", "python3ExtraPaths", "pythonExcludePaths",
-                   "python3ExcludePaths", catalogs.XML_CATALOGS_PREF
-                   ) + CODEINTEL_JS_PREFS + CODEINTEL_MARKUP_PREFS
+                   "python3ExcludePaths", "phpDefaultInterpreter", catalogs.XML_CATALOGS_PREF
+                   ) + CODEINTEL_JS_PREFS + CODEINTEL_PHP_PREFS + CODEINTEL_MARKUP_PREFS
 # cmd_toggleMenubar's checked state (Komodo persists it on the broadcaster).
 MENUBAR_PREF = "ui.menubarShowing"
 # workspace.p.js multiWindowWorkspacePrefName, see windows.py.
@@ -3914,7 +3916,8 @@ class MainWindow(QMainWindow):
                 except (TypeError, ValueError):
                     value = 10
             self.codeintel.prefs[name] = value
-        for name in CODEINTEL_MARKUP_PREFS:
+        self.codeintel.prefs["php"] = prefs.get("phpDefaultInterpreter") or ""
+        for name in CODEINTEL_PHP_PREFS + CODEINTEL_MARKUP_PREFS:
             value = prefs.get(name)
             if value is not None:
                 self.codeintel.prefs[name] = value
@@ -3960,7 +3963,7 @@ class MainWindow(QMainWindow):
                            "JavaScript": "JavaScript", "Node.js": "Node.js",
                            **{lang: lang for lang in (
                                "HTML", "HTML5", "XML", "XSLT", "XUL", "XBL", "CSS", "Less",
-                               "SCSS", "Sass", "AngularJS", "Django", "Handlebars", "JSX",
+                               "SCSS", "Sass", "PHP", "AngularJS", "Django", "Handlebars", "JSX",
                                "Jinja2", "Mason", "Mustache", "Smarty", "TemplateToolkit", "Twig")}}
 
     @classmethod

@@ -167,8 +167,8 @@ SUPPORTED_PREFS = {
     "javascriptExtraPaths", "javascriptExcludePaths", "javascriptNamespaceMapping",
     "nodejsExtraPaths", "nodejsExcludePaths", "nodejsNamespaceMapping",
     "codeintel_max_recursive_dir_depth", "codeintel_scan_files_in_project",
-    # codeintel3's XML (catalogs.xml_catalogs)
-    "xmlCatalogPaths",
+    # codeintel3's PHP and XML (main_window.CODEINTEL_PHP_PREFS, catalogs.xml_catalogs)
+    "phpConfigFile", "phpExtraPaths", "phpExcludePaths", "xmlCatalogPaths",
 }
 
 NOT_SUPPORTED_TIP = "Not supported by qtedit yet"

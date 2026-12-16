@@ -888,3 +888,37 @@ def init_xml_catalogs():
     import koCatalog
     import koXMLDatasetInfo
     koXMLDatasetInfo.getService().resolver.resetCatalogs([koCatalog.komodo_catalog()])
+
+
+class LooseVersion:
+    """distutils.version.LooseVersion (gone in Python 3.12) for the "0.8"
+    style Node.js and PHP versions the tests compare, also against plain strings."""
+
+    def __init__(self, vstring):
+        self.vstring = vstring
+
+    @staticmethod
+    def _key(v):
+        v = v.vstring if isinstance(v, LooseVersion) else str(v)
+        return tuple(int(p) if p.isdigit() else p for p in re.findall(r"\d+|[a-z]+", v.lower()))
+
+    def __str__(self):
+        return self.vstring
+
+    def __eq__(self, other):
+        return self._key(self) == self._key(other)
+
+    def __ne__(self, other):
+        return self._key(self) != self._key(other)
+
+    def __lt__(self, other):
+        return self._key(self) < self._key(other)
+
+    def __le__(self, other):
+        return self._key(self) <= self._key(other)
+
+    def __gt__(self, other):
+        return self._key(self) > self._key(other)
+
+    def __ge__(self, other):
+        return self._key(self) >= self._key(other)

@@ -193,7 +193,7 @@ class InterpreterPanelTestCase(unittest.TestCase):
         php = self.tools.add("a", "php", "8.3.6")
         _dialog, panel = self.panel(PHP)
         self.assertEqual(self.items(panel.elements["phpDefaultInterpreter"])[1], (php, php))
-        self.assertFalse(panel.elements["phpConfigFile"].isEnabled())  # debugger only
+        self.assertTrue(panel.elements["phpConfigFile"].isEnabled())  # codeintel uses it
 
     def test_go_page(self):
         go = self.tools.add("a", "go", "go version go1.21.5 linux/amd64")
