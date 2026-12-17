@@ -1,54 +1,52 @@
-"""PHP debugging via the real DBGP protocol (what Xdebug speaks) -- the
-second protocol adapter alongside session.py's bespoke JSON protocol for
-Python. Unlike the Python case, there's a real external interop partner
-here (Xdebug) that qtedit doesn't control, so this wire format is not
-invented -- it was captured empirically against a real `php`+Xdebug 3.5.0
-process (see the plan doc's PHP-Debugger phase) rather than reconstructed
-from memory, and every command/response shape below is exactly what that
-probe observed, not a guess:
+"""PHP debugging with Xdebug over DBGP, the protocol Komodo's debugger
+spoke.
 
-- Framing is asymmetric: responses/the init packet (Xdebug -> IDE) are
-  "<decimal-length>\\0<xml>\\0"; commands (IDE -> Xdebug) are plain text
-  "command -i <transaction_id> -flag value ...\\0" with NO length prefix.
-- Every command gets exactly one response, correlated by transaction_id --
-  there is no separate asynchronous event channel the way session.py's
-  protocol has one. The "stopped at a line" information rides inside the
-  response to whatever run/step command caused it
-  (status="break" + a nested <xdebug:message filename=".." lineno=".."/>),
-  but that response does NOT include the full call stack -- a follow-up
-  stack_get command is needed for that, which is why _on_run_or_step_response
-  below chains into a stack_get before finally emitting `stopped`.
-- All paths are file:// URIs, not raw paths.
+The wire format was captured against a real php + Xdebug 3.5:
 
-DbgpSession exposes the exact same signal/method surface as
-session.DebugSession (stopped/localsReceived/output/terminated,
-start/continue_/step_over/step_into/step_out/stop/get_locals) so
-main_window.py's existing debug UI wiring works unmodified for either
-language -- only the choice of which class to instantiate differs.
+- Framing is asymmetric: Xdebug sends "<decimal-length>\\0<xml>\\0";
+  commands go out as plain text "command -i <transaction_id> -flag value
+  ... [-- base64-data]\\0" with no length prefix. The transaction id must
+  come before "--".
+- Every command gets exactly one response, matched by transaction_id.
+  A run or step command is answered when the script stops again
+  (status="break") or ends (status="stopping"); the stack needs its own
+  stack_get.
+- Xdebug only reads commands while the script is stopped: breakpoints
+  changed while it runs are sent at the next break, and there is no
+  Break Now.
+- After status="stopping" the script only finishes once it gets "stop".
+- Paths are file:// URIs.
 """
+
 import base64
 import os
+import urllib.parse
 import xml.etree.ElementTree as ET
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtNetwork import QHostAddress, QTcpServer
+
+from qtedit.debugger import base
 
 DBGP_NS = "urn:debugger_protocol_v1"
 XDEBUG_NS = "https://xdebug.org/dbgp/xdebug"
+_NS = f"{{{DBGP_NS}}}"
+MAX_CHILDREN = 100
+EXIT_GRACE_MS = 3000
 
 
-def _to_file_uri(path):
-    return f"file://{os.path.abspath(path)}"
+def to_file_uri(path):
+    return "file://" + urllib.parse.quote(os.path.abspath(path))
 
 
-def _from_file_uri(uri):
-    return uri[len("file://") :] if uri.startswith("file://") else uri
+def from_file_uri(uri):
+    if uri.startswith("file://"):
+        return urllib.parse.unquote(uri[len("file://"):])
+    return uri
 
 
 class DbgpBuffer:
-    """Incremental reassembler for DBGP's "<decimal-length>\\0<xml>\\0"
-    framing (the Xdebug -> IDE direction only -- outgoing commands aren't
-    framed this way, see module docstring)."""
+    """Reassembles Xdebug's "<decimal-length>\\0<xml>\\0" packets."""
 
     def __init__(self):
         self._buf = b""
@@ -56,315 +54,418 @@ class DbgpBuffer:
     def feed(self, data):
         self._buf += bytes(data)
         messages = []
-        while True:
-            msg = self._try_extract()
-            if msg is None:
+        while b"\x00" in self._buf:
+            length_part, rest = self._buf.split(b"\x00", 1)
+            try:
+                length = int(length_part)
+            except ValueError:
+                self._buf = rest  # drop a corrupt length, keep going
+                continue
+            if len(rest) < length + 1:
                 break
-            messages.append(msg)
+            messages.append(rest[:length].decode("utf-8", errors="replace"))
+            self._buf = rest[length + 1:]
         return messages
 
-    def _try_extract(self):
-        if b"\x00" not in self._buf:
-            return None
-        length_part, rest = self._buf.split(b"\x00", 1)
+
+def _text(prop):
+    text = prop.text or ""
+    if prop.get("encoding") == "base64":
         try:
-            length = int(length_part)
+            text = base64.b64decode(text).decode("utf-8", errors="replace")
         except ValueError:
-            # Corrupt stream -- drop the bad length field and keep going
-            # rather than wedging the parser forever on one bad byte run.
-            self._buf = rest
-            return None
-        if len(rest) < length + 1:  # +1 for the trailing \0 after the XML
-            return None
-        xml_bytes = rest[:length]
-        self._buf = rest[length + 1 :]
-        return xml_bytes.decode("utf-8", errors="replace")
+            pass
+    return text
 
 
-class DbgpSession(QObject):
-    stopped = Signal(str, list)  # reason, stack (list of dicts)
-    localsReceived = Signal(int, list)  # frame_index, variables
-    watchResult = Signal(str, str, bool)  # expr, display text, is_error
-    localError = Signal(str)  # message, from a failed set_local
-    output = Signal(str, bool)  # text, is_stderr
-    terminated = Signal(int)  # exit_code
+def _error_message(root):
+    error = root.find(f"{_NS}error")
+    if error is None:
+        return None
+    message = error.find(f"{_NS}message")
+    text = (message.text or "").strip() if message is not None else ""
+    return text or f"error {error.get('code', '')}".strip()
 
-    DEFAULT_PORT = 9003
 
-    def __init__(self, parent=None):
+class DbgpSession(base.DebugSession):
+    language = "PHP"
+    can_pause = False
+
+    def __init__(self, prefs=None, parent=None):
         super().__init__(parent)
+        self._prefs = prefs
         self._proc = None
         self._socket = None
         self._buffer = DbgpBuffer()
-        self._next_transaction_id = 1
-        self._pending = {}  # transaction_id -> callback(root_element)
-        self._pending_breakpoints = []
-        self._script_uri = None
+        self._next_tid = 1
+        self._pending = {}  # transaction id -> callback(root)
+        self._breakpoints = {}  # path -> [wire breakpoint]
+        self._breakpoint_ids = {}  # path -> [Xdebug breakpoint id]
+        self._dirty_paths = set()  # changed while running
         self._got_init = False
-
+        self._stop_sent = False
         self._server = QTcpServer(self)
-        # An OS-assigned ephemeral port, not DEFAULT_PORT (Xdebug's own
-        # documented default) -- start() below always tells the php
-        # subprocess exactly which port to connect back to via
-        # -dxdebug.client_port, so nothing here actually depends on binding
-        # the well-known port, and using an ephemeral one instead is what
-        # lets multiple DbgpSession instances (multiple simultaneous PHP
-        # debug sessions) coexist. DEFAULT_PORT would only matter for a
-        # remote-attach flow where an externally launched Xdebug process
-        # connects using its own default ini setting without us telling it
-        # the port -- qtedit doesn't have that feature (see the plan doc's
-        # Debugger phase for why it's evaluated and deferred rather than
-        # built), so there's no reason to reserve the fixed port here.
+        # An OS-assigned port, passed to php as xdebug.client_port, so
+        # several sessions can run at once.
         self._server.listen(QHostAddress.LocalHost, 0)
         self._server.newConnection.connect(self._on_new_connection)
 
-    def is_running(self):
-        return self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning
+    def _php(self, config):
+        if config.interpreter:
+            return config.interpreter
+        from qtedit import interpreters
+        found = interpreters.APP_INFOS["PHP"].find_executables(self._prefs)
+        return found[0] if found else "php"
 
-    def start(self, script_path, breakpoints):
-        """`breakpoints` is a list of dicts: {"line": int, "condition":
-        str|None, "ignore_count": int} -- same shape session.DebugSession
-        takes, so main_window.py doesn't need per-language branching here
-        either."""
-        if self.is_running():
-            return
-        self._script_uri = _to_file_uri(script_path)
-        self._pending_breakpoints = list(breakpoints)
-        self._got_init = False
+    def start(self, config, breakpoints):
+        self.config = config
+        self._breakpoints = {path: list(bps) for path, bps in breakpoints.items()}
+        proc = self._proc = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        if self._prefs is not None:
+            from qtedit import environ
+            env = QProcessEnvironment()
+            for name, value in environ.user_environment(self._prefs).items():
+                env.insert(name, value)
+        for name, value in config.env.items():
+            env.insert(name, value)
+        proc.setProcessEnvironment(env)
+        proc.setProgram(self._php(config))
+        proc.setArguments(list(config.interpreter_args) + [
+            "-dxdebug.mode=debug",
+            "-dxdebug.start_with_request=yes",
+            f"-dxdebug.client_port={self._server.serverPort()}",
+            "-dxdebug.client_host=127.0.0.1",
+            config.path,
+        ] + list(config.args))
+        proc.setWorkingDirectory(config.cwd or os.path.dirname(config.path))
+        proc.readyReadStandardOutput.connect(
+            lambda: self._emit_output(proc.readAllStandardOutput(), "stdout"))
+        proc.readyReadStandardError.connect(
+            lambda: self._emit_output(proc.readAllStandardError(), "stderr"))
+        proc.finished.connect(self._on_process_finished)
+        proc.errorOccurred.connect(self._on_process_error)
+        proc.start()
 
-        self._proc = QProcess(self)
-        self._proc.setProgram("php")
-        self._proc.setArguments(
-            [
-                "-dxdebug.mode=debug",
-                "-dxdebug.start_with_request=yes",
-                f"-dxdebug.client_port={self._server.serverPort()}",
-                "-dxdebug.client_host=127.0.0.1",
-                script_path,
-            ]
-        )
-        self._proc.setWorkingDirectory(os.path.dirname(script_path))
-        self._proc.readyReadStandardOutput.connect(self._on_stdout)
-        self._proc.readyReadStandardError.connect(self._on_stderr)
-        self._proc.finished.connect(self._on_process_finished)
-        self._proc.start()
+    def _emit_output(self, data, category):
+        text = bytes(data).decode("utf-8", errors="replace")
+        if text:
+            self.output.emit(text, category)
 
-    def continue_(self):
-        self._send_run_like("continue", "run")
+    # The connection ------------------------------------------------------------
 
-    def step_over(self):
-        self._send_run_like("step", "step_over")
-
-    def step_into(self):
-        self._send_run_like("step", "step_into")
-
-    def step_out(self):
-        self._send_run_like("step", "step_out")
-
-    def get_locals(self, frame_index):
-        self._send("context_get", {"d": frame_index}, self._on_context_get_response, frame_index)
-
-    def evaluate(self, expr, frame_index=0):
-        # `frame_index` is accepted for API symmetry with
-        # session.DebugSession, but Xdebug's `eval` command ignores DBGP's
-        # `-d` depth flag and always evaluates in the innermost frame
-        # (empirically verified against a real php+Xdebug process -- see
-        # the plan doc's Debugger phase), so watch expressions on the PHP
-        # side only ever reflect the current (topmost) frame regardless of
-        # which stack frame is selected in the UI.
-        self._send("eval", {}, self._on_eval_response, expr, data=expr)
-
-    def set_local(self, frame_index, name, value_expr):
-        # property_set's data is evaluated as PHP code, same as eval's --
-        # verified empirically against real Xdebug (see the plan doc's
-        # Debugger phase), so a plain expression string works here exactly
-        # like it does for watch expressions. `name` must be the
-        # property's DBGP "fullname" (e.g. "$x", with the sigil) -- the
-        # same string context_get already reports and localsReceived
-        # forwards on to main_window.py, so no translation is needed at
-        # the call site. `-l` (byte length of the raw expression, not the
-        # base64-encoded form) is required or Xdebug rejects the command.
-        value_bytes = value_expr.encode("utf-8")
-        self._send(
-            "property_set",
-            {"n": name, "d": frame_index, "l": len(value_bytes)},
-            lambda root: self._on_property_set_response(root, frame_index),
-            data=value_expr,
-        )
-
-    def stop(self):
-        self._send("stop", {}, None)
-        if self._proc is not None:
-            self._proc.kill()
-
-    def _send_run_like(self, reason, command):
-        self._send(command, {}, lambda root: self._on_run_or_step_response(root, reason))
-
-    def _send(self, command, flags, callback, *callback_extra_args, data=None):
-        # `data`, if given, is a str sent as a base64-encoded "-- <data>"
-        # trailer (DBGP's way of passing an arbitrary expression, e.g. a
-        # breakpoint condition) -- the transaction id must come *before*
-        # "--", not after, or Xdebug rejects the whole command with "invalid
-        # or missing options" (empirically verified against a real
-        # php+Xdebug process; see the plan doc's Debugger phase).
+    def _send(self, command, flags=None, callback=None, data=None):
         if self._socket is None:
+            if callback is not None:
+                callback(None)
             return
-        tid = self._next_transaction_id
-        self._next_transaction_id += 1
+        tid = self._next_tid
+        self._next_tid += 1
         if callback is not None:
-            self._pending[tid] = (callback, callback_extra_args)
+            self._pending[tid] = callback
         parts = [command, "-i", str(tid)]
-        for flag, value in flags.items():
-            parts += [f"-{flag}", str(value)]
+        for flag, value in (flags or {}).items():
+            parts += [f"-{flag}", _quote(str(value))]
         text = " ".join(parts)
         if data is not None:
             text += " -- " + base64.b64encode(data.encode("utf-8")).decode("ascii")
         self._socket.write((text + "\x00").encode("utf-8"))
 
     def _on_new_connection(self):
-        self._socket = self._server.nextPendingConnection()
-        self._socket.readyRead.connect(self._on_socket_ready_read)
+        socket = self._server.nextPendingConnection()
+        if self._socket is not None:
+            socket.close()  # a second request from the same script
+            return
+        self._socket = socket
+        socket.readyRead.connect(self._on_ready_read)
+        socket.disconnected.connect(self._on_disconnected)
 
-    def _on_socket_ready_read(self):
+    def _on_ready_read(self):
+        if self._socket is None:
+            return
         for xml_text in self._buffer.feed(self._socket.readAll()):
             try:
                 root = ET.fromstring(xml_text)
             except ET.ParseError:
                 continue
-            self._handle_message(root)
+            if not self._got_init:
+                self._got_init = True
+                self._on_init()
+                continue
+            tid = root.get("transaction_id")
+            if tid is None:
+                continue
+            callback = self._pending.pop(int(tid), None)
+            if callback is not None:
+                callback(root)
 
-    def _handle_message(self, root):
-        if not self._got_init:
-            self._got_init = True
-            self._on_init()
-            return
-        tid_text = root.get("transaction_id")
-        if tid_text is None:
-            return
-        entry = self._pending.pop(int(tid_text), None)
-        if entry is None:
-            return
-        callback, extra_args = entry
-        callback(root, *extra_args)
+    def _on_disconnected(self):
+        self._socket = None
+        pending, self._pending = self._pending, {}
+        for callback in pending.values():
+            callback(None)
 
     def _on_init(self):
-        self._send_next_breakpoint()
+        self._send("feature_set", {"n": "max_children", "v": MAX_CHILDREN})
+        self._send("feature_set", {"n": "max_data", "v": 65536})
+        first = "step_into" if self.config.stop_on_entry else "run"
+        self._sync_breakpoints(list(self._breakpoints), lambda: self._run(first))
 
-    def _send_next_breakpoint(self):
-        if not self._pending_breakpoints:
-            self._send_run_like("breakpoint", "run")
-            return
-        bp = self._pending_breakpoints.pop(0)
-        condition = bp.get("condition") or None
-        ignore_count = bp.get("ignore_count") or 0
-        flags = {"f": self._script_uri, "n": bp["line"]}
-        # bdb's set_break(cond=...) semantics (skip the first `ignore`
-        # hits, stop starting on hit ignore+1 -- see tracee.py) are what
-        # qtedit's ignore_count field means everywhere else; DBGP's own
-        # hit_value/hit_condition instead means "stop once hit_count
-        # satisfies the comparison", so hit_value = ignore_count + 1 with
-        # ">=" reproduces the same "skip N, then always break" behavior
-        # (verified empirically against real Xdebug -- see the plan doc's
-        # Debugger phase).
-        if ignore_count:
-            flags["h"] = ignore_count + 1
-            flags["o"] = ">="
-        if condition:
+    # Breakpoints ---------------------------------------------------------------
+
+    def _sync_breakpoints(self, paths, after):
+        """Replaces Xdebug's breakpoints in paths with qtedit's."""
+        queue = []
+        for path in paths:
+            for bp_id in self._breakpoint_ids.pop(path, []):
+                queue.append(("remove", path, bp_id))
+            for bp in self._breakpoints.get(path, []):
+                queue.append(("set", path, bp))
+
+        def next_one(_root=None):
+            if not queue:
+                after()
+                return
+            kind, path, item = queue.pop(0)
+            if kind == "remove":
+                self._send("breakpoint_remove", {"d": item}, next_one)
+            else:
+                self._set_breakpoint(path, item, next_one)
+        next_one()
+
+    def _set_breakpoint(self, path, bp, after, temporary=False):
+        flags = {"t": "line", "f": to_file_uri(path), "n": bp["line"]}
+        if bp.get("hit_value"):
+            flags["h"] = bp["hit_value"]
+            flags["o"] = bp.get("hit_condition") or ">="
+        if temporary:
+            flags["r"] = 1
+        data = None
+        if bp.get("condition"):
             flags["t"] = "conditional"
-            data = condition
-        else:
-            flags["t"] = "line"
-            data = None
-        self._send(
-            "breakpoint_set",
-            flags,
-            lambda _root: self._send_next_breakpoint(),
-            data=data,
-        )
+            data = bp["condition"]
 
-    def _on_run_or_step_response(self, root, reason):
+        def answered(root):
+            if root is not None:
+                message = _error_message(root)
+                if message:
+                    self.breakpointFailed.emit(path, bp["line"], message)
+                elif root.get("id") and not temporary:
+                    self._breakpoint_ids.setdefault(path, []).append(root.get("id"))
+            after()
+        self._send("breakpoint_set", flags, answered, data=data)
+
+    def set_breakpoints(self, path, breakpoints):
+        self._breakpoints[path] = list(breakpoints)
+        if self.state == base.BREAK:
+            self._sync_breakpoints([path], lambda: None)
+        elif self.state == base.RUNNING:
+            self._dirty_paths.add(path)
+
+    # Running -------------------------------------------------------------------
+
+    def _run(self, command):
+        self._set_state(base.RUNNING)
+        self.frames = []
+        reason = "breakpoint" if command == "run" else "step"
+        self._send(command, {}, lambda root: self._on_run_response(root, reason))
+
+    def _on_run_response(self, root, reason):
+        if root is None:
+            return
         status = root.get("status")
         if status == "break":
-            self._send("stack_get", {}, lambda stack_root: self._emit_stopped(stack_root, reason))
+            if self._dirty_paths:
+                paths, self._dirty_paths = list(self._dirty_paths), set()
+                self._sync_breakpoints(paths, lambda: self._get_stack(reason))
+            else:
+                self._get_stack(reason)
         elif status in ("stopping", "stopped"):
-            # Empirically verified: Xdebug does not let the script actually
-            # finish running after reporting "stopping" until it receives
-            # an explicit stop command (a probe that just closed the
-            # socket at this point also worked, but sending `stop` is the
-            # documented, clean way to do it without dropping the
-            # connection out from under any still-buffering stdout/stderr).
-            # `terminated` itself is still emitted from QProcess.finished
-            # (see _on_process_finished), not here -- same reasoning as
-            # session.py's DebugSession: guarantees any already-buffered
-            # stdout/stderr has been delivered to Qt first.
+            self._send_stop()
+
+    def _get_stack(self, reason):
+        def answered(root):
+            frames = []
+            if root is not None:
+                for elem in root.findall(f"{_NS}stack"):
+                    frames.append(base.Frame(elem.get("where", ""),
+                                             from_file_uri(elem.get("filename", "")),
+                                             int(elem.get("lineno", "0")), int(elem.get("level", "0"))))
+            self.frames = frames
+            self._set_state(base.BREAK)
+            self.stopped.emit(reason)
+        self._send("stack_get", {}, answered)
+
+    def continue_(self):
+        if self.state == base.BREAK:
+            self._run("run")
+
+    def step_in(self):
+        if self.state == base.BREAK:
+            self._run("step_into")
+
+    def step_over(self):
+        if self.state == base.BREAK:
+            self._run("step_over")
+
+    def step_out(self):
+        if self.state == base.BREAK:
+            self._run("step_out")
+
+    def run_to(self, path, line):
+        if self.state == base.BREAK:
+            self._set_state(base.RUNNING)
+            self._set_breakpoint(path, {"line": line}, lambda: self._run("run"), temporary=True)
+
+    def pause(self):
+        pass  # Xdebug doesn't listen while the script runs
+
+    def _send_stop(self):
+        if not self._stop_sent:
+            self._stop_sent = True
             self._send("stop", {}, None)
 
-    def _emit_stopped(self, stack_root, reason):
-        entries = []
-        for elem in stack_root.findall(f"{{{DBGP_NS}}}stack"):
-            entries.append(
-                {
-                    "function": elem.get("where", ""),
-                    "filename": _from_file_uri(elem.get("filename", "")),
-                    "line": int(elem.get("lineno", "0")),
-                }
-            )
-        self.stopped.emit(reason, entries)
-
-    def _on_context_get_response(self, root, frame_index):
-        variables = []
-        for prop in root.findall(f"{{{DBGP_NS}}}property"):
-            name = prop.get("name", "")
-            var_type = prop.get("type", "")
-            text = prop.text or ""
-            if prop.get("encoding") == "base64":
-                try:
-                    text = base64.b64decode(text).decode("utf-8", errors="replace")
-                except Exception:
-                    pass
-            variables.append({"name": name, "type": var_type, "value": text})
-        self.localsReceived.emit(frame_index, variables)
-
-    def _on_eval_response(self, root, expr):
-        error_elem = root.find(f"{{{DBGP_NS}}}error")
-        if error_elem is not None:
-            message_elem = error_elem.find(f"{{{DBGP_NS}}}message")
-            message = (message_elem.text or "").strip() if message_elem is not None else "eval error"
-            self.watchResult.emit(expr, f"<error: {message}>", True)
+    def stop(self):
+        if self.state == base.DONE:
             return
-        prop = root.find(f"{{{DBGP_NS}}}property")
-        if prop is None:
-            self.watchResult.emit(expr, "", False)
-            return
-        text = prop.text or ""
-        if prop.get("encoding") == "base64":
-            try:
-                text = base64.b64decode(text).decode("utf-8", errors="replace")
-            except Exception:
-                pass
-        self.watchResult.emit(expr, text, False)
+        if self.state == base.BREAK:
+            self._send_stop()
+        QTimer.singleShot(EXIT_GRACE_MS if self.state == base.BREAK else 0, self._kill)
 
-    def _on_property_set_response(self, root, frame_index):
-        if root.get("success") == "1":
-            self.get_locals(frame_index)
+    def _kill(self):
+        if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            self._proc.kill()
+
+    def detach(self):
+        if self.state == base.BREAK:
+            self._send("detach", {}, None)
+            self.frames = []
+            self._set_state(base.RUNNING)
+
+    def processes(self):
+        return [self._proc]
+
+    def write_stdin(self, text):
+        if self._proc is not None and self._proc.state() == QProcess.ProcessState.Running:
+            self._proc.write(text.encode("utf-8"))
+
+    # Variables -----------------------------------------------------------------
+
+    def _depth(self, frame_index):
+        if 0 <= frame_index < len(self.frames):
+            return self.frames[frame_index].id
+        return 0
+
+    def scopes(self, frame_index, callback):
+        depth = self._depth(frame_index)
+
+        def answered(root):
+            scopes = []
+            if root is not None:
+                for ctx in root.findall(f"{_NS}context"):
+                    scopes.append(base.Scope(ctx.get("name", ""), ("ctx", depth, ctx.get("id", "0"))))
+            callback(scopes)
+        self._send("context_names", {"d": depth}, answered)
+
+    def variables(self, ref, callback):
+        if not ref:
+            callback([])
+            return
+        if ref[0] == "ctx":
+            _kind, depth, ctx = ref
+            self._send("context_get", {"d": depth, "c": ctx},
+                       lambda root: callback(self._properties(root, depth, ctx)))
         else:
-            self.localError.emit(
-                "Konnte Wert nicht setzen (ungültiger Ausdruck oder nicht änderbare Property)"
-            )
+            _kind, depth, ctx, fullname = ref
 
-    def _on_stdout(self):
-        if self._proc is not None:
-            text = bytes(self._proc.readAllStandardOutput()).decode("utf-8", errors="replace")
-            self.output.emit(text, False)
+            def answered(root):
+                parent = root.find(f"{_NS}property") if root is not None else None
+                callback(self._properties(parent, depth, ctx))
+            self._send("property_get", {"d": depth, "c": ctx, "n": fullname}, answered)
 
-    def _on_stderr(self):
-        if self._proc is not None:
-            text = bytes(self._proc.readAllStandardError()).decode("utf-8", errors="replace")
-            self.output.emit(text, True)
+    def _properties(self, parent, depth, ctx):
+        if parent is None:
+            return []
+        return [self._variable(prop, depth, ctx) for prop in parent.findall(f"{_NS}property")]
 
-    def _on_process_finished(self, exit_code, _exit_status):
-        self._socket = None
-        self._buffer = DbgpBuffer()
-        self._pending = {}
+    def _variable(self, prop, depth, ctx):
+        name = prop.get("name", "")
+        fullname = prop.get("fullname") or name
+        var_type = prop.get("type", "")
+        children = prop.get("children") == "1"
+        if children:
+            count = prop.get("numchildren", "0")
+            value = (f"{prop.get('classname')} object" if var_type == "object" and prop.get("classname")
+                     else f"{var_type}({count})")
+        else:
+            value = _text(prop)
+            if var_type == "string":
+                value = '"' + value + '"'
+            elif var_type == "null":
+                value = "null"
+            elif var_type == "bool":
+                value = "true" if value == "1" else "false"
+        ref = ("prop", depth, ctx, fullname) if children else None
+        return base.Variable(name, value, prop.get("classname") or var_type, ref, fullname)
+
+    def evaluate(self, expression, frame_index, callback):
+        # Xdebug's eval ignores -d: it evaluates in the current frame.
+        def answered(root):
+            if root is None:
+                callback(False, "not running", None)
+                return
+            message = _error_message(root)
+            if message:
+                callback(False, message, None)
+                return
+            prop = root.find(f"{_NS}property")
+            if prop is None:
+                callback(True, "", None)
+                return
+            variable = self._variable(prop, self._depth(frame_index), "0")
+            variable.name = expression
+            if variable.ref is not None:
+                variable.ref = ("prop", self._depth(frame_index), "0", expression)
+            callback(True, variable.value, variable)
+        self._send("eval", {}, answered, data=expression)
+
+    def set_variable(self, variable, parent_ref, value, frame_index, callback):
+        ctx = parent_ref[2] if parent_ref else "0"
+        depth = parent_ref[1] if parent_ref else self._depth(frame_index)
+        data = value
+
+        def answered(root):
+            if root is None:
+                callback(False, "not running")
+            elif root.get("success") == "1":
+                callback(True, value)
+            else:
+                callback(False, _error_message(root) or "the value could not be set")
+        self._send("property_set", {"n": variable.evaluate_name or variable.name, "d": depth,
+                                    "c": ctx, "l": len(data.encode("utf-8"))}, answered, data=data)
+
+    # Ending --------------------------------------------------------------------
+
+    def _on_process_finished(self, exit_code, _status):
         self._server.close()
-        self.terminated.emit(exit_code)
+        if self._socket is not None:
+            self._on_disconnected()
+        if self.exit_code is None:
+            self.exit_code = exit_code
+        self.frames = []
+        self._set_state(base.DONE)
+        self.terminated.emit(self.exit_code)
+
+    def _on_process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.output.emit(f"{self._proc.program()}: {self._proc.errorString()}\n", "stderr")
+            self._server.close()
+            self._set_state(base.DONE)
+            self.terminated.emit(-1)
+
+
+def _quote(value):
+    """DBGP arguments with spaces or quotes go in double quotes."""
+    if value and not any(c in value for c in ' "\\\x00'):
+        return value
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'

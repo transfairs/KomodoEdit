@@ -120,7 +120,11 @@ BREAKPOINT_MARGIN = 0
 LINE_NUMBER_MARGIN = 1
 MARKER_BREAKPOINT = 1
 MARKER_CURRENT_LINE = 2
-MARKER_BREAKPOINT_COND = 3  # has a condition and/or ignore count set
+MARKER_BREAKPOINT_COND = 3  # has a condition and/or hit count set
+MARKER_BREAKPOINT_DISABLED = 4
+MARKER_CURRENT_ARROW = 5  # the current statement, in the symbol margin
+BREAKPOINT_MARKERS = (MARKER_BREAKPOINT, MARKER_BREAKPOINT_COND, MARKER_BREAKPOINT_DISABLED)
+BREAKPOINT_MASK = sum(1 << m for m in BREAKPOINT_MARKERS)
 BREAKPOINT_COLOR = 0x2020E0  # a clear, conventional breakpoint red
 BREAKPOINT_COND_COLOR = 0x20A0E0  # orange -- visually distinct from a plain breakpoint
 CURRENT_LINE_COLOR = 0x30B8E0  # amber execution-line highlight
@@ -415,10 +419,7 @@ def _editor_font():
 
 
 class CodeEditor(ScintillaEdit):
-    breakpointsChanged = Signal()  # emitted after a real user edit to
-    # breakpoints/conditions/ignore counts -- NOT emitted by
-    # restore_breakpoints(), so main_window.py's persistence hook doesn't
-    # immediately re-save the same data it just loaded on file open.
+    breakpointClicked = Signal(int)  # 0-based line, a click in the breakpoint margin
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -489,19 +490,24 @@ class CodeEditor(ScintillaEdit):
         self.setMarginTypeN(BREAKPOINT_MARGIN, Scintilla.MarginType.Symbol)
         self.setMarginWidthN(BREAKPOINT_MARGIN, 16)
         self.setMarginSensitiveN(BREAKPOINT_MARGIN, True)
-        self.setMarginMaskN(
-            BREAKPOINT_MARGIN, (1 << MARKER_BREAKPOINT) | (1 << MARKER_BREAKPOINT_COND)
-        )
+        self.setMarginMaskN(BREAKPOINT_MARGIN, BREAKPOINT_MASK | (1 << MARKER_CURRENT_ARROW))
         self.markerDefine(MARKER_BREAKPOINT, Scintilla.MarkerSymbol.Circle)
         self.markerSetBack(MARKER_BREAKPOINT, colour_from_scintilla(BREAKPOINT_COLOR))
         self.markerDefine(MARKER_BREAKPOINT_COND, Scintilla.MarkerSymbol.Circle)
         self.markerSetBack(MARKER_BREAKPOINT_COND, colour_from_scintilla(BREAKPOINT_COND_COLOR))
+        # A disabled breakpoint: the outline only (its fill is the
+        # background, set with the scheme).
+        self.markerDefine(MARKER_BREAKPOINT_DISABLED, Scintilla.MarkerSymbol.Circle)
+        self.markerSetFore(MARKER_BREAKPOINT_DISABLED, colour_from_scintilla(BREAKPOINT_COLOR))
+        self.markerDefine(MARKER_CURRENT_ARROW, Scintilla.MarkerSymbol.ShortArrow)
+        self.markerSetBack(MARKER_CURRENT_ARROW, colour_from_scintilla(CURRENT_LINE_COLOR))
         # Komodo's bookmark pixmap shares the symbol margin.
         editor_commands.setup_bookmark_marker(self, BREAKPOINT_MARGIN)
 
         # Current-execution-line highlight: a full-line background marker,
         # not tied to any margin -- set/cleared by main_window.py while a
         # debug session is stopped.
+        # (apply_scheme mixes its colour into the scheme's background.)
         self.markerDefine(MARKER_CURRENT_LINE, Scintilla.MarkerSymbol.Background)
         self.markerSetBack(MARKER_CURRENT_LINE, colour_from_scintilla(CURRENT_LINE_COLOR))
 
@@ -524,9 +530,6 @@ class CodeEditor(ScintillaEdit):
             | Scintilla.AutomaticFold.Change
         )
 
-        self.breakpoints = set()  # 0-based line numbers
-        self.breakpoint_conditions = {}  # line -> condition expression string
-        self.breakpoint_ignore_counts = {}  # line -> int, 0 means unset
         self.marginClicked.connect(self._on_margin_clicked)
 
         self.modified.connect(self._on_modified)
@@ -707,8 +710,17 @@ class CodeEditor(ScintillaEdit):
         margin = colors.get("foldMarginColor")
         self.setFoldMarginColour(margin is not None, colour_from_scintilla(int(margin or 0)))
         self.setFoldMarginHiColour(margin is not None, colour_from_scintilla(int(margin or 0)))
-        for marker in (MARKER_BREAKPOINT, MARKER_BREAKPOINT_COND):
+        for marker in (MARKER_BREAKPOINT, MARKER_BREAKPOINT_COND, MARKER_CURRENT_ARROW):
             self.markerSetFore(marker, colour_from_scintilla(int(default.get("fore", 0))))
+        back = colour_from_scintilla(int(default.get("back", 0xFFFFFF)))
+        self.markerSetBack(MARKER_BREAKPOINT_DISABLED, back)
+        # The debugger's current line: a third of its amber over the
+        # background, so the text's colours stay readable (the Qt
+        # platform layer draws no translucent markers).
+        amber = colour_from_scintilla(CURRENT_LINE_COLOR)
+        self.markerSetBack(MARKER_CURRENT_LINE, QColor(
+            *(round(a * 0.35 + b * 0.65) for a, b in
+              ((amber.red(), back.red()), (amber.green(), back.green()), (amber.blue(), back.blue())))))
         schemes.apply_indicators(self, scheme)
         self._apply_font(self._prefs)
         if getattr(self, "minimap", None) is not None:
@@ -1413,44 +1425,7 @@ class CodeEditor(ScintillaEdit):
     def _on_margin_clicked(self, position, _modifiers, margin):
         if margin != BREAKPOINT_MARGIN:
             return
-        self.toggle_breakpoint(self.lineFromPosition(position))
-
-    def toggle_breakpoint(self, line):
-        if line in self.breakpoints:
-            self.breakpoints.discard(line)
-            self.breakpoint_conditions.pop(line, None)
-            self.breakpoint_ignore_counts.pop(line, None)
-            self.markerDelete(line, MARKER_BREAKPOINT)
-            self.markerDelete(line, MARKER_BREAKPOINT_COND)
-        else:
-            self.breakpoints.add(line)
-            self.markerAdd(line, MARKER_BREAKPOINT)
-        self.breakpointsChanged.emit()
-
-    def set_breakpoint_condition(self, line, condition, ignore_count):
-        """Attach a condition expression and/or ignore count to `line`,
-        adding it as a plain breakpoint first if it isn't one already.
-        Passing an empty condition and a zero ignore_count clears both and
-        reverts the marker to the plain breakpoint look."""
-        if line not in self.breakpoints:
-            self.breakpoints.add(line)
-        if condition:
-            self.breakpoint_conditions[line] = condition
-        else:
-            self.breakpoint_conditions.pop(line, None)
-        if ignore_count:
-            self.breakpoint_ignore_counts[line] = ignore_count
-        else:
-            self.breakpoint_ignore_counts.pop(line, None)
-        self.markerDelete(line, MARKER_BREAKPOINT)
-        self.markerDelete(line, MARKER_BREAKPOINT_COND)
-        marker = (
-            MARKER_BREAKPOINT_COND
-            if (line in self.breakpoint_conditions or line in self.breakpoint_ignore_counts)
-            else MARKER_BREAKPOINT
-        )
-        self.markerAdd(line, marker)
-        self.breakpointsChanged.emit()
+        self.breakpointClicked.emit(self.lineFromPosition(position))
 
     def modify(self):
         return self._forced_dirty or super().modify()
@@ -1466,28 +1441,15 @@ class CodeEditor(ScintillaEdit):
             self._forced_dirty = True
             self.savePointChanged.emit(True)
 
-    def restore_breakpoints(self, saved):
-        """Set the editor's breakpoint state from persisted data (see
-        debugger/breakpoint_store.py) -- deliberately does not emit
-        breakpointsChanged, since this is initial state being loaded, not
-        a user edit that needs to be re-persisted."""
-        for bp in saved:
-            line = bp["line"]
-            self.breakpoints.add(line)
-            condition = bp.get("condition")
-            ignore_count = bp.get("ignore_count") or 0
-            if condition:
-                self.breakpoint_conditions[line] = condition
-            if ignore_count:
-                self.breakpoint_ignore_counts[line] = ignore_count
-            marker = MARKER_BREAKPOINT_COND if (condition or ignore_count) else MARKER_BREAKPOINT
-            self.markerAdd(line, marker)
-
     def set_current_line(self, line):
-        self.markerDeleteAll(MARKER_CURRENT_LINE)
+        """The debugger's current statement (0-based line)."""
+        self.clear_current_line()
         self.markerAdd(line, MARKER_CURRENT_LINE)
+        self.markerAdd(line, MARKER_CURRENT_ARROW)
         self.ensureVisible(line)
+        self.gotoLine(line)
         self.scrollCaret()
 
     def clear_current_line(self):
         self.markerDeleteAll(MARKER_CURRENT_LINE)
+        self.markerDeleteAll(MARKER_CURRENT_ARROW)

@@ -119,8 +119,8 @@ class MenuBuilder:
         self._window_shortcuts = True
 
     def build(self, menubar, nodes=None, extra_menus=()):
-        """extra_menus: [(insert_after_label, QMenu)] for qtedit menus
-        Komodo Edit doesn't have (e.g. Komodo IDE's Debug menu)."""
+        """extra_menus: [(insert_after_label, QMenu or menu node)] for
+        menus Komodo Edit doesn't have (Komodo IDE's Debug menu)."""
         for node in nodes if nodes is not None else load_menus():
             if node.get("hidden"):
                 continue
@@ -128,7 +128,7 @@ class MenuBuilder:
             menubar.addMenu(menu)
             for after, extra in extra_menus:
                 if after == node["label"]:
-                    menubar.addMenu(extra)
+                    menubar.addMenu(self._build_menu(extra, menubar) if isinstance(extra, dict) else extra)
         return menubar
 
     def _build_menu(self, node, parent):

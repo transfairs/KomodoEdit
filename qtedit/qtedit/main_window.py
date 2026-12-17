@@ -4,7 +4,7 @@ import shutil
 import uuid
 
 from PySide6.QtCore import QEvent, QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap,
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
@@ -37,10 +37,7 @@ from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
-from qtedit.debugger import breakpoint_store
-from qtedit.debugger.breakpoint_dialog import BreakpointConditionDialog
-from qtedit.debugger.dbgp import DbgpSession
-from qtedit.debugger.session import DebugSession
+from qtedit.debugger import controller as debugger_controller
 from qtedit import autosave, chromeless, disk_check, save_cleanup
 from qtedit import lint
 from qtedit import troubleshooting
@@ -84,7 +81,6 @@ from qtedit.projects import model as project_model
 from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
 from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
-from qtedit.skin.menulist import Menulist
 from qtedit.quickstart import QuickStartView
 from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
 from qtedit.dialogs import (SaveModifiedDialog, alert, custom_buttons, prompt, select_from_list, yes_no,
@@ -452,7 +448,7 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), extra_menus=[("View", self._build_debug_menu())])
+        self._menu_builder.build(self.menuBar(), extra_menus=[("View", debugger_controller.MENU)])
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
             templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
@@ -469,7 +465,8 @@ class MainWindow(QMainWindow):
                            "cmd_findPreviousResult", "cmd_fontZoomReset", "cmd_viewPlaces", "cmd_viewToolbox",
                            "cmd_htmlTagRelocator", "cmd_editProperties", "cmd_toggleOvertype",
                            *(f"cmd_{kind}QuickBookmark_{n}" for kind in ("toggle", "goTo") for n in range(10)),
-                           *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES)):
+                           *(f"cmd_{scope_id}" for scope_id in COMMANDO_SCOPES),
+                           *debugger_controller.UNMENUED):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
         self._apply_keybindings()
@@ -918,6 +915,8 @@ class MainWindow(QMainWindow):
                                             enabled=self._have_last_macro),
             "cmd_saveMacroToToolbox": Command(self._save_macro_to_toolbox, enabled=self._have_last_macro),
         }
+        # Komodo IDE's debugger (cmd_dbg*).
+        self._commands.update(self.debugger().commands())
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
         for number in range(10):
@@ -1087,56 +1086,6 @@ class MainWindow(QMainWindow):
         item = toolbox_model._parse_item(path)
         if item is not None:
             self._open_snippet_editor(item)
-
-    def _build_debug_menu(self):
-        debug_menu = QMenu("&Debug", self)
-
-        self._start_debug_action = QAction("&Start Debugging", self)
-        self._start_debug_action.setShortcut(QKeySequence("F5"))
-        self._start_debug_action.triggered.connect(self.start_debugging)
-        debug_menu.addAction(self._start_debug_action)
-
-        toggle_bp_action = QAction("Toggle &Breakpoint", self)
-        toggle_bp_action.setShortcut(QKeySequence("F9"))
-        toggle_bp_action.triggered.connect(self.toggle_breakpoint)
-        debug_menu.addAction(toggle_bp_action)
-
-        edit_bp_condition_action = QAction("Edit Breakpoint &Condition...", self)
-        edit_bp_condition_action.triggered.connect(self.edit_breakpoint_condition)
-        debug_menu.addAction(edit_bp_condition_action)
-
-        debug_menu.addSeparator()
-
-        self._continue_action = QAction("&Continue", self)
-        self._continue_action.setShortcut(QKeySequence("F6"))
-        self._continue_action.setEnabled(False)
-        self._continue_action.triggered.connect(self._debug_continue)
-        debug_menu.addAction(self._continue_action)
-
-        self._step_over_action = QAction("Step &Over", self)
-        self._step_over_action.setShortcut(QKeySequence("F10"))
-        self._step_over_action.setEnabled(False)
-        self._step_over_action.triggered.connect(self._debug_step_over)
-        debug_menu.addAction(self._step_over_action)
-
-        self._step_into_action = QAction("Step &Into", self)
-        self._step_into_action.setShortcut(QKeySequence("F11"))
-        self._step_into_action.setEnabled(False)
-        self._step_into_action.triggered.connect(self._debug_step_into)
-        debug_menu.addAction(self._step_into_action)
-
-        self._step_out_action = QAction("Step Ou&t", self)
-        self._step_out_action.setShortcut(QKeySequence("Shift+F11"))
-        self._step_out_action.setEnabled(False)
-        self._step_out_action.triggered.connect(self._debug_step_out)
-        debug_menu.addAction(self._step_out_action)
-
-        self._stop_debug_action = QAction("S&top", self)
-        self._stop_debug_action.setShortcut(QKeySequence("Shift+F5"))
-        self._stop_debug_action.setEnabled(False)
-        self._stop_debug_action.triggered.connect(self._debug_stop)
-        debug_menu.addAction(self._stop_debug_action)
-        return debug_menu
 
     def commando(self):
         """This window's Commando panel, made on first use."""
@@ -1838,340 +1787,16 @@ class MainWindow(QMainWindow):
         window.show()
         return window
 
+    def debugger(self):
+        """This window's DebugController (debugger/controller.py)."""
+        if getattr(self, "_debugger", None) is None:
+            self._debugger = debugger_controller.DebugController(self)
+        return self._debugger
+
     def _build_debugger(self):
-        # Multiple simultaneous debug sessions: keyed by script path, since
-        # only one session per file makes sense (matches start_debugging's
-        # own "already running for this file" guard). Only the "active"
-        # session's stack/locals/watch panels are shown at a time --
-        # switching the combo box changes which one; a background session
-        # keeps running and auto-activates itself the next time it stops
-        # (see _on_debug_stopped), same as most IDEs bring a breakpoint hit
-        # to the foreground.
-        self._debug_sessions = {}  # path -> DebugSession|DbgpSession
-        self._active_debug_path = None
-        self._debug_current_editors = {}  # path -> editor showing that session's execution-line marker
-
-        self._debug_session_combo = Menulist()
-        self._debug_session_combo.currentIndexChanged.connect(self._on_debug_session_switched)
-
-        self._stack_view = QTreeWidget()
-        self._stack_view.setHeaderLabels(["Function", "Line"])
-        self._stack_view.itemClicked.connect(self._on_stack_item_clicked)
-
-        self._locals_view = QTreeWidget()
-        self._locals_view.setHeaderLabels(["Name", "Type", "Value"])
-        self._debug_locals_frame_index = 0
-        self._locals_view.itemChanged.connect(self._on_locals_item_changed)
-
-        self._watch_view = QTreeWidget()
-        self._watch_view.setHeaderLabels(["Expression", "Value"])
-        self._watch_expressions = []  # list[str], in display order
-
-        self._watch_add_edit = QLineEdit()
-        self._watch_add_edit.setPlaceholderText("Add watch expression...")
-        self._watch_add_edit.returnPressed.connect(self._on_add_watch)
-        remove_watch_btn = QPushButton("Remove")
-        remove_watch_btn.clicked.connect(self._on_remove_watch)
-        watch_add_row = QHBoxLayout()
-        watch_add_row.addWidget(self._watch_add_edit, 1)
-        watch_add_row.addWidget(remove_watch_btn)
-
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self._debug_session_combo)
-        layout.addWidget(self._stack_view, 1)
-        layout.addWidget(self._locals_view, 1)
-        layout.addLayout(watch_add_row)
-        layout.addWidget(self._watch_view, 1)
-
-        # Komodo IDE's debug session widget ("debugsession<N>") sits in the
-        # bottom pane, using the breakpoints widget's glyph here.
-        self.bottom_pane.add_widget("breakpoints-tabpanel", "Debug", panel, "bug", visible=False)
-
-    def toggle_breakpoint(self):
-        editor = self._editor()
-        if editor is None:
-            return
-        editor.toggle_breakpoint(editor.lineFromPosition(editor.currentPos()))
-
-    def _save_breakpoints_for(self, editor):
-        if not editor.filepath or remotefiles.is_remote(editor.filepath):
-            return
-        abspath = os.path.abspath(editor.filepath)
-        breakpoints = [
-            {
-                "line": line,
-                "condition": editor.breakpoint_conditions.get(line),
-                "ignore_count": editor.breakpoint_ignore_counts.get(line, 0),
-            }
-            for line in sorted(editor.breakpoints)
-        ]
-        breakpoint_store.save_breakpoints(self._breakpoints_path, abspath, breakpoints)
-
-    def edit_breakpoint_condition(self):
-        editor = self._editor()
-        if editor is None:
-            return
-        line = editor.lineFromPosition(editor.currentPos())
-        dialog = BreakpointConditionDialog(
-            condition=editor.breakpoint_conditions.get(line, ""),
-            ignore_count=editor.breakpoint_ignore_counts.get(line, 0),
-            parent=self,
-        )
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            editor.set_breakpoint_condition(line, dialog.condition(), dialog.ignore_count())
-
-    def start_debugging(self):
-        editor = self._editor()
-        path = editor.filepath if editor is not None else None
-        session_cls = None
-        if path is not None:
-            if path.endswith(".py"):
-                session_cls = DebugSession
-            elif path.endswith(".php"):
-                session_cls = DbgpSession
-        if session_cls is None:
-            self.status_bar.showMessage(
-                "Start Debugging benötigt eine gespeicherte .py- oder .php-Datei im aktiven Tab",
-                4000,
-            )
-            return
-        existing = self._debug_sessions.get(path)
-        if existing is not None and existing.is_running():
-            self.status_bar.showMessage("Für diese Datei läuft bereits eine Debug-Sitzung", 3000)
-            return
-
-        sess = session_cls(self)
-        self._debug_sessions[path] = sess
-        self._connect_session_signals(path, sess)
-
-        self._debug_session_combo.blockSignals(True)
-        self._debug_session_combo.addItem(os.path.basename(path), path)
-        self._debug_session_combo.setCurrentIndex(self._debug_session_combo.count() - 1)
-        self._debug_session_combo.blockSignals(False)
-        self._active_debug_path = path
-        self._stack_view.clear()
-        self._locals_view.clear()
-
-        # bdb (Python) and DBGP (PHP) both use 1-based line numbers;
-        # Scintilla's own line indices (editor.breakpoints) are 0-based.
-        breakpoints = [
-            {
-                "line": line + 1,
-                "condition": editor.breakpoint_conditions.get(line),
-                "ignore_count": editor.breakpoint_ignore_counts.get(line, 0),
-            }
-            for line in sorted(editor.breakpoints)
-        ]
-        sess.start(path, breakpoints)
-
-        self._set_debug_actions_running(True)
-        self.pane_with("breakpoints-tabpanel").show_widget("breakpoints-tabpanel")
-
-    def _connect_session_signals(self, path, sess):
-        # Every handler below is path-tagged (via the `p=path` default-arg
-        # trick, since PySide6 signals don't carry any sender identity on
-        # their own) so a background session's events don't clobber the
-        # currently active session's panels -- only `stopped` is allowed to
-        # change which session is active (see _on_debug_stopped).
-        sess.stopped.connect(lambda reason, stack, p=path: self._on_debug_stopped(p, reason, stack))
-        sess.localsReceived.connect(
-            lambda frame_index, variables, p=path: self._on_debug_locals(p, frame_index, variables)
-        )
-        sess.watchResult.connect(
-            lambda expr, text, is_error, p=path: self._on_watch_result(p, expr, text, is_error)
-        )
-        sess.localError.connect(lambda message, p=path: self._on_debug_local_error(p, message))
-        sess.output.connect(lambda text, is_stderr, p=path: self._on_debug_output(p, text, is_stderr))
-        sess.terminated.connect(lambda exit_code, p=path: self._on_debug_terminated(p, exit_code))
-
-    def _current_session(self):
-        return self._debug_sessions.get(self._active_debug_path)
-
-    def _on_debug_session_switched(self, index):
-        self._active_debug_path = self._debug_session_combo.itemData(index) if index >= 0 else None
-        # v1 doesn't cache each session's last-known stack/locals across a
-        # switch -- panels go blank until that session's own next `stopped`
-        # (or a manual stack-item click) repopulates them.
-        self._stack_view.clear()
-        self._locals_view.blockSignals(True)
-        self._locals_view.clear()
-        self._locals_view.blockSignals(False)
-        for i in range(self._watch_view.topLevelItemCount()):
-            self._watch_view.topLevelItem(i).setText(1, "")
-
-    def _set_debug_actions_running(self, running):
-        self._start_debug_action.setEnabled(True)  # starting a session for a *different* file is fine
-        self._continue_action.setEnabled(running)
-        self._step_over_action.setEnabled(running)
-        self._step_into_action.setEnabled(running)
-        self._step_out_action.setEnabled(running)
-        self._stop_debug_action.setEnabled(running)
-
-    def _debug_continue(self):
-        session = self._current_session()
-        if session is not None:
-            session.continue_()
-
-    def _debug_step_over(self):
-        session = self._current_session()
-        if session is not None:
-            session.step_over()
-
-    def _debug_step_into(self):
-        session = self._current_session()
-        if session is not None:
-            session.step_into()
-
-    def _debug_step_out(self):
-        session = self._current_session()
-        if session is not None:
-            session.step_out()
-
-    def _debug_stop(self):
-        session = self._current_session()
-        if session is not None:
-            session.stop()
-
-    def _on_debug_stopped(self, path, _reason, stack):
-        if self._active_debug_path != path:
-            # Bring a background session's breakpoint hit to the front,
-            # same as most IDEs -- without re-triggering
-            # _on_debug_session_switched's panel-clearing (redundant, since
-            # this method repopulates them immediately below anyway).
-            idx = self._debug_session_combo.findData(path)
-            if idx != -1:
-                self._debug_session_combo.blockSignals(True)
-                self._debug_session_combo.setCurrentIndex(idx)
-                self._debug_session_combo.blockSignals(False)
-            self._active_debug_path = path
-
-        self._stack_view.clear()
-        for entry in stack:
-            self._stack_view.addTopLevelItem(
-                QTreeWidgetItem([entry["function"], str(entry["line"])])
-            )
-        old_editor = self._debug_current_editors.get(path)
-        if old_editor is not None:
-            old_editor.clear_current_line()
-            del self._debug_current_editors[path]
-        if stack:
-            top = stack[0]
-            self.open_file(top["filename"])
-            editor = self._editor()
-            if editor is not None:
-                editor.set_current_line(top["line"] - 1)  # bdb is 1-based
-                self._debug_current_editors[path] = editor
-            session = self._debug_sessions.get(path)
-            if session is not None:
-                session.get_locals(0)
-                self._refresh_watches(0)
-
-    def _on_stack_item_clicked(self, _item, _column):
-        session = self._current_session()
-        if session is not None:
-            frame_index = self._stack_view.indexOfTopLevelItem(_item)
-            session.get_locals(frame_index)
-            self._refresh_watches(frame_index)
-
-    def _on_debug_locals(self, path, frame_index, variables):
-        if path != self._active_debug_path:
-            return
-        self._debug_locals_frame_index = frame_index
-        # blockSignals so repopulating the tree doesn't re-trigger
-        # itemChanged (and thus a spurious set_local() round-trip) for
-        # every row -- only a real user edit should do that.
-        self._locals_view.blockSignals(True)
-        self._locals_view.clear()
-        for var in variables:
-            item = QTreeWidgetItem([var["name"], var["type"], var["value"]])
-            # Editable as a whole (Qt has no clean per-column editable
-            # flag for QTreeWidgetItem) -- _on_locals_item_changed ignores
-            # edits to columns other than Value, so an accidental edit to
-            # Name/Type is a harmless no-op that a subsequent refresh
-            # overwrites.
-            item.setFlags(item.flags() | Qt.ItemIsEditable)
-            self._locals_view.addTopLevelItem(item)
-        self._locals_view.blockSignals(False)
-
-    def _on_locals_item_changed(self, item, column):
-        session = self._current_session()
-        if column != 2 or session is None:
-            return
-        name = item.text(0)
-        value_expr = item.text(2)
-        session.set_local(self._debug_locals_frame_index, name, value_expr)
-
-    def _on_debug_local_error(self, path, message):
-        if path != self._active_debug_path:
-            return
-        self.status_bar.showMessage(message, 5000)
-
-    def _on_add_watch(self):
-        expr = self._watch_add_edit.text().strip()
-        if not expr or expr in self._watch_expressions:
-            self._watch_add_edit.clear()
-            return
-        self._watch_add_edit.clear()
-        self._watch_expressions.append(expr)
-        self._watch_view.addTopLevelItem(QTreeWidgetItem([expr, ""]))
-        session = self._current_session()
-        if session is not None and session.is_running():
-            session.evaluate(expr, 0)
-
-    def _on_remove_watch(self):
-        item = self._watch_view.currentItem()
-        if item is None:
-            return
-        expr = item.text(0)
-        if expr in self._watch_expressions:
-            self._watch_expressions.remove(expr)
-        self._watch_view.takeTopLevelItem(self._watch_view.indexOfTopLevelItem(item))
-
-    def _refresh_watches(self, frame_index):
-        session = self._current_session()
-        if session is None:
-            return
-        for expr in self._watch_expressions:
-            session.evaluate(expr, frame_index)
-
-    def _on_watch_result(self, path, expr, text, _is_error):
-        if path != self._active_debug_path:
-            return
-        for i in range(self._watch_view.topLevelItemCount()):
-            item = self._watch_view.topLevelItem(i)
-            if item.text(0) == expr:
-                item.setText(1, text)
-
-    def _on_debug_output(self, path, text, _is_stderr):
-        stripped = text.rstrip("\n")
-        if not stripped:
-            return
-        # Prefix with the originating script only when more than one
-        # session is (or, at the moment this fires, was still) running --
-        # keeps the common single-session case's output uncluttered.
-        if len(self._debug_sessions) > 1:
-            stripped = f"[{os.path.basename(path)}] {stripped}"
-        self._output_view.appendPlainText(stripped)
-
-    def _on_debug_terminated(self, path, exit_code):
-        editor = self._debug_current_editors.pop(path, None)
-        if editor is not None:
-            editor.clear_current_line()
-        self._debug_sessions.pop(path, None)
-        idx = self._debug_session_combo.findData(path)
-        if idx != -1:
-            # If `path` was the active selection, removeItem's own
-            # currentIndexChanged fires _on_debug_session_switched, which
-            # clears the panels (or repopulates the combo box's newly
-            # current session's -- empty -- panel state); if it wasn't
-            # active, nothing else needs to happen here.
-            self._debug_session_combo.removeItem(idx)
-        self._set_debug_actions_running(bool(self._debug_sessions))
-        self.status_bar.showMessage(
-            f"{os.path.basename(path)}: Debuggee exited with code {exit_code}", 5000
-        )
+        # Komodo IDE's Breakpoints tab; each debug session adds its own.
+        self.bottom_pane.add_widget("breakpoints-tabpanel", "Breakpoints",
+                                    self.debugger().breakpoints_pane, "bug")
 
     def current_project(self):
         """ko.projects.manager.currentProject: the open Project, or None."""
@@ -2550,6 +2175,7 @@ class MainWindow(QMainWindow):
         editor.setSel(min(anchor, length), min(pos, length))
         editor.setFirstVisibleLine(first_visible)
         editor.setXOffset(x_offset)
+        self.debugger().editor_path_changed(editor, old_path)
         editor.setSavePoint()
         self._note_disk_state(editor)
         editor.set_lexer_for_filename(new_path, text)
@@ -3551,7 +3177,6 @@ class MainWindow(QMainWindow):
         toolbox_model.import_abbreviations(self._toolbox_root)
         self._abbreviations = abbrev.Abbreviations(self._abbreviation_trees)
         self._session_path = os.path.join(config_dir, session.FILENAME)
-        self._breakpoints_path = os.path.join(config_dir, breakpoint_store.FILENAME)
 
         self._toolbox_view = QTreeView()
         self._toolbox_view.setHeaderHidden(True)
@@ -3565,7 +3190,6 @@ class MainWindow(QMainWindow):
         self.right_pane.add_widget("toolbox2viewbox", "Toolbox", self._toolbox_view)
 
         self._run_pane = run.RunOutputPane()
-        self._output_view = self._run_pane.view  # the debugger's output goes here too
         self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._run_pane)
         self._runner = run.Runner(self, self._run_pane)
         self._notifications = NotificationsWidget(parent=self)
@@ -4407,9 +4031,7 @@ class MainWindow(QMainWindow):
             mru.add(get_global_prefs(), mru.FILE_LIST, os.path.abspath(path))
         for project in self._projects:
             self._save_session_of(project)
-        for sess in list(self._debug_sessions.values()):
-            if sess.is_running():
-                sess.stop()
+        self.debugger().shutdown()
         self.codeintel.shutdown()
         self._history.close()
         # A closed window no longer checks its files when the app is activated.
@@ -4524,6 +4146,7 @@ class MainWindow(QMainWindow):
         index = self.tabs.addTab(editor, title)
         self._view_history.view_opened(editor)
         editor.tab_title = title
+        self.debugger().attach_editor(editor)
         editor.savePointChanged.connect(lambda _dirty, ed=editor: self._update_tab_title(ed))
         # Saved, reverted or undone to the saved text: removeAutoSaveFile.
         editor.savePointChanged.connect(
@@ -5042,10 +4665,6 @@ class MainWindow(QMainWindow):
         for line in editor.prefs.get("bookmarks") or []:
             if isinstance(line, int):
                 editor.markerAdd(line, editor_commands.MARKNUM_BOOKMARK)
-        if not remote:
-            abspath = os.path.abspath(path)
-            editor.restore_breakpoints(breakpoint_store.load_breakpoints(self._breakpoints_path, abspath))
-        editor.breakpointsChanged.connect(lambda ed=editor: self._save_breakpoints_for(ed))
 
         index = self._add_editor_tab(editor, os.path.basename(path))
         self.tabs.setTabToolTip(index, path)
@@ -5180,6 +4799,7 @@ class MainWindow(QMainWindow):
             return False
         editor.filepath = path
         self._file_prefs_moved(editor, path)
+        self.debugger().editor_path_changed(editor)
         if not self._apply_saved_language(editor):
             editor.set_lexer_for_filename(path, editor.current_text())
         editor.guess_indentation()

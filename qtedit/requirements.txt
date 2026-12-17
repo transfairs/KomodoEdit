@@ -4,3 +4,4 @@ pygments>=2.18
 paramiko>=3.2
 pyenchant>=3.2
 apsw>=3.53
+debugpy>=1.8

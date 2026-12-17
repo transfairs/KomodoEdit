@@ -1,0 +1,551 @@
+"""Komodo IDE's debugger commands (cmd_dbg*, bound in the .kkf schemes)
+and its Debug menu, for one window: sessions get a bottom pane tab each,
+breakpoints are shared by all windows."""
+
+import os
+
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QStandardPaths
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from qtedit.debugger import adapters, base, breakpoints, dialogs
+from qtedit.debugger.markers import EditorBreakpoints, editor_path
+from qtedit.debugger.panes import BreakpointsPane, SessionPane
+from qtedit.menus import Command
+
+OPTIONS_PREF = "debuggerOptions"  # a file's Debugging Options
+WATCHES_PREF = "debuggerWatchedExpressions"
+LANGUAGES = ["Python3", "Go", "Ruby", "PHP"]
+
+# The Debug menu, between View and Project as in Komodo IDE (menus.json's
+# node format, so the keybinding scheme's keys show and work).
+MENU = {
+    "type": "menu", "id": "menu_debug", "label": "Debug", "accesskey": "D",
+    "children": [
+        {"type": "menuitem", "label": "Go/Continue", "accesskey": "G", "command": "cmd_dbgGo"},
+        {"type": "menuitem", "label": "Run Without Debugging", "accesskey": "R", "command": "cmd_dbgRun"},
+        {"type": "menuitem", "label": "Break Now", "accesskey": "B", "command": "cmd_dbgBreakNow"},
+        {"type": "menuitem", "label": "Stop", "accesskey": "S", "command": "cmd_dbgStop"},
+        {"type": "menuitem", "label": "Detach", "accesskey": "h", "command": "cmd_dbgDetach"},
+        {"type": "separator"},
+        {"type": "menuitem", "label": "Step In", "accesskey": "I", "command": "cmd_dbgStepIn"},
+        {"type": "menuitem", "label": "Step Over", "accesskey": "v", "command": "cmd_dbgStepOver"},
+        {"type": "menuitem", "label": "Step Out", "accesskey": "u", "command": "cmd_dbgStepOut"},
+        {"type": "menuitem", "label": "Run to Cursor", "accesskey": "C", "command": "cmd_dbgStepCursor"},
+        {"type": "menuitem", "label": "Show Current Statement", "accesskey": "w",
+         "command": "cmd_dbgShowCurrentStatement"},
+        {"type": "separator"},
+        {"type": "menuitem", "label": "New Session", "accesskey": "N", "command": "cmd_dbgNewSession"},
+        {"type": "menuitem", "label": "Debugging Options...", "accesskey": "O",
+         "command": "cmd_dbgOptions"},
+        {"type": "separator"},
+        {"type": "menuitem", "label": "Disable/Enable Breakpoint", "accesskey": "k",
+         "command": "cmd_dbgBreakpointToggle"},
+        {"type": "menuitem", "label": "Add/Edit Breakpoint...", "accesskey": "A",
+         "command": "cmd_dbgBreakpointAddOrEdit"},
+        {"type": "menuitem", "label": "Clear All Breakpoints in File", "accesskey": "F",
+         "command": "cmd_dbgBreakpointClearAllInURI"},
+        {"type": "menuitem", "label": "Clear All Breakpoints", "accesskey": "l",
+         "command": "cmd_dbgBreakpointClearAll"},
+    ],
+}
+
+# Commands with a key but no menu item.
+UNMENUED = ("cmd_dbgGoSkipDialog",)
+
+_manager = None
+
+
+def breakpoint_manager():
+    """All windows' breakpoints (breakpoints.json in the profile)."""
+    global _manager
+    if _manager is None:
+        config_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+        _manager = breakpoints.BreakpointManager(os.path.join(config_dir, breakpoints.FILENAME))
+    return _manager
+
+
+def reset_breakpoint_manager(manager=None):
+    """Tests: a fresh (or the given) manager."""
+    global _manager
+    _manager = manager
+
+
+def language_of(editor):
+    name = editor.language_name() if hasattr(editor, "language_name") else ""
+    if name in adapters.PYTHON_LANGUAGES:
+        return "Python3"
+    return name if name in LANGUAGES else ""
+
+
+class PlainRunSession(base.DebugSession):
+    """Run Without Debugging: the script under its interpreter, shown in
+    a session tab like a debugged one."""
+
+    plain_run = True
+    can_pause = False
+    can_set_variable = False
+
+    def __init__(self, language, prefs=None, parent=None):
+        super().__init__(parent)
+        self.language = language
+        self._prefs = prefs
+        self._proc = None
+
+    def _interpreter(self, app):
+        if self.config.interpreter:
+            return self.config.interpreter
+        from qtedit import interpreters
+        found = interpreters.APP_INFOS[app].find_executables(self._prefs)
+        return found[0] if found else None
+
+    def command(self):
+        config = self.config
+        if self.language == "Go":
+            go = self._interpreter("Go") or "go"
+            return go, ["run"] + config.interpreter_args + [os.path.dirname(config.path)] + config.args
+        app = {"Python3": "Python3", "Ruby": "Ruby", "PHP": "PHP"}[self.language]
+        program = self._interpreter(app) or {"Python3": "python3", "Ruby": "ruby", "PHP": "php"}[app]
+        return program, config.interpreter_args + [config.path] + config.args
+
+    def start(self, config, _breakpoints):
+        self.config = config
+        program, args = self.command()
+        proc = self._proc = QProcess(self)
+        env = QProcessEnvironment()
+        from qtedit import environ
+        for name, value in environ.user_environment(self._prefs).items():
+            env.insert(name, value)
+        for name, value in config.env.items():
+            env.insert(name, value)
+        if self.language == "Python3":
+            env.insert("PYTHONUNBUFFERED", "1")
+        proc.setProcessEnvironment(env)
+        proc.setWorkingDirectory(config.cwd or os.path.dirname(config.path))
+        proc.setProgram(program)
+        proc.setArguments(args)
+        proc.readyReadStandardOutput.connect(
+            lambda: self.output.emit(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace"), "stdout"))
+        proc.readyReadStandardError.connect(
+            lambda: self.output.emit(bytes(proc.readAllStandardError()).decode("utf-8", "replace"), "stderr"))
+        proc.started.connect(lambda: self._set_state(base.RUNNING))
+        proc.finished.connect(self._finished)
+        proc.errorOccurred.connect(self._error)
+        proc.start()
+
+    def _finished(self, code, _status):
+        self.exit_code = code
+        self._set_state(base.DONE)
+        self.terminated.emit(code)
+
+    def _error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.output.emit(f"{self._proc.program()}: {self._proc.errorString()}\n", "stderr")
+            self._finished(-1, None)
+
+    def stop(self):
+        if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
+            self._proc.kill()
+
+    def processes(self):
+        return [self._proc]
+
+    def write_stdin(self, text):
+        if self._proc is not None and self._proc.state() == QProcess.ProcessState.Running:
+            self._proc.write(text.encode("utf-8"))
+
+    def set_breakpoints(self, path, bps):
+        pass
+
+    def continue_(self):
+        pass
+
+    step_in = step_over = step_out = pause = detach = continue_
+
+    def run_to(self, path, line):
+        pass
+
+    def scopes(self, frame_index, callback):
+        callback([])
+
+    def variables(self, ref, callback):
+        callback([])
+
+    def evaluate(self, expression, frame_index, callback):
+        callback(False, "not debugging", None)
+
+    def set_variable(self, variable, parent_ref, value, frame_index, callback):
+        callback(False, "not debugging")
+
+
+class DebugController(QObject):
+
+    def __init__(self, window, manager=None):
+        super().__init__(window)
+        self.window = window
+        self.manager = manager or breakpoint_manager()
+        self.panes = []  # SessionPane, in tab order
+        self.active = None  # the SessionPane the commands act on
+        self._counter = 0
+        self._current_line_editor = None
+        from qtedit.prefs import get_global_prefs
+        self._global_prefs = get_global_prefs()
+        self.watches = list(self._global_prefs.get(WATCHES_PREF) or [])
+        self.manager.changed.connect(self._on_breakpoints_changed)
+        self.breakpoints_pane = BreakpointsPane(self.manager)
+        self.breakpoints_pane.newRequested.connect(self.new_breakpoint)
+        self.breakpoints_pane.propertiesRequested.connect(self.edit_breakpoint)
+        self.breakpoints_pane.goToRequested.connect(self.go_to_breakpoint)
+
+    # Commands ------------------------------------------------------------------
+
+    def commands(self):
+        stopped = lambda: self.active is not None and self.active.session.state == base.BREAK  # noqa: E731
+        alive = lambda: self.active is not None and self.active.session.is_running()  # noqa: E731
+        running = lambda: (alive() and self.active.session.state == base.RUNNING  # noqa: E731
+                           and self.active.session.can_pause)
+        has_file = lambda: editor_path(self.window._editor()) is not None  # noqa: E731
+        return {
+            "cmd_dbgGo": Command(lambda: self.go(), enabled=lambda: stopped() or has_file()),
+            "cmd_dbgGoSkipDialog": Command(lambda: self.go(skip_dialog=True)),
+            "cmd_dbgRun": Command(self.run_without_debugging, enabled=has_file),
+            "cmd_dbgBreakNow": Command(self.break_now, enabled=running),
+            "cmd_dbgStop": Command(self.stop, enabled=alive),
+            "cmd_dbgDetach": Command(self.detach, enabled=alive),
+            "cmd_dbgStepIn": Command(self.step_in, enabled=lambda: stopped() or has_file()),
+            "cmd_dbgStepOver": Command(self.step_over, enabled=lambda: stopped() or has_file()),
+            "cmd_dbgStepOut": Command(self.step_out, enabled=stopped),
+            "cmd_dbgStepCursor": Command(self.run_to_cursor, enabled=stopped),
+            "cmd_dbgShowCurrentStatement": Command(self.show_current_statement, enabled=stopped),
+            "cmd_dbgNewSession": Command(lambda: self.start(new_session=True), enabled=has_file),
+            "cmd_dbgOptions": Command(self.edit_options, enabled=has_file),
+            "cmd_dbgBreakpointToggle": Command(self.toggle_breakpoint, enabled=has_file),
+            "cmd_dbgBreakpointAddOrEdit": Command(self.add_or_edit_breakpoint),
+            "cmd_dbgBreakpointClearAllInURI": Command(self.clear_breakpoints_in_file, enabled=has_file),
+            "cmd_dbgBreakpointClearAll": Command(self.manager.clear_all,
+                                                 enabled=lambda: bool(self.manager.paths())),
+        }
+
+    def _session_command(self, pane, command_id):
+        """A session tab's toolbar button: acts on that session."""
+        self.active = pane
+        {"cmd_dbgGo": self.go, "cmd_dbgBreakNow": self.break_now, "cmd_dbgStop": self.stop,
+         "cmd_dbgDetach": self.detach, "cmd_dbgStepIn": self.step_in,
+         "cmd_dbgStepOver": self.step_over, "cmd_dbgStepOut": self.step_out}[command_id]()
+
+    def _stopped_session(self):
+        if self.active is not None and self.active.session.state == base.BREAK:
+            return self.active.session
+        return None
+
+    def go(self, skip_dialog=False):
+        session = self._stopped_session()
+        if session is not None:
+            session.continue_()
+        else:
+            self.start(skip_dialog=skip_dialog)
+
+    def step_in(self):
+        session = self._stopped_session()
+        if session is not None:
+            session.step_in()
+        else:
+            self.start(stop_on_entry=True)
+
+    def step_over(self):
+        session = self._stopped_session()
+        if session is not None:
+            session.step_over()
+        else:
+            self.start(stop_on_entry=True)
+
+    def step_out(self):
+        session = self._stopped_session()
+        if session is not None:
+            session.step_out()
+
+    def run_to_cursor(self):
+        session = self._stopped_session()
+        editor = self.window._editor()
+        path = editor_path(editor)
+        if session is not None and path is not None:
+            session.run_to(path, editor.lineFromPosition(editor.currentPos()) + 1)
+
+    def break_now(self):
+        if self.active is not None and self.active.session.state == base.RUNNING:
+            self.active.session.pause()
+
+    def stop(self):
+        if self.active is not None:
+            self.active.session.stop()
+
+    def detach(self):
+        if self.active is not None:
+            self.active.session.detach()
+
+    def show_current_statement(self):
+        session = self._stopped_session()
+        if session is not None and session.frames:
+            self._show_frame(self.active, 0)
+
+    def run_without_debugging(self):
+        self.start(plain=True)
+
+    # Starting ------------------------------------------------------------------
+
+    def _options_for(self, editor):
+        path = editor_path(editor)
+        saved = editor.prefs.get(OPTIONS_PREF) if hasattr(editor, "prefs") else None
+        options = dict(saved) if isinstance(saved, dict) else {}
+        options.setdefault("language", language_of(editor) or "Python3")
+        if not options.get("script"):
+            options["script"] = path
+        return options
+
+    def edit_options(self):
+        editor = self.window._editor()
+        if editor_path(editor) is None:
+            return None
+        dialog = dialogs.DebugOptionsDialog(self._options_for(editor), LANGUAGES, parent=self.window)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        options = dialog.options()
+        editor.prefs.set(OPTIONS_PREF, options)
+        return options
+
+    def start(self, skip_dialog=True, stop_on_entry=False, plain=False, new_session=False):
+        editor = self.window._editor()
+        path = editor_path(editor)
+        if path is None:
+            self.window.status_bar.showMessage(
+                "Debugging needs a saved local file in the current tab.", 5000)
+            return None
+        if editor.modify() and not self.window._save_editor(editor):
+            return None
+        if skip_dialog or plain:
+            options = self._options_for(editor)
+        else:
+            options = self.edit_options()
+            if options is None:
+                return None
+        language = options.get("language") or language_of(editor)
+        if language not in LANGUAGES:
+            QMessageBox.information(
+                self.window, "Debugging",
+                f"Komodo can debug Python, Go, Ruby and PHP; this file is {language or 'unknown'}.")
+            return None
+        config = dialogs.options_to_config(options)
+        config.stop_on_entry = stop_on_entry
+        if not plain and not new_session:
+            for pane in self.panes:
+                if pane.session.is_running() and pane.session.config.path == config.path \
+                        and not getattr(pane.session, "plain_run", False):
+                    self.active = pane
+                    self._show_pane(pane)
+                    self.window.status_bar.showMessage(
+                        f"{os.path.basename(config.path)} is being debugged already.", 5000)
+                    return None
+        prefs = getattr(editor, "prefs", None)
+        if plain:
+            session = PlainRunSession(language, prefs)
+        elif language == "PHP":
+            from qtedit.debugger.dbgp import DbgpSession
+            session = DbgpSession(prefs)
+        else:
+            adapter = adapters.adapter_for(language)
+            problem = adapter.missing(prefs)
+            if problem:
+                QMessageBox.warning(self.window, "Debugging", f"{language}: {problem}.")
+                return None
+            from qtedit.debugger.dap_session import DapSession
+            session = DapSession(adapter, prefs)
+        pane = self._pane_for(session, config)
+        session.start(config, self._wire_all())
+        return pane
+
+    def _wire_all(self):
+        return {path: [base.wire_breakpoint(bp) for bp in self.manager.enabled_for_path(path)]
+                for path in self.manager.paths()}
+
+    def _pane_for(self, session, config):
+        session.setParent(self)
+        # A finished session's tab for the same script is reused.
+        for pane in self.panes:
+            if pane.session.state == base.DONE and pane.session.config is not None \
+                    and pane.session.config.path == config.path:
+                self._remove_pane(pane)
+                break
+        self._counter += 1
+        pane = SessionPane(self, session)
+        pane.widget_id = f"debugsession{self._counter}"
+        pane.command.connect(lambda command_id, p=pane: self._session_command(p, command_id))
+        pane.frameSelected.connect(lambda index, p=pane: self._show_frame(p, index))
+        pane.closeRequested.connect(lambda p=pane: self.close_pane(p))
+        session.stopped.connect(lambda _reason, p=pane: self._on_stopped(p))
+        session.stateChanged.connect(lambda _state, p=pane: self._on_state(p))
+        session.breakpointFailed.connect(
+            lambda path, line, message, p=pane: p.append_output(
+                f"Breakpoint at {os.path.basename(path)}, line {line}: {message}\n", "console"))
+        label = os.path.basename(config.path)
+        if getattr(session, "plain_run", False):
+            label += " (run)"
+        self.window.bottom_pane.add_widget(pane.widget_id, label, pane, "play")
+        self.panes.append(pane)
+        self.active = pane
+        self._show_pane(pane)
+        return pane
+
+    def _show_pane(self, pane):
+        self.window.pane_with(pane.widget_id).show_widget(pane.widget_id)
+
+    def close_pane(self, pane):
+        if pane.session.is_running():
+            pane.session.stop()
+        self._remove_pane(pane)
+
+    def _remove_pane(self, pane):
+        if pane in self.panes:
+            self.panes.remove(pane)
+        if self.active is pane:
+            self.active = self.panes[-1] if self.panes else None
+        try:
+            self.window.pane_with(pane.widget_id).take_widget(pane.widget_id)
+        except KeyError:
+            pass
+        pane.deleteLater()
+
+    # Session events ------------------------------------------------------------
+
+    def _on_stopped(self, pane):
+        self.active = pane
+        self._show_pane(pane)
+        self._show_frame(pane, 0)
+
+    def _on_state(self, pane):
+        if pane.session.state != base.BREAK:
+            self._clear_current_line()
+
+    def _show_frame(self, pane, index):
+        frames = pane.session.frames
+        if not 0 <= index < len(frames):
+            return
+        frame = frames[index]
+        if not frame.path or not os.path.isfile(frame.path):
+            return
+        self.window.open_file(frame.path)
+        editor = self.window._editor()
+        if editor is None or editor_path(editor) != os.path.abspath(frame.path):
+            return
+        self._clear_current_line()
+        editor.set_current_line(frame.line - 1)
+        self._current_line_editor = editor
+
+    def _clear_current_line(self):
+        editor = self._current_line_editor
+        self._current_line_editor = None
+        if editor is not None:
+            try:
+                editor.clear_current_line()
+            except RuntimeError:
+                pass  # closed
+
+    def shutdown(self):
+        """The window closes."""
+        for pane in list(self.panes):
+            pane.session.shutdown()
+
+    # Watches -------------------------------------------------------------------
+
+    def add_watch(self, expression):
+        if expression not in self.watches:
+            self.watches.append(expression)
+            self._watches_changed()
+
+    def remove_watch(self, expression):
+        if expression in self.watches:
+            self.watches.remove(expression)
+            self._watches_changed()
+
+    def _watches_changed(self):
+        self._global_prefs.set(WATCHES_PREF, list(self.watches))
+        for pane in self.panes:
+            pane.refresh_watches()
+
+    # Breakpoints ---------------------------------------------------------------
+
+    def attach_editor(self, editor):
+        if getattr(editor, "_debug_markers", None) is None and hasattr(editor, "breakpointClicked"):
+            editor._debug_markers = EditorBreakpoints(editor, self.manager)
+
+    def editor_path_changed(self, editor, old_path=None):
+        markers = getattr(editor, "_debug_markers", None)
+        if old_path and editor_path(editor) and os.path.abspath(old_path) != editor_path(editor):
+            self.manager.rename(os.path.abspath(old_path), editor_path(editor))
+        if markers is not None:
+            markers.redraw()
+
+    def _on_breakpoints_changed(self, path):
+        wire = [base.wire_breakpoint(bp) for bp in self.manager.enabled_for_path(path)]
+        for pane in self.panes:
+            if pane.session.is_running():
+                pane.session.set_breakpoints(path, wire)
+
+    def _cursor(self):
+        editor = self.window._editor()
+        path = editor_path(editor)
+        if path is None:
+            return None, None
+        return path, editor.lineFromPosition(editor.currentPos()) + 1
+
+    def toggle_breakpoint(self):
+        path, line = self._cursor()
+        if path is not None:
+            self.manager.cycle(path, line)
+
+    def clear_breakpoints_in_file(self):
+        path, _line = self._cursor()
+        if path is not None:
+            self.manager.clear_path(path)
+
+    def add_or_edit_breakpoint(self):
+        path, line = self._cursor()
+        bp = self.manager.get(path, line) if path is not None else None
+        if bp is not None:
+            self.edit_breakpoint(bp)
+        else:
+            self.new_breakpoint(path or "", line or 1)
+
+    def new_breakpoint(self, path=None, line=None):
+        if path is None:
+            path, line = self._cursor()
+        dialog = dialogs.BreakpointDialog(None, path or "", line or 1, parent=self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            path, line, props = dialog.values()
+            existing = self.manager.get(path, line)
+            if existing is not None:
+                self.manager.update(existing, **props)
+            else:
+                self.manager.add(path, line, **props)
+
+    def edit_breakpoint(self, bp):
+        dialog = dialogs.BreakpointDialog(bp, parent=self.window)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        path, line, props = dialog.values()
+        if path != bp.path:
+            self.manager.remove(bp)
+            self.manager.add(path, line, **props)
+        else:
+            other = self.manager.get(path, line)
+            if other is not None and other is not bp:
+                self.manager.remove(other)
+            self.manager.update(bp, line=line, **props)
+
+    def go_to_breakpoint(self, bp):
+        if bp is None or not os.path.isfile(bp.path):
+            return
+        self.window.open_file(bp.path)
+        editor = self.window._editor()
+        if editor is not None and editor_path(editor) == bp.path:
+            editor.gotoLine(bp.line - 1)
+            editor.scrollCaret()
+            editor.setFocus()

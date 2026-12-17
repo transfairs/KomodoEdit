@@ -15,6 +15,9 @@ dependencies = [
     "pyenchant>=3.2",
     # codeintel3's catalog databases
     "apsw>=3.53",
+    # the Python debugger's adapter (DAP); the program itself may run
+    # under any Python debugpy supports (>= 3.10)
+    "debugpy>=1.8",
 ]
 
 [project.optional-dependencies]
