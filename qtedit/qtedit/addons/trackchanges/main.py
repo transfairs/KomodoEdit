@@ -218,7 +218,10 @@ class ChangeTracker(QObject):
     koChangeTracker's diff bookkeeping."""
 
     def __init__(self, editor):
-        super().__init__()
+        # A child of the editor: editor.destroyed (_forget) is emitted
+        # before Qt deletes the children, so the timer is still there.
+        # Without a parent, Python's teardown deleted the tracker first.
+        super().__init__(editor)
         self.editor = editor
         self.enabled = enabled()
         self.reference_lines = None

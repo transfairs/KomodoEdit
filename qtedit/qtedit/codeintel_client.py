@@ -25,6 +25,7 @@ import json
 import os
 import sys
 
+import shiboken6
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 OOP_DRIVER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -72,10 +73,14 @@ class CodeIntelClient(QObject):
         self._proc.setArguments(args)
         self._proc.readyReadStandardOutput.connect(self._on_ready_read)
         self._proc.readyReadStandardError.connect(self._on_stderr)
-        self._proc.errorOccurred.connect(
-            lambda err: self.errorOccurred.emit(f"codeintel3 process error: {err}")
-        )
+        self._proc.errorOccurred.connect(self._on_process_error)
         self._proc.start()
+
+    def _on_process_error(self, err):
+        # Destroying the client kills its QProcess child, which reports a
+        # crash after the client itself is gone.
+        if shiboken6.isValid(self):
+            self.errorOccurred.emit(f"codeintel3 process error: {err}")
 
     def is_running(self):
         return self._proc.state() == QProcess.ProcessState.Running

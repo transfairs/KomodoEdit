@@ -43,6 +43,7 @@ import shutil
 import sys
 import tempfile
 import traceback
+import warnings
 import zipfile
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -613,11 +614,14 @@ _MISSING = object()
 
 
 def _disconnect_quietly(signal, slot):
-    """The sender may be gone already (a closed editor)."""
-    try:
-        signal.disconnect(slot)
-    except (RuntimeError, TypeError):
-        pass
+    """The sender may be gone already (a closed editor); PySide then
+    raises or, for a sender being destroyed, only warns."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        try:
+            signal.disconnect(slot)
+        except (RuntimeError, TypeError):
+            pass
 
 
 def _call_quietly(func, addon_id, *args):
