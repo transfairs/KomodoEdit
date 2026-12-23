@@ -309,6 +309,30 @@ class RemoteDiskCheckTestCase(_Isolated):
         self.assertIsNot(stats._service, self.service)  # its own connections
         self.assertEqual(disk_check.classify([editor], True, stats), ([editor], [], []))
 
+    def test_restore_with_the_server_down(self):
+        self.write("b.txt", "b\n")
+        self.server.stop()
+        tries = []
+        connect = self.service.connect
+        self.service.connect = lambda *a, **k: (tries.append(1), connect(*a, **k))[1]
+        other = f"sftp://test{self.home}/b.txt"
+        missing = os.path.join(self.tmp.name, "gone.txt")
+        self.window._restore_open_files({"files": [{"path": self.uri}, {"path": other},
+                                                   {"path": missing}]})
+        self.assertEqual(len(tries), 1)  # the second file isn't tried
+        self.assertFalse([e for e in self.window._all_code_editors()
+                          if remotefiles.is_remote(e.filepath or "")])
+        failures = self.window._reopen_failures
+        self.assertEqual(len(failures), 3)
+        self.assertTrue(failures[0].startswith(f"'{self.uri}' : "))
+        self.assertEqual(failures[1], f"'{other}' : " + failures[0].split(" : ", 1)[1])
+        self.assertEqual(failures[2], f"'{missing}' : it does not exist.")
+
+    def test_server_of(self):
+        self.assertEqual(remotefiles.server_of(self.uri), "sftp://test")
+        self.assertEqual(remotefiles.server_of("ftp://ann@host:21/x/y"), "ftp://ann@host:21")
+        self.assertIsNone(remotefiles.server_of("/local/file"))
+
 
 if __name__ == "__main__":
     unittest.main()

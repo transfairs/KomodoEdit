@@ -4311,11 +4311,24 @@ class MainWindow(QMainWindow):
         an alert afterwards (startup_reopen_file_error_dialog)."""
         opened = False
         failures = []
+        down = {}  # server -> why its first file failed: its other files aren't tried
         for entry in state.get("files", []):
-            if not (os.path.isfile(entry["path"]) or remotefiles.is_remote(entry["path"])):
-                failures.append(f"'{entry['path']}' : it does not exist.")
+            path = entry["path"]
+            remote = remotefiles.is_remote(path)
+            if not (remote or os.path.isfile(path)):
+                failures.append(f"'{path}' : it does not exist.")
                 continue
-            self.open_file(entry["path"])
+            server = remotefiles.server_of(path) if remote else None
+            if server in down:
+                failures.append(f"'{path}' : {down[server]}")
+                continue
+            errors = []
+            self.open_file(path, errors=errors)
+            if errors:
+                failures.append(f"'{path}' : {errors[0]}")
+                if server is not None:
+                    down[server] = errors[0]
+                continue
             editor = self._editor()
             if editor is not None and editor.filepath == entry["path"]:
                 editor.gotoPos(min(entry.get("pos", 0), editor.length()))
@@ -4659,7 +4672,10 @@ class MainWindow(QMainWindow):
         except UnicodeError:
             return data.decode("utf-8", "replace"), "utf-8", False
 
-    def open_file(self, path):
+    def open_file(self, path, errors=None):
+        """Open `path` in a tab (or show its tab). A file that can't be
+        read is reported in a message box, or appended to `errors`
+        (a list) as its reason."""
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
             if editor.filepath == path:
@@ -4675,7 +4691,9 @@ class MainWindow(QMainWindow):
         except (OSError, remotefiles.RemoteError) as exc:
             if remote:
                 QApplication.restoreOverrideCursor()
-            if str(exc) != "Login cancelled by user.":
+            if errors is not None:
+                errors.append(str(exc))
+            elif not isinstance(exc, remotefiles.LoginCancelled):
                 QMessageBox.warning(self, "Open File", f"Could not open {path}:\n{exc}")
             return
         if remote:

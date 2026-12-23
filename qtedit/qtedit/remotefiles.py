@@ -268,6 +268,15 @@ def parse_uri(uri, servers=None):
                     username=unquote(username), password=unquote(password), path=path)
 
 
+def server_of(uri):
+    """The "scheme://site" a remote URI is on (site: an alias, or
+    user@host:port), or None."""
+    match = _URI_RE.match(uri or "")
+    if not match:
+        return None
+    return uri[:match.end()] + uri[match.end():].partition("/")[0]
+
+
 def join(dirname, name):
     """koRemoteFileInfo._join_path."""
     return dirname + name if dirname.endswith("/") else dirname + "/" + name

@@ -217,6 +217,10 @@ class SSHServer:
             self.transports.append(transport)
 
     def stop(self):
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)  # wakes the accept(): no more logins
+        except OSError:
+            pass
         self.sock.close()
         for transport in self.transports:
             transport.close()
