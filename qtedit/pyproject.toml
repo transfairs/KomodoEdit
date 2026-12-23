@@ -18,6 +18,9 @@ dependencies = [
     # the Python debugger's adapter (DAP); the program itself may run
     # under any Python debugpy supports (>= 3.10)
     "debugpy>=1.8",
+    # remote server passwords in the system's keyring (Secret Service,
+    # Keychain, Credential Locker)
+    "keyring>=25",
 ]
 
 [project.optional-dependencies]

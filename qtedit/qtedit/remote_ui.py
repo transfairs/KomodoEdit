@@ -886,7 +886,7 @@ class ServersPanelScript:
         e["port"].setText("" if server.port < 0 else str(server.port))
         e["path"].setText(server.path)
         e["username"].setText(server.username)
-        e["password"].setText(server.password)
+        e["password"].setText(remotefiles.server_password(server))
         e["ftp_passive_mode"].blockSignals(True)
         e["ftp_passive_mode"].setCurrentIndex(1 if server.passive else 0)
         e["ftp_passive_mode"].blockSignals(False)

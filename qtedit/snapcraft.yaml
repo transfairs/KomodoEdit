@@ -28,6 +28,8 @@ apps:
       # these not being auto-connected in this confinement setup.
       - desktop
       - desktop-legacy
+      # Remote server passwords live in the Secret Service (keyring).
+      - password-manager-service
     environment:
       # Qt doesn't pick these up on its own under Wayland/GNOME: without
       # QT_WAYLAND_DECORATION there's no titlebar decoration plugin active

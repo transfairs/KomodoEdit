@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import stat
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from qtedit import eol, remotefiles  # noqa: E402
+from qtedit import eol, remotefiles, server_passwords  # noqa: E402
 from qtedit.remotefiles import Location, ServerInfo  # noqa: E402
 
 if importlib.util.find_spec("paramiko") is not None:
@@ -156,8 +157,62 @@ class ServerStoreTestCase(_Isolated):
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         loaded = remotefiles.load_servers()
         self.assertEqual([s.alias for s in loaded], ["A", "b"])
-        self.assertEqual((loaded[0].password, loaded[0].port), ("pw", 2121))
+        self.assertEqual((remotefiles.server_password(loaded[0]), loaded[0].port), ("pw", 2121))
         self.assertTrue(all(s.guid for s in loaded))
+
+    def keyring(self):
+        import keyring
+        return keyring.get_keyring().passwords  # (conftest's MemoryKeyring)
+
+    def file_text(self):
+        with open(remotefiles.servers_path(), encoding="utf-8") as f:
+            return f.read()
+
+    def test_passwords_in_the_keyring(self):
+        server = ServerInfo(protocol="SFTP", alias="web", hostname="h", username="u", password="s3cret")
+        remotefiles.save_servers([server])
+        self.assertNotIn("s3cret", self.file_text())
+        self.assertEqual(self.keyring()[(server_passwords.SERVICE, server.guid)], "s3cret")
+        loaded = remotefiles.load_servers()[0]
+        self.assertEqual((loaded.keyring, loaded.password), (True, ""))  # not read yet
+        self.assertEqual(remotefiles.parse_uri("sftp://web/x", [loaded]).password, "s3cret")
+        # Saved again without reading it: the keyring keeps it.
+        unread = remotefiles.load_servers()
+        remotefiles.save_servers(unread)
+        self.assertEqual(remotefiles.server_password(remotefiles.load_servers()[0]), "s3cret")
+        # Cleared, then deleted: gone from the keyring too.
+        cleared = remotefiles.load_servers()
+        remotefiles.server_password(cleared[0])
+        cleared[0].password = ""
+        remotefiles.save_servers(cleared)
+        self.assertNotIn((server_passwords.SERVICE, server.guid), self.keyring())
+        again = remotefiles.load_servers()
+        again[0].password = "new"
+        remotefiles.save_servers(again)
+        self.assertIn((server_passwords.SERVICE, server.guid), self.keyring())
+        remotefiles.save_servers([])
+        self.assertNotIn((server_passwords.SERVICE, server.guid), self.keyring())
+
+    def test_passwords_in_the_file_move_to_the_keyring(self):
+        os.makedirs(os.path.dirname(remotefiles.servers_path()), exist_ok=True)
+        with open(remotefiles.servers_path(), "w", encoding="utf-8") as f:
+            json.dump({"servers": [{"protocol": "FTP", "alias": "old", "hostname": "h", "username": "u",
+                                    "password": "plain", "guid": "{g}"}]}, f)
+        loaded = remotefiles.load_servers()[0]
+        self.assertNotIn("plain", self.file_text())
+        self.assertEqual(self.keyring()[(server_passwords.SERVICE, "{g}")], "plain")
+        self.assertEqual(remotefiles.server_password(loaded), "plain")
+
+    def test_without_a_keyring(self):
+        from unittest import mock
+        with mock.patch.object(server_passwords, "_keyring", lambda: None):
+            server = ServerInfo(protocol="FTP", alias="a", hostname="h", password="pw")
+            remotefiles.save_servers([server])
+            self.assertIn('"password": "pw"', self.file_text())
+            self.assertEqual(stat.S_IMODE(os.stat(remotefiles.servers_path()).st_mode), 0o600)
+            loaded = remotefiles.load_servers()[0]
+            self.assertEqual((loaded.keyring, remotefiles.server_password(loaded)), (False, "pw"))
+        self.assertNotIn((server_passwords.SERVICE, server.guid), self.keyring())
 
     def test_missing_file(self):
         self.assertEqual(remotefiles.load_servers(), [])

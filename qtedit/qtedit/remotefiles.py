@@ -20,9 +20,11 @@ Deliberate deviations from Komodo:
   where a key the user accepts is added. A changed key is refused.
 - FTPS certificates are verified. An untrusted one is used only if the
   user accepts it, for that connection.
-- Server passwords are kept in servers.json (mode 0600) in qtedit's
-  config directory. Komodo kept them in the Mozilla password manager,
-  which without a master password is no safer.
+- Server passwords are kept in the system's keyring (server_passwords),
+  read when a connection needs them; Komodo kept them in the Mozilla
+  password manager. Without a usable keyring they stay in servers.json
+  (mode 0600) in qtedit's config directory, as qtedit had them first;
+  passwords found there are moved to the keyring once there is one.
 """
 import base64
 import ftplib
@@ -39,6 +41,8 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from urllib.parse import quote, unquote
+
+from qtedit import server_passwords
 
 PROTOCOLS = ("ftp", "ftps", "sftp", "scp")
 # remotefilelib.koRFProtocolDefaultPort
@@ -92,6 +96,10 @@ class ServerInfo:
     passive: int = 1
     privatekey: str = ""
     guid: str = ""
+    keyring: bool = False  # the password is in the keyring, not in servers.json
+    # (whether `password` was read from the keyring: an empty one then
+    # means "none", not "not read")
+    password_loaded: bool = field(default=False, compare=False, repr=False)
 
     @property
     def scheme(self):
@@ -111,9 +119,7 @@ def known_hosts_path():
     return os.path.join(_config_dir(), "known_hosts")
 
 
-def load_servers(path=None):
-    """koRemoteConnectionService.getServerInfoList: sorted by alias."""
-    path = path or servers_path()
+def _read_servers(path):
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -121,28 +127,71 @@ def load_servers(path=None):
         return []
     servers = []
     for entry in data.get("servers", []):
+        entry = {k: v for k, v in entry.items() if k in ServerInfo.__dataclass_fields__}
+        entry.pop("password_loaded", None)
         try:
-            info = ServerInfo(**{k: v for k, v in entry.items() if k in ServerInfo.__dataclass_fields__})
+            info = ServerInfo(**entry)
         except TypeError:
             continue
         try:
             info.port = int(info.port)
         except (TypeError, ValueError):
             info.port = -1
+        if info.keyring:
+            info.password = ""  # read when needed: server_password()
         servers.append(info)
+    return servers
+
+
+def load_servers(path=None):
+    """koRemoteConnectionService.getServerInfoList: sorted by alias.
+    Passwords still in the file move to the keyring, if there is one."""
+    path = path or servers_path()
+    servers = _read_servers(path)
+    if any(s.password and not s.keyring for s in servers) and server_passwords.available():
+        save_servers(servers, path)
+        servers = _read_servers(path)
     servers.sort(key=lambda s: s.alias.lower())
     return servers
 
 
+def server_password(server):
+    """The server's password, from the keyring if it is kept there."""
+    if server.keyring and not server.password_loaded:
+        server.password = server_passwords.get(server.guid) or ""
+        server.password_loaded = True
+    return server.password
+
+
 def save_servers(servers, path=None):
-    """saveServerInfoList. The file holds passwords: only the user may
-    read it."""
+    """saveServerInfoList. Passwords go to the keyring; without one the
+    file holds them, so only the user may read it."""
     path = path or servers_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    before = {s.guid: s for s in _read_servers(path) if s.guid}
+    keyring = server_passwords.available()
+    entries = []
     for server in servers:
         if not server.guid:
             server.guid = "{%s}" % uuid.uuid4()
-    data = {"servers": [asdict(s) for s in servers]}
+        entry = asdict(server)
+        entry.pop("password_loaded")
+        unread = server.keyring and not server.password_loaded and not server.password
+        if unread:
+            entry["keyring"] = True  # unchanged where it is
+        elif keyring and server.password and server_passwords.set(server.guid, server.password):
+            entry["password"], entry["keyring"] = "", True
+        else:
+            entry["keyring"] = False
+            old = before.get(server.guid)
+            if old is not None and old.keyring:
+                server_passwords.delete(server.guid)  # cleared, or the keyring failed
+        entries.append(entry)
+    kept = {server.guid for server in servers}
+    for guid, old in before.items():
+        if old.keyring and guid not in kept:
+            server_passwords.delete(guid)
+    data = {"servers": entries}
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -204,7 +253,7 @@ def parse_uri(uri, servers=None):
     if server is not None:
         return Location(protocol=server.scheme if server.scheme in PROTOCOLS else protocol,
                         hostname=server.hostname.strip(), port=server.port,
-                        username=server.username, password=server.password,
+                        username=server.username, password=server_password(server),
                         path=path or server.path, alias=server.alias,
                         passive=server.passive, privatekey=server.privatekey,
                         server_path=server.path)

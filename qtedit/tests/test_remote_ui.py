@@ -56,7 +56,8 @@ class ServersPanelTestCase(_Isolated):
         self.assertEqual(script.servers[0].protocol, "SFTP")
         self.assertTrue(script.ok())
         saved = remotefiles.load_servers()
-        self.assertEqual((saved[0].alias, saved[0].password, saved[0].path), ("web", "pw", "/srv"))
+        self.assertEqual((saved[0].alias, remotefiles.server_password(saved[0]), saved[0].path),
+                         ("web", "pw", "/srv"))
 
         # Update keeps the entry's id.
         guid = saved[0].guid
