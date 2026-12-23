@@ -21,7 +21,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu,
                                QSizePolicy, QSplitter,
                                QStackedWidget, QStyle, QStyleOptionTab, QStylePainter, QTabBar,
-                               QToolButton, QWidget)
+                               QToolButton, QVBoxLayout, QWidget)
 
 from qtedit import icons
 from qtedit.skin.css import komodo_stylesheet
@@ -116,6 +116,15 @@ class KoPaneTabBar(QTabBar):
         if index < len(self._glyphs):
             self._glyphs.pop(index)
         super().tabRemoved(index)
+
+    def contextMenuEvent(self, event):
+        """A tab's contextmenu: the pane's tabs_popup."""
+        index = self.tabAt(event.pos())
+        if self.pane is not None and index >= 0:
+            self.pane.tab_context_menu.emit(self.pane.widget_ids()[index], event.globalPos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     def mousePressEvent(self, event):
         self._press = event.position().toPoint() if self.pane and self.pane.customizing else None
@@ -440,6 +449,8 @@ class PaneCloseButton(QAbstractButton):
 class KoPane(QWidget):
     # A widget dragged onto this pane while customizing: its id.
     widget_dropped = Signal(str)
+    # A tab's context menu: the widget's id, the global position.
+    tab_context_menu = Signal(str, object)
     _customizing_panes = []
 
     def __init__(self, pane_id, pane_type, parent=None):
@@ -565,6 +576,34 @@ class KoPane(QWidget):
 
     def widget_ids(self):
         return list(self._ids)
+
+    def label(self):
+        """ko-pane label: "Left Pane", or a floating pane's."""
+        return self.property("koPaneLabel") or ""
+
+    def move_tab(self, widget_id, delta):
+        """_moveTabUpDown: the widget's tab one place left (-1) or
+        right (+1), its widget and bookkeeping along."""
+        index = self._ids.index(widget_id)
+        target = index + delta
+        if not 0 <= target < len(self._ids):
+            return False
+        current = self.current_widget_id()
+        bar = self._tabs
+        bar.blockSignals(True)
+        bar.moveTab(index, target)
+        bar.blockSignals(False)
+        for items in (self._ids, self._labels, bar._glyphs):
+            if index < len(items):
+                items.insert(target, items.pop(index))
+        widget = self._stack.widget(index)
+        self._stack.removeWidget(widget)
+        self._stack.insertWidget(target, widget)
+        if current is not None:
+            bar.setCurrentIndex(self._ids.index(current))
+            self._stack.setCurrentIndex(self._ids.index(current))
+        bar.update()
+        return True
 
     def take_widget(self, widget_id):
         """Remove a widget's tab: (label, widget, glyph fallback, visible),
@@ -716,6 +755,48 @@ class KoPane(QWidget):
         if index >= 0:
             self._stack.setCurrentIndex(index)
         self._sidebar.update_label()
+
+
+class FloatingPane(QWidget):
+    """widgetFloating.xul: a window of its own holding a floating
+    <ko-pane>, made over (and like) the pane its widgets came from.
+    Closing it sends `closed`, upon which the widgets go home."""
+
+    closed = Signal()
+    _count = 0
+
+    def __init__(self, parent, template, label):
+        super().__init__(parent, Qt.WindowType.Tool)
+        FloatingPane._count += 1
+        self._quiet = False
+        self.setWindowTitle(label)
+        self.pane = KoPane(f"floating_pane_{FloatingPane._count}", template.pane_type())
+        self.pane.setProperty("koPaneLabel", label)
+        self.pane.floating = True
+        self.pane._close_button.clicked.disconnect()
+        self.pane._close_button.clicked.connect(self.close)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.pane)
+        # createPane: the template pane's size and screen position.
+        rect = template.rect()
+        if rect.width() > 1 and rect.height() > 1:
+            self.resize(rect.size())
+            self.move(template.mapToGlobal(rect.topLeft()))
+        else:
+            self.resize(300, 400)
+
+    def closeEvent(self, event):
+        if not self._quiet:
+            self._quiet = True
+            self.closed.emit()
+        super().closeEvent(event)
+
+    def close_quietly(self):
+        """Gone without sending the widgets anywhere (it is empty)."""
+        self._quiet = True
+        self.close()
+        self.deleteLater()
 
 
 def make_splitter(orientation, object_name):

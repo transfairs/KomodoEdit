@@ -124,3 +124,74 @@ class KoPaneTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PaneTabMenuTestCase(unittest.TestCase):
+    """pane.xml tabs_popup, in the main window."""
+
+    def setUp(self):
+        from qtedit.main_window import MainWindow
+        self.window = MainWindow(restore=False)
+
+    def tearDown(self):
+        for floating in list(self.window._floating_panes):
+            floating.close_quietly()
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+
+    def menu(self, pane, widget_id):
+        from PySide6.QtWidgets import QMenu
+        menu = self._menu = QMenu()
+        self.window._fill_pane_tab_menu(menu, pane, widget_id)
+        return {a.text(): a for a in menu.actions() if not a.isSeparator()}
+
+    def test_items(self):
+        left = self.window.left_pane
+        ids = left.widget_ids()
+        items = self.menu(left, ids[0])
+        self.assertEqual(list(items), ["Move To Pane", "Move Tab Left", "Move Tab Right", "Detach Pane",
+                                       "Customize..."])
+        self.assertFalse(items["Move Tab Left"].isEnabled())
+        self.assertTrue(items["Move Tab Right"].isEnabled())
+        panes = {a.text(): a for a in items["Move To Pane"].menu().actions()}
+        self.assertEqual(list(panes), ["Left Pane", "Right Pane", "Bottom Pane", "New Floating Pane"])
+        self.assertFalse(panes["Left Pane"].isEnabled())
+        self.assertTrue(panes["Left Pane"].isChecked())
+
+        items["Move Tab Right"].trigger()
+        self.assertEqual(left.widget_ids()[:2], [ids[1], ids[0]])
+        self.assertEqual(left._stack.indexOf(left._stack.widget(1)), 1)
+        left.show_widget(ids[0])
+        self.assertIs(left._stack.currentIndex(), 1)
+
+        panes["Bottom Pane"].trigger()
+        self.assertIn(ids[0], self.window.bottom_pane.widget_ids())
+        self.assertNotIn(ids[0], left.widget_ids())
+
+    def test_floating_pane(self):
+        left = self.window.left_pane
+        widget_id = left.widget_ids()[0]
+        items = self.menu(left, widget_id)
+        {a.text(): a for a in items["Move To Pane"].menu().actions()}["New Floating Pane"].trigger()
+        floating = self.window._floating_panes[0]
+        self.assertEqual(floating.pane.widget_ids(), [widget_id])
+        self.assertEqual(floating.windowTitle(), "(Floating Pane)")
+        self.assertEqual(self.window._floating_label(), "(Floating Pane 1)")
+        # The floating pane is offered as a target, and closing it sends
+        # the widget home.
+        targets = [a.text() for a in self.menu(left, left.widget_ids()[0])["Move To Pane"].menu().actions()]
+        self.assertIn("(Floating Pane)", targets)
+        floating.close()
+        self.assertEqual(self.window._floating_panes, [])
+        self.assertIn(widget_id, left.widget_ids())
+
+        # Detach Pane takes every tab; moving the last one out closes it.
+        ids = self.window.bottom_pane.widget_ids()
+        self.menu(self.window.bottom_pane, ids[0])["Detach Pane"].trigger()
+        floating = self.window._floating_panes[0]
+        self.assertEqual(floating.pane.widget_ids(), ids)
+        self.assertEqual(self.window.bottom_pane.widget_ids(), [])
+        for widget_id in ids:
+            self.window._move_widget_to_pane(widget_id, self.window.bottom_pane)
+        self.assertEqual(self.window._floating_panes, [])
