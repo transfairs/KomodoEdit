@@ -111,7 +111,7 @@ class SpellCheckDialog(QDialog):
 
         self.word_label.setText("Checking...")
         self._update()
-        QTimer.singleShot(0, self.find_next)
+        QTimer.singleShot(0, self, self.find_next)
 
     # Steps ---------------------------------------------------------------
 

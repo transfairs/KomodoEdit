@@ -579,7 +579,7 @@ class ColorSchemeEditor(QDialog):
 
     def eventFilter(self, obj, event):
         if obj is self.sample.viewport() and event.type() == QEvent.Type.MouseButtonRelease:
-            QTimer.singleShot(0, self.on_click_sample)
+            QTimer.singleShot(0, self, self.on_click_sample)
         return super().eventFilter(obj, event)
 
     def on_click_sample(self):

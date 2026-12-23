@@ -1052,7 +1052,7 @@ class CodeEditor(ScintillaEdit):
             self._variable_timer.stop()
             self.variable_highlighter.highlight("mouse")
         # views-editor.p.xml mouseup: after Scintilla's own handling.
-        QTimer.singleShot(50, self._edit_matching)
+        QTimer.singleShot(50, self, self._edit_matching)
 
     def focusOutEvent(self, event):
         tag_match.clear(self)  # views-buffer.p.xml blur: clearMatchingTag

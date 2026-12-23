@@ -130,7 +130,7 @@ class TailWindow(QDialog):
         super().showEvent(event)
         QWidget.setFocus(self.view)  # ScintillaEdit.setFocus is SCI_SETFOCUS
         # Scrolled again once the view has its height.
-        QTimer.singleShot(0, self._go_to_end)
+        QTimer.singleShot(0, self, self._go_to_end)
 
 
 def watch_file(path, parent=None):

@@ -79,7 +79,7 @@ class EditorBreakpoints(QObject):
             self._reset = True
         if lines_added and self._handles and not self._sync_pending:
             self._sync_pending = True
-            QTimer.singleShot(0, self._sync_now)
+            QTimer.singleShot(0, self, self._sync_now)
 
     def _sync_now(self):
         """The markers moved with the text: their breakpoints follow."""

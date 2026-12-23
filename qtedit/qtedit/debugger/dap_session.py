@@ -89,9 +89,9 @@ class DapSession(base.DebugSession):
                 # Connecting before the debugger waits for it can lose
                 # the handshake (the debug gem's race): on its word, or
                 # after a while without it.
-                QTimer.singleShot(READY_FALLBACK_MS, self._connect_unix_once)
+                QTimer.singleShot(READY_FALLBACK_MS, self, self._connect_unix_once)
             else:
-                QTimer.singleShot(100, self._connect_unix)
+                QTimer.singleShot(100, self, self._connect_unix)
 
     def _environment(self, extra):
         from qtedit import environ
@@ -130,7 +130,7 @@ class DapSession(base.DebugSession):
             if time.monotonic() > self._connect_deadline:
                 self._fail("could not connect to the Ruby debugger")
                 return
-            QTimer.singleShot(100, self._connect_unix)
+            QTimer.singleShot(100, self, self._connect_unix)
         socket.connected.connect(connected)
         socket.errorOccurred.connect(failed)
         socket.connectToServer(self.adapter.socket_path)
@@ -448,7 +448,7 @@ class DapSession(base.DebugSession):
         if self._conn is not None and not self._stopping:
             self._stopping = True
             self._conn.request("disconnect", {"terminateDebuggee": True}, lambda *_a: self._close_adapter())
-        QTimer.singleShot(EXIT_GRACE_MS, self._kill)
+        QTimer.singleShot(EXIT_GRACE_MS, self, self._kill)
 
     def _close_adapter(self):
         if self._proc is not None and self.adapter.transport == "stdio":
@@ -482,7 +482,7 @@ class DapSession(base.DebugSession):
             if not self._stopping and self._conn is not None:
                 self._stopping = True
                 self._conn.request("disconnect", {}, lambda *_a: self._close_adapter())
-            QTimer.singleShot(EXIT_GRACE_MS, self._kill)
+            QTimer.singleShot(EXIT_GRACE_MS, self, self._kill)
             return
         self._done()
 
@@ -503,7 +503,7 @@ class DapSession(base.DebugSession):
 
     def _on_socket_closed(self):
         if self.adapter.transport != "stdio" and self.state != base.DONE:
-            QTimer.singleShot(EXIT_GRACE_MS, self._kill)
+            QTimer.singleShot(EXIT_GRACE_MS, self, self._kill)
 
     def _on_process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
@@ -574,7 +574,7 @@ class DapSession(base.DebugSession):
         else:
             self._conn.request("disconnect", {"terminateDebuggee": True},
                                lambda *_a: self._close_adapter())
-        QTimer.singleShot(EXIT_GRACE_MS, self._kill)
+        QTimer.singleShot(EXIT_GRACE_MS, self, self._kill)
 
     def detach(self):
         if self._conn is None or self.state == base.DONE:

@@ -4326,7 +4326,7 @@ class MainWindow(QMainWindow):
         if failures:
             # Not synchronously (bug 81363): once the window is up.
             self._reopen_failures = failures
-            QTimer.singleShot(0, self._report_reopen_failures)
+            QTimer.singleShot(0, self, self._report_reopen_failures)
         return opened
 
     def _report_reopen_failures(self):
@@ -4384,7 +4384,7 @@ class MainWindow(QMainWindow):
         if self._in_check_disk_files or not get_global_prefs().get("checkDiskFile", True):
             return
         self._in_check_disk_files = True
-        QTimer.singleShot(0, self._check_disk_files)
+        QTimer.singleShot(0, self, self._check_disk_files)
 
     @staticmethod
     def _note_disk_state(editor):

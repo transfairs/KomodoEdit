@@ -738,7 +738,8 @@ class KomodoToolbar(QToolBar):
             shown_groups += any_shown
         self._side.setVisible(bool(shown_groups))
         if refit:
-            QTimer.singleShot(0, self._fit_rows)
+            # With the toolbar as context: dropped if the window closes first.
+            QTimer.singleShot(0, self, self._fit_rows)
 
     def button_added(self, group, button):
         """add_button put `button` into `group`: show it here too."""
