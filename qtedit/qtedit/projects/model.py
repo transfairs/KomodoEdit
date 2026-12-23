@@ -45,7 +45,7 @@ IMPORT_SKIP_SUFFIXES = (".pyc", ".pyo", "~", ".bak", ".tmp")
 @dataclass
 class ProjectFile:
     name: str
-    url: str  # path relative to the project file's directory
+    url: str  # path relative to the project file's directory, or a remote URI
 
 
 @dataclass
@@ -162,7 +162,7 @@ def contains_path(project, path):
 
     def visit(folders):
         for folder in folders:
-            if folder.url:
+            if folder.url and not is_remote_url(folder.url):
                 roots.append(os.path.normpath(os.path.join(base, folder.url)))
             visit(folder.folders)
     visit(project.folders)
@@ -176,7 +176,7 @@ def contains_path(project, path):
             listed.extend(folder.files)
             files(folder.folders, listed)
         return listed
-    return any(os.path.abspath(os.path.join(base, f.url)) == path
+    return any(not is_remote_url(f.url) and os.path.abspath(os.path.join(base, f.url)) == path
                for f in files(project.folders, list(project.files)))
 
 
@@ -250,14 +250,31 @@ def save_project(project):
         tree.write(f, encoding="utf-8")
 
 
-def add_file(project, abs_path):
-    rel = os.path.relpath(abs_path, project.base_dir)
-    project.files.append(ProjectFile(name=os.path.basename(abs_path), url=rel))
+def is_remote_url(url):
+    """A remote file's URI (koIPart url "sftp://..."), kept as it is."""
+    return bool(re.match(r"^(ftp|ftps|sftp|scp)://", url or "", re.I))
+
+
+def file_path(project, node):
+    """The disk path (or remote URI) of a file or folder node."""
+    if is_remote_url(node.url):
+        return node.url
+    return os.path.normpath(os.path.join(project.base_dir, node.url))
+
+
+def add_file(project, abs_path, parent=None):
+    """addExistingFile / addRemoteFile: into the project, or into a
+    group (`parent`)."""
+    if is_remote_url(abs_path):
+        name, url = abs_path.rstrip("/").rsplit("/", 1)[-1], abs_path
+    else:
+        name, url = os.path.basename(abs_path), os.path.relpath(abs_path, project.base_dir)
+    (parent.files if parent is not None else project.files).append(ProjectFile(name=name, url=url))
     save_project(project)
 
 
-def add_group(project, name):
-    project.folders.append(ProjectFolder(name=name))
+def add_group(project, name, parent=None):
+    (parent.folders if parent is not None else project.folders).append(ProjectFolder(name=name))
     save_project(project)
 
 
@@ -285,12 +302,35 @@ def _snapshot_folder(abs_dir, base_dir):
     return folder
 
 
-def import_folder_snapshot(project, abs_dir):
+def import_folder_snapshot(project, abs_dir, parent=None):
     """One-shot recursive import of an existing directory's contents as
     explicit project members -- not a live/continuously-synced folder, see
     module docstring."""
-    project.folders.append(_snapshot_folder(abs_dir, project.base_dir))
+    (parent.folders if parent is not None else project.folders).append(
+        _snapshot_folder(abs_dir, project.base_dir))
     save_project(project)
+
+
+def _snapshot_remote_folder(uri, list_dir):
+    folder = ProjectFolder(name=uri.rstrip("/").rsplit("/", 1)[-1], url=uri.rstrip("/") + "/")
+    for name, is_dir in sorted(list_dir(uri)):
+        if _should_skip(name):
+            continue
+        child = uri.rstrip("/") + "/" + urllib.parse.quote(name)
+        if is_dir:
+            folder.folders.append(_snapshot_remote_folder(child, list_dir))
+        else:
+            folder.files.append(ProjectFile(name=name, url=child))
+    return folder
+
+
+def import_remote_folder(project, uri, list_dir, parent=None):
+    """addRemoteFolder: the remote folder's contents as of now;
+    list_dir(uri) gives (name, is_dir) pairs."""
+    folder = _snapshot_remote_folder(uri, list_dir)
+    (parent.folders if parent is not None else project.folders).append(folder)
+    save_project(project)
+    return folder
 
 
 def remove_node(project, node):

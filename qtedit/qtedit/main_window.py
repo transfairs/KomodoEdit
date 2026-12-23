@@ -2682,7 +2682,7 @@ class MainWindow(QMainWindow):
             return  # a folder/group row -- let the view's expand/collapse handle it
         project = self._project_for_index(index) or self._project
         node = index.data(NODE_ROLE)
-        self.open_file(os.path.join(project.base_dir, node.url))
+        self.open_file(project_model.file_path(project, node))
 
     def places_drop(self, sources, target, copying):
         """places.js _finishDrop and finishFileCopyOperation: move (or
@@ -3678,12 +3678,6 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         index = tree.indexAt(pos)
         project_path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
-        if project_path and self._open_project_at(project_path) is None:
-            # placesSubpanelProjectsContextMenu: an unopened project.
-            menu.addAction("Open Project").triggered.connect(
-                lambda: self.open_project_path(project_path))
-            menu.exec(tree.viewport().mapToGlobal(pos))
-            return
         clicked = self._project_for_index(index)
         if clicked is not None and clicked is not self._project:
             # placesSubpanelProjectsContextMenu_MPV for another open project.
@@ -3695,56 +3689,140 @@ class MainWindow(QMainWindow):
                 lambda: self.close_project(project=clicked))
             menu.exec(tree.viewport().mapToGlobal(pos))
             return
-        if self._project is None:
-            menu.addAction(icons.icon("archive"), "New Project...").triggered.connect(
-                self.new_project
-            )
-            menu.addAction(icons.icon("folder2"), "Open Project...").triggered.connect(
-                self.open_project
-            )
+        if not index.isValid():
+            if self._project is not None:
+                return  # initProjectsContextMenu: no menu below the rows
+            menu.addAction(icons.icon("archive"), "New Project...").triggered.connect(self.new_project)
+            menu.addAction(icons.icon("folder2"), "Open Project...").triggered.connect(self.open_project)
             menu.exec(tree.viewport().mapToGlobal(pos))
             return
-
-        node = index.data(NODE_ROLE) if index.isValid() else None
-
-        menu.addAction(icons.icon("file-plus2"), "Add File...").triggered.connect(
-            self._add_file_to_project
-        )
-        menu.addAction(icons.icon("folder-plus"), "Add Folder...").triggered.connect(
-            self._add_folder_to_project
-        )
-        menu.addAction(icons.icon("plus-square"), "New Group...").triggered.connect(
-            self._add_group_to_project
-        )
-        if node is not None:
-            menu.addSeparator()
-            menu.addAction(
-                icons.icon("minus-square"), "Remove from Project"
-            ).triggered.connect(lambda: self._remove_project_node(node))
-        menu.addSeparator()
-        menu.addAction("Show in Places").triggered.connect(
-            lambda: self._places.set_place(project_model.import_dir(self._project)))
-        menu.addAction(icons.icon("close"), "Close Project").triggered.connect(
-            self.close_project
-        )
+        self._fill_project_context_menu(menu, project_path, index.data(NODE_ROLE))
         menu.exec(tree.viewport().mapToGlobal(pos))
 
-    def _add_file_to_project(self):
+    def _fill_project_context_menu(self, menu, project_path, node):
+        """placesSubpanelProjectsContextMenu_SPV for a project row (the
+        current project's, or a recent one's: `project_path`) or one of
+        the current project's files, groups and folders (`node`)."""
+        commands = self._commands
+        if node is None:
+            kind = "project" if self._open_project_at(project_path) is not None else "unopened_project"
+        elif isinstance(node, project_model.ProjectFolder):
+            kind = "livefolder" if node.url else "folder"
+        else:
+            kind = "file"
+        current = kind == "project"
+
+        def item(label, slot, enabled=True):
+            action = menu.addAction(label)
+            action.setEnabled(bool(enabled))
+            action.triggered.connect(slot)
+            return action
+        if kind in ("project", "unopened_project"):
+            item("Show in Places", self._show_project_in_places, current)
+            item("Close Project", self.close_project, current)
+            item("Save Project", self._save_project, current and self._project_dirty())
+            item("Save Project As...", self._save_project_as, current)
+            item("Rename Project...", self._rename_project, current and commands["cmd_renameProject"].enabled())
+            item("Revert Project", self._revert_project, current and self._project_dirty())
+        if kind not in ("file", "livefolder"):
+            add = menu.addMenu("Add")
+            add.setEnabled(kind != "unopened_project")
+            self._fill_project_add_menu(add, node if kind == "folder" else None)
+        if kind in ("file", "livefolder", "folder"):
+            path = project_model.file_path(self._project, node) if node.url else None
+            local = path is not None and not remotefiles.is_remote(path)
+            item("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+                path if os.path.isdir(path) else os.path.dirname(path))), local)
+            item("Remove", lambda: self._remove_project_node(node))
+            return
+        menu.addSeparator()
+        item("Open Project", lambda: self.open_project_path(project_path), not current)
+        item("Open Project In New Window",
+             lambda: open_window(restore=False, project=project_path), not current)
+        item("Remove from Recent Projects", lambda: self._remove_project_listing(project_path), not current)
+        menu.addSeparator()
+        item("Project Preferences", self._edit_project_prefs, current)
+
+    def _fill_project_add_menu(self, menu, group=None):
+        """placesSubpanelProjects_AddItemsMenu: into the project, or
+        into the group `group`."""
+        menu.addAction("New File...").triggered.connect(lambda: self._new_project_file(group))
+        menu.addAction("New Group...").triggered.connect(lambda: self._add_group_to_project(group))
+        menu.addAction("Existing File...").triggered.connect(lambda: self._add_file_to_project(group))
+        menu.addAction("Existing Folder...").triggered.connect(lambda: self._add_folder_to_project(group))
+        menu.addAction("Existing Remote File...").triggered.connect(
+            lambda: self._add_remote_to_project(group, folder=False))
+        menu.addAction("Existing Remote Folder...").triggered.connect(
+            lambda: self._add_remote_to_project(group, folder=True))
+
+    def _remove_project_listing(self, path):
+        """removeProjectListing: off the recent projects list."""
+        mru.remove(get_global_prefs(), mru.PROJECT_LIST, path)
+        self._show_project_tree()
+
+    def _new_project_file(self, group=None, ask=None):
+        """addNewFile: a new, empty file in the project's directory,
+        added to the project (or group) and opened."""
+        name = (ask or (lambda: QInputDialog.getText(self, "New File", "Name:")))()
+        if isinstance(name, tuple):
+            name = name[0] if name[1] else ""
+        if not name:
+            return None
+        path = os.path.join(project_model.import_dir(self._project), name)
+        try:
+            with open(path, "x", encoding="utf-8"):
+                pass
+        except OSError as exc:
+            QMessageBox.warning(self, "New File", f"Could not create {path}:\n{exc}")
+            return None
+        project_model.add_file(self._project, path, group)
+        self._show_project_tree()
+        self.open_file(path)
+        return path
+
+    def _add_remote_to_project(self, group=None, folder=False, browse=None):
+        """addRemoteFile / addRemoteFolder: remote files, or a remote
+        folder's contents, into the project."""
+        browse = browse or (lambda mode, title: remote_ui.browse(
+            self, mode, "", title=title, open_server_prefs=self._open_server_prefs,
+            open_help=self._open_remote_help))
+        if folder:
+            uris = browse(remote_ui.MODE_FOLDER, "Select a directory")[:1]
+        else:
+            uris = browse(remote_ui.MODE_OPEN, "Add Remote Files")
+        if not uris:
+            return False
+        service = self._places._service()
+
+        def list_dir(uri):
+            connection, path, _location = service.connection_for_uri(uri)
+            return [(entry.name, entry.is_dir) for entry in connection.list(path, refresh=True)]
+        for uri in uris:
+            if folder:
+                if self._remote_call("Add Remote Folder", project_model.import_remote_folder,
+                                     self._project, uri, list_dir, group) is None:
+                    return False
+            else:
+                project_model.add_file(self._project, uri, group)
+        self._show_project_tree()
+        return True
+
+    def _add_file_to_project(self, group=None):
         path, _ = QFileDialog.getOpenFileName(self, "Add File to Project")
         if path:
-            project_model.add_file(self._project, path)
+            project_model.add_file(self._project, path, group)
             self._show_project_tree()
 
-    def _add_folder_to_project(self):
+    def _add_folder_to_project(self, group=None):
         path = QFileDialog.getExistingDirectory(self, "Add Folder to Project")
         if path:
-            project_model.import_folder_snapshot(self._project, path)
+            project_model.import_folder_snapshot(self._project, path, group)
             self._show_project_tree()
 
-    def _add_group_to_project(self):
+    def _add_group_to_project(self, group=None):
         name, ok = QInputDialog.getText(self, "New Group", "Name:")
         if ok and name:
-            project_model.add_group(self._project, name)
+            project_model.add_group(self._project, name, group)
             self._show_project_tree()
 
     def _remove_project_node(self, node):

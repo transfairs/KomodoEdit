@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -159,3 +160,94 @@ class MultipleProjectViewTestCase(_Base):
         with mock.patch("qtedit.main_window.QMenu", Menu):
             self.window._show_project_context_menu(rect.center())
         self.assertEqual(actions, ["Show Project in Places", "Make Active Project", "Close Project"])
+
+
+class ProjectsContextMenuTestCase(_Base):
+    """placesSubpanelProjectsContextMenu_SPV."""
+    multiple = False
+
+    def menu(self, project_path, node):
+        menu = self._menu = QMenu()
+        self.window._fill_project_context_menu(menu, project_path, node)
+        return {a.text(): a for a in menu.actions() if not a.isSeparator()}
+
+    def test_project_rows(self):
+        self.open("alpha")
+        current = self.menu(self.paths["alpha"], None)
+        self.assertEqual(list(current), [
+            "Show in Places", "Close Project", "Save Project", "Save Project As...", "Rename Project...",
+            "Revert Project", "Add", "Open Project", "Open Project In New Window",
+            "Remove from Recent Projects", "Project Preferences"])
+        self.assertTrue(current["Close Project"].isEnabled())
+        self.assertFalse(current["Save Project"].isEnabled())  # not dirty
+        self.assertFalse(current["Open Project"].isEnabled())
+        self.assertTrue(current["Project Preferences"].isEnabled())
+        self.assertEqual([a.text() for a in current["Add"].menu().actions()], [
+            "New File...", "New Group...", "Existing File...", "Existing Folder...",
+            "Existing Remote File...", "Existing Remote Folder..."])
+
+        recent = self.menu(self.paths["beta"], None)
+        self.assertFalse(recent["Close Project"].isEnabled())
+        self.assertFalse(recent["Add"].isEnabled())
+        self.assertTrue(recent["Open Project"].isEnabled())
+        self.assertTrue(recent["Remove from Recent Projects"].isEnabled())
+        self.assertFalse(recent["Project Preferences"].isEnabled())
+
+    def test_items(self):
+        self.open("alpha")
+        project = self.window._project
+        project_model.add_group(project, "Group")
+        group = project.folders[-1]
+        path = os.path.join(self.tmp.name, "alpha", "alpha.txt")
+        project_model.add_file(project, path, group)
+        self.assertEqual(list(self.menu(None, group)), ["Add", "Show in File Manager", "Remove"])
+        self.assertFalse(self.menu(None, group)["Show in File Manager"].isEnabled())
+        file_menu = self.menu(None, group.files[0])
+        self.assertEqual(list(file_menu), ["Show in File Manager", "Remove"])
+        self.assertTrue(file_menu["Show in File Manager"].isEnabled())
+        file_menu["Remove"].trigger()
+        self.assertEqual(group.files, [])
+
+        # New File... goes into the group and is opened.
+        with mock.patch.object(self.window, "open_file") as open_file:
+            new = self.window._new_project_file(group, ask=lambda: "new.txt")
+        self.assertTrue(os.path.isfile(new))
+        self.assertEqual(project_model.file_path(project, group.files[0]), new)
+        open_file.assert_called_once_with(new)
+
+    def test_remote_files_and_folders(self):
+        self.open("alpha")
+        project = self.window._project
+        uri = "sftp://me@example.org/home/me/site"
+        self.assertTrue(self.window._add_remote_to_project(
+            browse=lambda mode, title: [uri + "/index.html"]))
+        self.assertEqual(project.files[-1].url, uri + "/index.html")
+        self.assertEqual(project_model.file_path(project, project.files[-1]), uri + "/index.html")
+        listing = {uri: [("img", True), ("a b.txt", False), ("x.pyc", False)], uri + "/img": [("logo.png", False)]}
+
+        class Service:
+            def connection_for_uri(self, u):
+                class Connection:
+                    def list(self, _path, refresh=False):
+                        return [SimpleNamespace(is_dir=d, name=n) for n, d in listing[u]]
+                return Connection(), u, None
+        self.window._places.remote_service = Service()
+        self.assertTrue(self.window._add_remote_to_project(folder=True, browse=lambda mode, title: [uri]))
+        folder = project.folders[-1]
+        self.assertEqual((folder.name, folder.url), ("site", uri + "/"))
+        self.assertEqual([f.url for f in folder.files], [uri + "/a%20b.txt"])
+        self.assertEqual(folder.folders[0].files[0].url, uri + "/img/logo.png")
+        # It survives a save and load.
+        loaded = project_model.load_project(project.path)
+        self.assertEqual(loaded.folders[-1].folders[0].files[0].url, uri + "/img/logo.png")
+
+    def test_remove_from_recent_projects(self):
+        from qtedit import mru
+        self.open("alpha")
+        self.open("beta")
+        prefs = get_global_prefs()
+        self.assertIn(os.path.abspath(self.paths["alpha"]),
+                      [os.path.abspath(p) for p in mru.entries(prefs, mru.PROJECT_LIST)])
+        self.menu(self.paths["alpha"], None)["Remove from Recent Projects"].trigger()
+        self.assertNotIn(os.path.abspath(self.paths["alpha"]),
+                         [os.path.abspath(p) for p in mru.entries(prefs, mru.PROJECT_LIST)])
