@@ -140,6 +140,23 @@ class WindowCommandsTestCase(unittest.TestCase):
             self.commands["cmd_openCrumbMenu"].run()
         menu_class.return_value.exec.assert_called_once()
 
+    def test_page_setup_and_tabstop_clear(self):
+        from qtedit import printing, tabstops
+        with mock.patch.object(printing, "page_setup") as page_setup:
+            self.commands["cmd_printSetup"].run()
+        page_setup.assert_called_once_with(self.window)
+        self.ed.setText("")
+        tree = tabstops.parse("for [[%tabstop1:i]] in [[%tabstop2:x]]:")
+        tabstops.insert(self.ed, 0, tree)
+        tabstops.set_table(self.ed, tree)
+        self.assertIsNotNone(self.ed.tabstop_table)
+        self.assertTrue(any(self.ed.indicatorAllOnFor(pos) & tabstops.TS_BITMASK
+                            for pos in range(self.ed.length())))
+        self.commands["cmd_tabstopClear"].run()
+        self.assertIsNone(self.ed.tabstop_table)
+        self.assertFalse(any(self.ed.indicatorAllOnFor(pos) & tabstops.TS_BITMASK
+                             for pos in range(self.ed.length())))
+
     def test_commands_without_menu_items_can_have_keys(self):
         for name in ("cmd_buffer1", "cmd_focusProjectPane", "cmd_rename_tag", "cmd_openfilesGroupByExt"):
             self.assertIn(name, self.window._window_shortcuts)

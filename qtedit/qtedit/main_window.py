@@ -39,7 +39,7 @@ from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
 from qtedit.debugger import controller as debugger_controller
-from qtedit import autosave, chromeless, disk_check, remote_places, save_cleanup
+from qtedit import autosave, chromeless, disk_check, remote_places, save_cleanup, tabstops
 from qtedit import lint
 from qtedit import troubleshooting
 from qtedit import catalogs
@@ -792,6 +792,9 @@ class MainWindow(QMainWindow):
             "cmd_exportHTMLSelection": Command(lambda: self._export_html(selection=True),
                                                enabled=has_selection),
             "menu_printSetup": Command(lambda: printing.page_setup(self)),
+            # Dead in Komodo 12.10 (no controller); here it is Page Setup,
+            # so a key bound to it works.
+            "cmd_printSetup": Command(lambda: printing.page_setup(self)),
             "menu_PrintSettings": Command(lambda: self.open_preferences("printItem")),
             "cmd_invokeHyperlink": Command(self._invoke_hyperlink, enabled=has_editor),
             "cmd_findHighlightVariableManual": Command(
@@ -1115,6 +1118,9 @@ class MainWindow(QMainWindow):
             "cmd_focusSource": Command(focus_source),
             "cmd_openCrumbMenu": Command(lambda: self.status_bar.breadcrumbs.open_crumb_menu()),
             "cmd_fontFixed": Command(font_fixed, enabled=code_editor),
+            # Dead in Komodo 12.10; here it drops the snippet fields left
+            # in the buffer (tabstops.clearTabstopInfo).
+            "cmd_tabstopClear": Command(lambda: tabstops.clear_info(editor()), enabled=code_editor),
         }
 
     def _places_commands(self):
