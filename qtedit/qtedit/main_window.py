@@ -2305,6 +2305,8 @@ class MainWindow(QMainWindow):
         self._places.place_error.connect(
             lambda text: self.notifier.send(text, "places", priority="error"))
         self._places.project_prefs = lambda: getattr(self, "_project_prefs", None)
+        self._places.can_undo = lambda: self._places_undo is not None
+        self._places.undo_requested.connect(self.places_undo)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
         self._places.tree.files_dropped.connect(self.places_drop)
@@ -2847,14 +2849,17 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda: self.edit_file_properties(paths))
 
     def _fill_remote_places_menu(self, menu, paths):
-        """places-files-popup in a remote place: what works over the
-        connection (templates, find, the clipboard and the file manager
-        are for local places)."""
+        """places-files-popup in a remote place: the items with
+        testDisableIf="t:isRemote" (templates, find, the file manager)
+        are disabled."""
         places = self._places
         is_file = bool(paths) and not any(places.is_folder(p) for p in paths)
         single = len(paths) == 1
         folder = paths[0] if single and places.is_folder(paths[0]) else None
-        target = folder or (remote_places.parent_uri(paths[0]) if single else places.place())
+        target = self._remote_target_dir(paths)
+
+        def disabled(label):
+            menu.addAction(label).setEnabled(False)
         if not is_file:
             menu.addAction("New File...").triggered.connect(
                 lambda: self._remote_new_item(target, folder=False))
@@ -2862,16 +2867,48 @@ class MainWindow(QMainWindow):
                 lambda: self._remote_new_item(target, folder=True))
         if is_file:
             menu.addAction("Open").triggered.connect(lambda: [self.open_file(p) for p in paths])
-        if single:
+            if single:
+                menu.addAction("Compare File With\u2026").triggered.connect(
+                    lambda: self.places_compare_file_with(paths[0]))
+            if len(paths) == 2:
+                menu.addAction("Compare Files...").triggered.connect(
+                    lambda: self._remote_call("Compare Files", self.open_diff_window, *paths))
+        if not is_file:
             menu.addSeparator()
+            for label in ("New File From Template...", "New Folder From Template...",
+                          "New Template from this Folder..."):
+                disabled(label)
+        menu.addSeparator()
+        menu.addAction("Cut").triggered.connect(lambda: self.places_copy(paths, copying=False))
+        menu.addAction("Copy").triggered.connect(lambda: self.places_copy(paths, copying=True))
+        action = menu.addAction("Paste")
+        action.setEnabled(not is_file and bool(self._places_clipboard_items()[0]))
+        action.triggered.connect(lambda: self.places_paste(paths))
+        action = menu.addAction("Undo")
+        action.setEnabled(self._places_undo is not None)
+        action.triggered.connect(self.places_undo)
+        menu.addSeparator()
+        disabled("Find...")
+        disabled("Replace...")
+        if single:
             menu.addAction("Rename...").triggered.connect(lambda: self._places_rename(paths[0]))
             menu.addSeparator()
             menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
         menu.addSeparator()
         menu.addAction("Refresh Status").triggered.connect(
             lambda: places.refresh(paths[0] if single else None))
+        if single:
+            disabled("Show in File Manager")
         if folder:
             menu.addAction("Make This Folder Root").triggered.connect(lambda: places.set_place(folder))
+
+    def _remote_target_dir(self, paths):
+        """_places_target_dir in a remote place."""
+        if len(paths) != 1:
+            return self._places.place()
+        if self._places.is_folder(paths[0]):
+            return paths[0]
+        return remote_places.parent_uri(paths[0])
 
     def _remote_call(self, title, func, *args):
         """Runs a remote operation, reporting a failure; its result, or
@@ -2937,9 +2974,10 @@ class MainWindow(QMainWindow):
             paths = self._places.selected_paths()
         if not paths:
             paths = [self._places.place()]
+        urls = [QUrl(p) if remotefiles.is_remote(p) else QUrl.fromLocalFile(p) for p in paths]
         data = QMimeData()
-        data.setUrls([QUrl.fromLocalFile(p) for p in paths])
-        data.setText("\n".join(QUrl.fromLocalFile(p).toString() for p in paths))
+        data.setUrls(urls)
+        data.setText("\n".join(p if remotefiles.is_remote(p) else u.toString() for p, u in zip(paths, urls)))
         data.setData(self.PLACES_MIME, b"1" if copying else b"0")
         QApplication.clipboard().setMimeData(data)
 
@@ -2957,12 +2995,31 @@ class MainWindow(QMainWindow):
         copying = bytes(data.data(self.PLACES_MIME)) != b"0" if data.hasFormat(self.PLACES_MIME) else True
         return paths, copying
 
+    def _places_clipboard_items(self):
+        """(local paths and remote URIs on the clipboard, whether they
+        are copied)."""
+        paths, copying = self._places_clipboard()
+        data = QApplication.clipboard().mimeData()
+        if data is None:
+            return paths, copying
+        lines = ([u.toString() for u in data.urls()] if data.hasUrls()
+                 else [line.strip() for line in data.text().splitlines()])
+        uris = [line for line in lines if remotefiles.is_remote(line)]
+        return paths + uris, copying
+
     def places_paste(self, paths=None):
         """doPastePlaceItem: the clipboard's files into the selected
         folder (a selected file's, or the place); cut ones move, and the
         clipboard is emptied then."""
         if paths is None:
             paths = self._places.selected_paths()
+        items, copying = self._places_clipboard_items()
+        if self._places.is_remote() or any(remotefiles.is_remote(i) for i in items):
+            if not items:
+                return False
+            target = (self._remote_target_dir(paths) if self._places.is_remote()
+                      else self._places_target_dir(paths))
+            return self._remote_paste(items, target, copying)
         sources, copying = self._places_clipboard()
         if not sources:
             return False
@@ -2976,12 +3033,46 @@ class MainWindow(QMainWindow):
             QApplication.clipboard().clear()
         return True
 
+    def _remote_paste(self, items, target, copying):
+        """doPastePlaceItem with a remote side: each item copied (or
+        moved: on one server, renamed) into the remote or local `target`."""
+        service = self._places._service()
+        done, failed = [], []
+        for item in items:
+            result = self._remote_call("Paste", remote_places.transfer, service, item, target, copying)
+            if result is None:
+                failed.append(item)
+                continue
+            destination, renamed = result
+            done.append(item)
+            self._places_undo = (item, destination) if renamed else None
+            if not copying and remotefiles.is_remote(item):
+                self._places.refresh(remote_places.parent_uri(item))
+        if self._places.is_remote():
+            self._places.refresh(target)
+        if done and not copying:
+            QApplication.clipboard().clear()
+        if done:
+            self.status_bar.showMessage(
+                (places_dnd.COPIED if copying else places_dnd.MOVED).format(", ".join(done), target), 5000)
+        return bool(done) and not failed
+
     def places_undo(self):
         """undoTreeOperation: the last move in Places, moved back."""
         if self._places_undo is None:
             return False
         source, destination = self._places_undo
         self._places_undo = None
+        if remotefiles.is_remote(source):
+            def rename_back():
+                connection, path, _location = self._places._service().connection_for_uri(destination)
+                connection.rename(path, remote_places.split_uri(source)[1])
+                return True
+            if not self._remote_call("Undo", rename_back):
+                return False
+            for uri in (source, destination):
+                self._places.refresh(remote_places.parent_uri(uri))
+            return True
         try:
             shutil.move(destination, source)
         except OSError as exc:
@@ -2996,9 +3087,12 @@ class MainWindow(QMainWindow):
 
     def places_compare_file_with(self, path, ask=None):
         """compareFileWith: the file against one chosen."""
+        remote = remotefiles.is_remote(path)
         other = (ask or (lambda d: QFileDialog.getOpenFileName(self, "Compare File With", d)[0]))(
-            os.path.dirname(path))
-        if other:
+            os.path.expanduser("~") if remote else os.path.dirname(path))
+        if other and remote:
+            self._remote_call("Compare File With", self.open_diff_window, path, other)
+        elif other:
             self.open_diff_window(path, other)
         return bool(other)
 

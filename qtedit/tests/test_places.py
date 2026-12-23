@@ -107,7 +107,7 @@ class PanelTestCase(unittest.TestCase):
         self.assertEqual(labels, [
             "Open Directory...", "Open Remote Directory...", "Move Up One Directory", "Previous directory in history",
             "Next directory in history", "Show Icons", "Click to Expand", "Default View",
-            "Current Project View", "View All", "Sort", "Manage Views..."])
+            "Current Project View", "View All", "Sort", "Manage Views...", "Undo"])
 
     def test_subpanel_toggle(self):
         self.panel.resize(200, 600)

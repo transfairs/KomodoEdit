@@ -56,6 +56,11 @@ class MemoryConnection(remotefiles.Connection):
         return remotefiles.RemoteInfo(name=posixpath.basename(path) or "/", path=path,
                                       mode=(stat.S_IFDIR if is_dir else stat.S_IFREG) | 0o644)
 
+    def read(self, path):
+        if self.files.get(path) is None:
+            raise remotefiles.RemoteError(f"{path}: no such file")
+        return self.files[path]
+
     def write(self, path, data):
         self.files[path] = data
         self._touched(path)
@@ -230,6 +235,7 @@ class RemotePlaceWindowTestCase(unittest.TestCase):
         self.places.set_place(BASE + "/home/me/site")
 
     def tearDown(self):
+        QApplication.clipboard().clear()
         self.window.close()
         self.window.deleteLater()
         _app.processEvents()
@@ -243,11 +249,23 @@ class RemotePlaceWindowTestCase(unittest.TestCase):
 
     def test_context_menu(self):
         site = BASE + "/home/me/site"
-        self.assertEqual(self.menu_labels([site + "/index.html"]),
-                         ["Open", "Rename...", "Delete", "Refresh Status"])
-        self.assertEqual(self.menu_labels([site + "/img"]),
-                         ["New File...", "New Folder...", "Rename...", "Delete", "Refresh Status",
-                          "Make This Folder Root"])
+        self.assertEqual(self.menu_labels([site + "/index.html"]), [
+            "Open", "Compare File With\u2026", "Cut", "Copy", "Paste", "Undo", "Find...", "Replace...",
+            "Rename...", "Delete", "Refresh Status", "Show in File Manager"])
+        self.assertEqual(self.menu_labels([site + "/img"]), [
+            "New File...", "New Folder...", "New File From Template...", "New Folder From Template...",
+            "New Template from this Folder...", "Cut", "Copy", "Paste", "Undo", "Find...", "Replace...",
+            "Rename...", "Delete", "Refresh Status", "Show in File Manager", "Make This Folder Root"])
+        self.assertEqual(self.menu_labels([site + "/index.html", site + "/style.css"])[:2],
+                         ["Open", "Compare Files..."])
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu()
+        self.window._fill_places_context_menu(menu, [site + "/img"])
+        enabled = {a.text(): a.isEnabled() for a in menu.actions()}
+        self.assertFalse(enabled["Find..."])
+        self.assertFalse(enabled["New File From Template..."])
+        self.assertFalse(enabled["Show in File Manager"])
+        self.assertTrue(enabled["Cut"])
         commands = self.window._komodo_commands()
         self.assertFalse(commands["cmd_findInPlace"].enabled())
         self.assertFalse(commands["cmd_places_showInFinder"].enabled())
@@ -277,6 +295,71 @@ class RemotePlaceWindowTestCase(unittest.TestCase):
             self.window._places_delete(site + "/img")
         self.assertNotIn("/home/me/site/img", self.connection.files)
         self.assertNotIn("/home/me/site/img/logo.png", self.connection.files)
+
+    def test_cut_copy_paste_undo(self):
+        site = BASE + "/home/me/site"
+        files = self.connection.files
+        self.window.places_copy([site + "/index.html"], copying=True)
+        self.assertEqual(self.window._places_clipboard_items(), ([site + "/index.html"], True))
+        self.assertTrue(self.window.places_paste([site + "/img"]))
+        self.assertEqual(files["/home/me/site/img/index.html"], b"<p>")
+        self.assertIn("/home/me/site/index.html", files)
+        # The name is taken now.
+        with mock.patch("qtedit.main_window.QMessageBox.warning") as warning:
+            self.assertFalse(self.window.places_paste([site + "/img"]))
+        self.assertIn("already exists", warning.call_args.args[2])
+
+        # A folder can't go into itself; a cut one moves by renaming.
+        self.window.places_copy([site + "/img"], copying=False)
+        with mock.patch("qtedit.main_window.QMessageBox.warning") as warning:
+            self.assertFalse(self.window.places_paste([site + "/img"]))
+        self.assertIn("into itself", warning.call_args.args[2])
+        files["/home/me/site/sub"] = None
+        self.places.refresh(site)
+        self.assertTrue(self.window.places_paste([site + "/sub"]))
+        self.assertEqual(files["/home/me/site/sub/img/logo.png"], b"")
+        self.assertNotIn("/home/me/site/img", files)
+        self.assertEqual(self.window._places_clipboard_items()[0], [])
+        tools = self.places._tools_menu
+        self.places._fill_tools_menu()
+        undo = [a for a in tools.actions() if a.text() == "Undo"][0]
+        self.assertTrue(undo.isEnabled())
+        undo.trigger()
+        self.places._fill_tools_menu()
+        self.assertFalse([a for a in tools.actions() if a.text() == "Undo"][0].isEnabled())
+        self.assertIn("/home/me/site/img/logo.png", files)
+        self.assertNotIn("/home/me/site/sub/img", files)
+
+        # Downloads and uploads.
+        local = os.path.join(self.tmp.name, "local")
+        os.mkdir(local)
+        with open(os.path.join(local, "up.txt"), "wb") as f:
+            f.write(b"up")
+        self.window.places_copy([os.path.join(local, "up.txt")], copying=True)
+        self.assertTrue(self.window.places_paste([site + "/img/logo.png"]))
+        self.assertEqual(files["/home/me/site/img/up.txt"], b"up")
+        self.window.places_copy([site + "/img"], copying=True)
+        self.places.set_place(local)
+        self.assertTrue(self.window.places_paste([local]))
+        with open(os.path.join(local, "img", "up.txt"), "rb") as f:
+            self.assertEqual(f.read(), b"up")
+        self.assertIn("/home/me/site/img", files)
+
+    def test_compare(self):
+        site = BASE + "/home/me/site"
+        self.connection.files["/home/me/site/other.html"] = b"<b>"
+        with mock.patch.object(remotefiles, "service", return_value=self.places.remote_service), \
+                mock.patch("qtedit.diff_view.DiffWindow.show"):
+            window = self.window.open_diff_window(site + "/index.html", site + "/other.html")
+        self.assertIsNotNone(window)
+        local = os.path.join(self.tmp.name, "x.html")
+        with open(local, "w") as f:
+            f.write("<i>")
+        shown = []
+        with mock.patch.object(remotefiles, "service", return_value=self.places.remote_service), \
+                mock.patch.object(self.window, "open_diff_window", side_effect=lambda *a: shown.append(a)):
+            self.assertTrue(self.window.places_compare_file_with(site + "/index.html", ask=lambda d: local))
+        self.assertEqual(shown, [(site + "/index.html", local)])
 
     def test_failure_is_reported(self):
         with mock.patch("qtedit.main_window.QInputDialog.getText", return_value=("x", True)), \

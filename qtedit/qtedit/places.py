@@ -10,8 +10,8 @@ layout: places_panel.xul with `places.multiple_project_view` off.
   splitter, over the projects tree (project_places_SPV.js: the current
   project with its contents, then the recent projects).
 
-What is not ported yet: undo of tree operations, and most of the tree's context
-menu (compare, templates, cut/copy/paste, find/replace).
+The tree's context menu, the clipboard, compare, templates, find and
+undo of moves are wired up by the main window (places-files-popup).
 """
 import fnmatch
 import math
@@ -84,6 +84,7 @@ LABELS = {
     "sortAscending": "Sort Ascending",
     "sortDescending": "Sort Descending",
     "manageViews": "Manage Views...",
+    "undo": "Undo",
     "projects": "Projects",
     "toolsTooltip": "Directory-related functions",
     "projectToolsTooltip": "Project-related functions",
@@ -700,6 +701,7 @@ class PlacesPanel(QWidget):
     file_activated = Signal(str)
     place_changed = Signal(str)
     place_error = Signal(str)  # a remote place that couldn't be opened
+    undo_requested = Signal()  # placeView_undo
     files_context_menu = Signal(QMenu, list)  # menu to fill, selected paths
 
     def __init__(self, prefs, parent=None):
@@ -708,6 +710,7 @@ class PlacesPanel(QWidget):
         self._prefs = prefs
         self._place = None
         self.history = PlaceHistory()
+        self.can_undo = lambda: False  # the main window's last move in Places
         self.remote_service = None  # remotefiles.RemoteService; the application's by default
         self._remote_model = None
         self._project = None
@@ -1181,6 +1184,11 @@ class PlacesPanel(QWidget):
             action.setChecked(self.filter_model.direction() == direction)
             action.triggered.connect(lambda _c=False, d=direction: self._set_sort(d))
         menu.addAction(LABELS["manageViews"]).triggered.connect(self.manage_views)
+        # places_undo_separator, placeView_undo (cmd_placeView_undoTreeOperation)
+        menu.addSeparator()
+        undo = menu.addAction(LABELS["undo"])
+        undo.setEnabled(self.can_undo())
+        undo.triggered.connect(lambda: self.undo_requested.emit())
 
     def _toggle_icons(self, show):
         self._prefs.set(SHOW_ICONS_PREF, show)

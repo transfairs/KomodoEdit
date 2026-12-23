@@ -146,7 +146,7 @@ class PanelViewsTestCase(unittest.TestCase):
         mine = actions[labels.index("C only")]
         self.assertTrue(mine.isChecked())
         self.assertTrue(actions[labels.index("C only") - 1].isSeparator())
-        self.assertEqual(labels[-1], "Manage Views...")
+        self.assertEqual(labels[-3:], ["Manage Views...", "", "Undo"])
         actions[labels.index("Default View")].trigger()
         self.assertEqual(self.prefs.get(places.VIEW_PREF), places.VIEW_DEFAULT)
         mine.trigger()

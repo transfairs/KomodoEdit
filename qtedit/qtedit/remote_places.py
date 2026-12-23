@@ -6,10 +6,11 @@ Places panel uses (rootPath, setRootPath, index(path), filePath,
 fileName, isDir) and lists a folder the first time it is expanded,
 through the remote connection service (koRemoteConnectionService).
 """
+import os
 import posixpath
 from urllib.parse import quote, unquote
 
-from PySide6.QtCore import QAbstractItemModel, QModelIndex, Qt
+from PySide6.QtCore import QAbstractItemModel, QFile, QModelIndex, Qt
 
 from qtedit import remotefiles
 
@@ -247,3 +248,128 @@ class RemoteFileModel(QAbstractItemModel):
         node.error = None
         return [_Node(make_uri(server, entry.path), entry.name, entry.is_dir, node)
                 for entry in entries if entry.name not in (".", "..")]
+
+
+# Cut, copy and paste across places (doCutPlaceItem / doPastePlaceItem
+# with a remote side) ----------------------------------------------------
+
+class LocalFiles:
+    """The local disk, with RemoteFiles' interface."""
+
+    server = None
+    join = staticmethod(os.path.join)
+
+    @staticmethod
+    def basename(path):
+        return os.path.basename(path.rstrip(os.sep))
+
+    def exists(self, path):
+        return os.path.lexists(path)
+
+    def is_dir(self, path):
+        return os.path.isdir(path)
+
+    def names(self, path):
+        return sorted(os.listdir(path))
+
+    def read(self, path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def write(self, path, data):
+        with open(path, "xb") as f:
+            f.write(data)
+
+    def mkdir(self, path):
+        os.mkdir(path)
+
+
+class RemoteFiles:
+    """A server's files through its connection."""
+
+    join = staticmethod(remotefiles.join)
+
+    def __init__(self, connection, server):
+        self.connection = connection
+        self.server = server
+
+    @staticmethod
+    def basename(path):
+        return posixpath.basename(path.rstrip("/"))
+
+    def exists(self, path):
+        return self.connection.stat(path) is not None
+
+    def is_dir(self, path):
+        info = self.connection.stat(path)
+        return info is not None and info.is_dir
+
+    def names(self, path):
+        return [entry.name for entry in self.connection.list(path, refresh=True)]
+
+    def read(self, path):
+        return self.connection.read(path)
+
+    def write(self, path, data):
+        self.connection.write(path, data)
+
+    def mkdir(self, path):
+        self.connection.mkdir(path)
+
+
+def files_for(service, item):
+    """(files, path) for a local path or a remote URI."""
+    if remotefiles.is_remote(item):
+        connection, path, _location = service.connection_for_uri(item)
+        return RemoteFiles(connection, remotefiles.server_of(item)), path
+    return LocalFiles(), item
+
+
+def copy_tree(source_files, source, target_files, target):
+    """A file, or a folder with everything in it, copied over."""
+    if source_files.is_dir(source):
+        target_files.mkdir(target)
+        for name in source_files.names(source):
+            copy_tree(source_files, source_files.join(source, name),
+                      target_files, target_files.join(target, name))
+    else:
+        target_files.write(target, source_files.read(source))
+
+
+def transfer(service, item, target_dir, copying):
+    try:
+        return _transfer(service, item, target_dir, copying)
+    except remotefiles.RemoteError:
+        raise
+    except OSError as exc:
+        raise remotefiles.RemoteError(str(exc)) from exc
+
+
+def _transfer(service, item, target_dir, copying):
+    """Copies or moves `item` (a local path or remote URI) into
+    `target_dir` (likewise); a move on one server is a rename. Returns
+    (destination, whether it was renamed). Raises OSError (RemoteError)
+    when the name is taken or the folder would go into itself."""
+    source_files, source = files_for(service, item)
+    target_files, target = files_for(service, target_dir)
+    name = source_files.basename(source)
+    destination = target_files.join(target, name)
+    same_side = source_files.server == target_files.server
+    sep = "/" if source_files.server else os.sep
+    if same_side and (target == source or target.startswith(source.rstrip(sep) + sep)):
+        raise remotefiles.RemoteError(f"Can't copy or move '{name}' into itself")
+    if target_files.exists(destination):
+        raise remotefiles.RemoteError(f"'{name}' already exists in {target_dir}")
+    uri = (make_uri(target_files.server, destination) if target_files.server else destination)
+    if not copying and same_side and source_files.server is not None:
+        source_files.connection.rename(source, destination)
+        return uri, True
+    copy_tree(source_files, source, target_files, destination)
+    if not copying:
+        if source_files.server is None:
+            if not QFile.moveToTrash(source):
+                raise OSError(f"Could not delete {source}")
+        else:
+            folder = source_files.is_dir(source)
+            (source_files.connection.remove_tree if folder else source_files.connection.remove)(source)
+    return uri, False
