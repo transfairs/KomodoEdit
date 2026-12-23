@@ -358,6 +358,8 @@ class DebugController(QObject):
                 return None
             from qtedit.debugger.dap_session import DapSession
             session = DapSession(adapter, prefs)
+        session.debug_language = language
+        session.set_exception_breakpoints(self.manager.enabled_exceptions(language))
         pane = self._pane_for(session, config)
         session.start(config, self._wire_all())
         return pane
@@ -384,7 +386,8 @@ class DebugController(QObject):
         session.stateChanged.connect(lambda _state, p=pane: self._on_state(p))
         session.breakpointFailed.connect(
             lambda path, line, message, p=pane: p.append_output(
-                f"Breakpoint at {os.path.basename(path)}, line {line}: {message}\n", "console"))
+                (f"Breakpoint at {os.path.basename(path)}, line {line}: {message}\n" if path
+                 else f"Exception breakpoint {message}\n"), "console"))
         label = os.path.basename(config.path)
         if getattr(session, "plain_run", False):
             label += " (run)"
@@ -484,6 +487,13 @@ class DebugController(QObject):
             markers.redraw()
 
     def _on_breakpoints_changed(self, path):
+        if path == breakpoints.EXCEPTIONS_PATH:
+            for pane in self.panes:
+                session = pane.session
+                if session.is_running():
+                    session.set_exception_breakpoints(
+                        self.manager.enabled_exceptions(getattr(session, "debug_language", "")))
+            return
         wire = [base.wire_breakpoint(bp) for bp in self.manager.enabled_for_path(path)]
         for pane in self.panes:
             if pane.session.is_running():
@@ -514,11 +524,16 @@ class DebugController(QObject):
         else:
             self.new_breakpoint(path or "", line or 1)
 
-    def new_breakpoint(self, path=None, line=None):
+    def new_breakpoint(self, path=None, line=None, kind=None):
         if path is None:
             path, line = self._cursor()
-        dialog = dialogs.BreakpointDialog(None, path or "", line or 1, parent=self.window)
+        dialog = dialogs.BreakpointDialog(None, path or "", line or 1, languages=LANGUAGES, kind=kind,
+                                          parent=self.window)
         if dialog.exec() == QDialog.DialogCode.Accepted:
+            if dialog.kind() == breakpoints.EXCEPTION:
+                props = dialog.exception_values()
+                self.manager.add_exception(props.pop("exception"), **props)
+                return
             path, line, props = dialog.values()
             existing = self.manager.get(path, line)
             if existing is not None:
@@ -527,8 +542,11 @@ class DebugController(QObject):
                 self.manager.add(path, line, **props)
 
     def edit_breakpoint(self, bp):
-        dialog = dialogs.BreakpointDialog(bp, parent=self.window)
+        dialog = dialogs.BreakpointDialog(bp, languages=LANGUAGES, parent=self.window)
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if bp.is_exception:
+            self.manager.update(bp, **dialog.exception_values())
             return
         path, line, props = dialog.values()
         if path != bp.path:

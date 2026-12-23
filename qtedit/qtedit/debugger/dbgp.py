@@ -32,6 +32,7 @@ DBGP_NS = "urn:debugger_protocol_v1"
 XDEBUG_NS = "https://xdebug.org/dbgp/xdebug"
 _NS = f"{{{DBGP_NS}}}"
 MAX_CHILDREN = 100
+EXCEPTIONS = object()  # the exception breakpoints, among the paths to sync
 EXIT_GRACE_MS = 3000
 
 
@@ -102,6 +103,7 @@ class DbgpSession(base.DebugSession):
         self._breakpoints = {}  # path -> [wire breakpoint]
         self._breakpoint_ids = {}  # path -> [Xdebug breakpoint id]
         self._dirty_paths = set()  # changed while running
+        self._exception_ids = []  # Xdebug ids of the exception breakpoints
         self._got_init = False
         self._stop_sent = False
         self._server = QTcpServer(self)
@@ -209,14 +211,22 @@ class DbgpSession(base.DebugSession):
         self._send("feature_set", {"n": "max_children", "v": MAX_CHILDREN})
         self._send("feature_set", {"n": "max_data", "v": 65536})
         first = "step_into" if self.config.stop_on_entry else "run"
-        self._sync_breakpoints(list(self._breakpoints), lambda: self._run(first))
+        self._sync_breakpoints(list(self._breakpoints) + [EXCEPTIONS], lambda: self._run(first))
 
     # Breakpoints ---------------------------------------------------------------
 
     def _sync_breakpoints(self, paths, after):
-        """Replaces Xdebug's breakpoints in paths with qtedit's."""
+        """Replaces Xdebug's breakpoints in paths with qtedit's; the
+        path EXCEPTIONS stands for the exception breakpoints."""
         queue = []
         for path in paths:
+            if path is EXCEPTIONS:
+                for bp_id in self._exception_ids:
+                    queue.append(("remove", path, bp_id))
+                self._exception_ids = []
+                for name in self.exception_breakpoints:
+                    queue.append(("exception", path, name))
+                continue
             for bp_id in self._breakpoint_ids.pop(path, []):
                 queue.append(("remove", path, bp_id))
             for bp in self._breakpoints.get(path, []):
@@ -229,9 +239,23 @@ class DbgpSession(base.DebugSession):
             kind, path, item = queue.pop(0)
             if kind == "remove":
                 self._send("breakpoint_remove", {"d": item}, next_one)
+            elif kind == "exception":
+                self._set_exception_breakpoint(item, next_one)
             else:
                 self._set_breakpoint(path, item, next_one)
         next_one()
+
+    def _set_exception_breakpoint(self, name, after):
+        def answered(root):
+            if root is not None:
+                message = _error_message(root)
+                if message:
+                    label = "All exceptions" if name == "*" else name
+                    self.breakpointFailed.emit("", 0, f"{label}: {message}")
+                elif root.get("id"):
+                    self._exception_ids.append(root.get("id"))
+            after()
+        self._send("breakpoint_set", {"t": "exception", "x": name}, answered)
 
     def _set_breakpoint(self, path, bp, after, temporary=False):
         flags = {"t": "line", "f": to_file_uri(path), "n": bp["line"]}
@@ -257,6 +281,15 @@ class DbgpSession(base.DebugSession):
 
     def set_breakpoints(self, path, breakpoints):
         self._breakpoints[path] = list(breakpoints)
+        self._breakpoints_changed(path)
+
+    def set_exception_breakpoints(self, names):
+        super().set_exception_breakpoints(names)
+        self._breakpoints_changed(EXCEPTIONS)
+
+    def _breakpoints_changed(self, path):
+        if not self._got_init:
+            return
         if self.state == base.BREAK:
             self._sync_breakpoints([path], lambda: None)
         elif self.state == base.RUNNING:
@@ -274,6 +307,13 @@ class DbgpSession(base.DebugSession):
         if root is None:
             return
         status = root.get("status")
+        message = next((elem for elem in root if elem.tag.endswith("}message")), None)
+        if message is not None and message.get("exception"):
+            reason = "exception"
+            text = (message.text or "").strip()
+            self.stop_description = f"{message.get('exception')}: {text}" if text else message.get("exception")
+        else:
+            self.stop_description = ""
         if status == "break":
             if self._dirty_paths:
                 paths, self._dirty_paths = list(self._dirty_paths), set()

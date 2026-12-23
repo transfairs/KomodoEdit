@@ -275,7 +275,11 @@ class SessionPane(QWidget):
         elif stopped and self.session.frames:
             top = self.session.frames[0]
             text += f": {os.path.basename(top.path)}, line {top.line}"
+        if stopped and self.session.stop_description:
+            first = self.session.stop_description.splitlines()[0]
+            text += f" ({first[:80]}…)" if len(first) > 80 else f" ({first})"
         self.status.setText(text)
+        self.status.setToolTip(self.session.stop_description if stopped else "")
         if not stopped:
             self.stack.clear()
             for view in self.scope_views:
@@ -309,6 +313,8 @@ class SessionPane(QWidget):
     # Stopping ------------------------------------------------------------------
 
     def show_stop(self):
+        if self.session.stop_description:
+            self.append_output(f"Exception: {self.session.stop_description}\n", "console")
         self.frame_index = 0
         self.stack.clear()
         for index, frame in enumerate(self.session.frames):
@@ -482,24 +488,25 @@ class BreakpointsPane(QWidget):
         return [self._bp(item) for item in self.tree.selectedItems() if self._bp(item) is not None]
 
     def refresh(self):
+        selected = [bp for bp in self.selected() if bp.is_exception]
         keys = {(bp.path, bp.line) for bp in self.selected()}
         self._filling = True
         try:
             self.tree.clear()
             for bp in self.manager.all():
-                item = QTreeWidgetItem([
-                    f"{os.path.basename(bp.path)}, line {bp.line}",
-                    "Conditional" if bp.condition else "Line",
-                    bp.condition,
-                    bp.describe_hits(),
-                    os.path.dirname(bp.path),
-                ])
+                if bp.is_exception:
+                    columns = [bp.describe(), "Exception", "", "", ""]
+                else:
+                    columns = [bp.describe(), "Conditional" if bp.condition else "Line", bp.condition,
+                               bp.describe_hits(), os.path.dirname(bp.path)]
+                item = QTreeWidgetItem(columns)
                 item.setData(0, Qt.ItemDataRole.UserRole, bp)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(0, Qt.CheckState.Checked if bp.enabled else Qt.CheckState.Unchecked)
-                item.setToolTip(0, bp.path)
+                item.setToolTip(0, bp.path or bp.describe())
                 self.tree.addTopLevelItem(item)
-                if (bp.path, bp.line) in keys:
+                if (any(bp is other for other in selected) if bp.is_exception
+                        else (bp.path, bp.line) in keys):
                     item.setSelected(True)
         finally:
             self._filling = False
@@ -509,7 +516,7 @@ class BreakpointsPane(QWidget):
         selected = self.selected()
         self.delete_button.setEnabled(bool(selected))
         self.toggle_button.setEnabled(bool(selected))
-        self.goto_button.setEnabled(len(selected) == 1)
+        self.goto_button.setEnabled(len(selected) == 1 and not selected[0].is_exception)
         self.properties_button.setEnabled(len(selected) == 1)
         self.delete_all_button.setEnabled(self.tree.topLevelItemCount() > 0)
 

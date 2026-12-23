@@ -9,12 +9,14 @@ import shutil
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtNetwork import QLocalSocket, QTcpSocket
 
-from qtedit.debugger import base, dap
+from qtedit.debugger import adapters, base, dap
 
 log = logging.getLogger(__name__)
 
 # What "dlv dap --listen=127.0.0.1:0" prints first.
 _LISTENING = re.compile(rb"listening at:?\s*\[?([\w.:]*?)\]?:(\d+)\s*$", re.M)
+
+EXCEPTIONS = object()  # the exception breakpoints' place in the pending requests
 
 CONNECT_TIMEOUT_MS = 20000
 EXIT_GRACE_MS = 3000
@@ -42,12 +44,14 @@ class DapSession(base.DebugSession):
         self._exit_reported = False
         self._stopping = False
         self._finished = set()  # which of "adapter", "program" ended
+        self._ignored_exceptions = set()  # names already reported as ignored
 
     # Starting ------------------------------------------------------------------
 
     def start(self, config, breakpoints):
         self.config = config
         self._breakpoints = {path: list(bps) for path, bps in breakpoints.items()}
+        self.adapter.start_exceptions = tuple(self.exception_breakpoints)
         program, args, extra_env = self.adapter.command(config, self._prefs)
         env = self._environment(extra_env if self.adapter.program_output else {})
         if self.adapter.program_output:
@@ -198,11 +202,30 @@ class DapSession(base.DebugSession):
             pending.discard(path)
             if not pending:
                 self._configuration_done()
-        if not pending:
-            self._configuration_done()
-            return
+        pending.add(EXCEPTIONS)
         for path in paths:
             self._send_breakpoints(path, lambda p=path: done(p))
+        self._send_exception_breakpoints(lambda: done(EXCEPTIONS))
+
+    def _send_exception_breakpoints(self, after=None):
+        names = self.exception_breakpoints
+        args, ignored = self.adapter.exception_arguments(names, self._capabilities)
+        for name, why in ignored:
+            if name not in self._ignored_exceptions:
+                self._ignored_exceptions.add(name)
+                self.breakpointFailed.emit("", 0, f"{_exception_label(name)}: {why}")
+        if not self._capabilities.get("exceptionBreakpointFilters"):
+            if after is not None:
+                after()
+            return
+
+        def answered(ok, _body, message):
+            if not ok:
+                for name in names:
+                    self.breakpointFailed.emit("", 0, f"{_exception_label(name)}: {message}")
+            if after is not None:
+                after()
+        self._conn.request("setExceptionBreakpoints", args, answered)
 
     def _configuration_done(self):
         if self._capabilities.get("supportsConfigurationDoneRequest", True):
@@ -252,6 +275,8 @@ class DapSession(base.DebugSession):
         if run_to is not None:
             self._send_breakpoints(run_to[0])
 
+        self.stop_description = (body.get("text") or "") if reason == "exception" else ""
+
         def got_stack(ok, stack, _message):
             frames = []
             if ok:
@@ -260,6 +285,19 @@ class DapSession(base.DebugSession):
                     frames.append(base.Frame(frame.get("name", ""), source.get("path") or "",
                                              frame.get("line", 0), frame.get("id")))
             self.frames = frames
+            if reason == "exception" and self._capabilities.get("supportsExceptionInfoRequest"):
+                self._conn.request("exceptionInfo", {"threadId": self._thread_id}, got_info)
+            else:
+                stop()
+
+        def got_info(ok, info, _message):
+            if ok:
+                name, text = info.get("exceptionId") or "", info.get("description") or ""
+                self.stop_description = f"{name}: {text}" if name and text else (name or text
+                                                                                 or self.stop_description)
+            stop()
+
+        def stop():
             self._set_state(base.BREAK)
             self.stopped.emit(reason)
         self._conn.request("stackTrace", {"threadId": self._thread_id, "startFrame": 0,
@@ -433,6 +471,11 @@ class DapSession(base.DebugSession):
         if self._conn is not None and self.state in (base.RUNNING, base.BREAK):
             self._send_breakpoints(path)
 
+    def set_exception_breakpoints(self, names):
+        super().set_exception_breakpoints(names)
+        if self._conn is not None and self.state in (base.RUNNING, base.BREAK):
+            self._send_exception_breakpoints()
+
     def _frame_id(self, frame_index):
         if 0 <= frame_index < len(self.frames):
             return self.frames[frame_index].id
@@ -518,3 +561,7 @@ class DapSession(base.DebugSession):
 def _variable(entry):
     return base.Variable(entry.get("name", ""), entry.get("value", ""), entry.get("type") or "",
                          entry.get("variablesReference") or None, entry.get("evaluateName"))
+
+
+def _exception_label(name):
+    return "All exceptions" if name == adapters.ALL else name

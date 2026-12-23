@@ -19,6 +19,7 @@ import tempfile
 from qtedit import interpreters
 
 PYTHON_LANGUAGES = ("Python", "Python3")
+ALL = "*"  # every exception (breakpoints.ALL_EXCEPTIONS)
 
 
 def debugpy_available():
@@ -27,6 +28,11 @@ def debugpy_available():
     except ImportError:
         return False
     return True
+
+
+def default_filters(capabilities):
+    return [f["filter"] for f in capabilities.get("exceptionBreakpointFilters") or []
+            if f.get("default") and f.get("filter")]
 
 
 def _interpreter(prefs, app_name):
@@ -45,6 +51,9 @@ class Adapter:
     # Step In without a session: a function breakpoint instead of the
     # adapter's stopOnEntry (delve's stops before main's goroutine).
     entry_function = None
+    # The exception breakpoints the session starts with (set before
+    # command(), for adapters that take them on the command line).
+    start_exceptions = ()
 
     def command(self, config, prefs):
         """(program, arguments, extra environment) of the process."""
@@ -63,6 +72,15 @@ class Adapter:
     def missing(self, prefs):
         """Why this adapter can't run, or None."""
         return None
+
+    def exception_arguments(self, names, capabilities):
+        """setExceptionBreakpoints' arguments for the exception names
+        ("*": every exception), and [(name, why it is ignored)]. The
+        adapter's default filters stay on (e.g. debugpy's uncaught
+        exceptions, delve's unrecovered panics)."""
+        filters = default_filters(capabilities)
+        return {"filters": filters}, [(name, "this debugger has no exception breakpoints")
+                                      for name in names]
 
     def assignment(self, name, value):
         """An expression that sets a variable, for adapters without
@@ -103,6 +121,17 @@ class PythonAdapter(Adapter):
             return "debugpy is not installed (pip install debugpy)"
         return None
 
+    def exception_arguments(self, names, capabilities):
+        filters = default_filters(capabilities)
+        args = {"filters": filters}
+        if ALL in names:
+            filters.append("raised")
+        elif names:
+            # (named classes break wherever they are raised)
+            args["exceptionOptions"] = [{"path": [{"names": ["Python Exceptions"]}, {"names": list(names)}],
+                                         "breakMode": "always"}]
+        return args, []
+
 
 class GoAdapter(Adapter):
     language = "Go"
@@ -137,6 +166,10 @@ class GoAdapter(Adapter):
         op = {">=": ">=", "==": "==", "%": "%"}.get(hit_condition, ">=")
         return f"{op} {hit_value}"
 
+    def exception_arguments(self, names, capabilities):
+        return {"filters": default_filters(capabilities)}, [
+            (name, "delve stops on unrecovered panics only") for name in names]
+
     def missing(self, prefs):
         if self.dlv() is None:
             return ("delve is not installed "
@@ -166,6 +199,14 @@ class RubyAdapter(Adapter):
         self.socket_path = os.path.join(self.socket_dir, "rdbg.sock")
         # debug/open waits for qtedit to attach before the script runs.
         env = {"RUBY_DEBUG_SOCK_PATH": self.socket_path}
+        # The gem's DAP server only knows "any" and RuntimeError: named
+        # classes are its "catch" command, run at the first stop.
+        self.caught = [name for name in self.start_exceptions if name != ALL]
+        if self.caught:
+            script = os.path.join(self.socket_dir, "init.rdbg")
+            with open(script, "w", encoding="utf-8") as f:
+                f.write("".join(f"catch {name}\n" for name in self.caught))
+            env["RUBY_DEBUG_INIT_SCRIPT"] = script
         args = list(config.interpreter_args) + ["-r", "debug/open", config.path] + list(config.args)
         return self.ruby(config, prefs), args, env
 
@@ -176,6 +217,12 @@ class RubyAdapter(Adapter):
 
     def hit_condition(self, hit_value, hit_condition):
         return None
+
+    def exception_arguments(self, names, capabilities):
+        caught = getattr(self, "caught", [])
+        filters = ["any"] if ALL in names else []
+        return {"filters": filters}, [(name, "takes effect when the next session starts")
+                                      for name in names if name != ALL and name not in caught]
 
     def assignment(self, name, value):
         return f"{name} = {value}"

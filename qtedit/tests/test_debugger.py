@@ -158,6 +158,31 @@ class BreakpointManagerTestCase(unittest.TestCase):
         self.assertEqual(manager.paths(), ["/b.py"])
         self.assertEqual(manager.for_path("/b.py")[0].path, "/b.py")
 
+    def test_exception_breakpoints(self):
+        manager = breakpoints.BreakpointManager(self.store)
+        changes = []
+        manager.changed.connect(changes.append)
+        manager.add("/f.py", 3)
+        value_error = manager.add_exception("ValueError", "Python3")
+        manager.add_exception("*")
+        manager.add_exception("TypeError", "Ruby", enabled=False)
+        self.assertEqual(changes, ["/f.py", "", "", ""])
+        self.assertEqual(manager.paths(), ["/f.py"])
+        self.assertEqual(manager.enabled_exceptions("Python3"), ["ValueError", "*"])
+        self.assertEqual(manager.enabled_exceptions("Ruby"), ["*"])
+        self.assertEqual([bp.describe() for bp in manager.all()],
+                         ["f.py, line 3", "ValueError (Python3)", "All exceptions", "TypeError (Ruby)"])
+        again = breakpoints.BreakpointManager(self.store)
+        self.assertEqual([(bp.exception, bp.language, bp.enabled) for bp in again.exceptions()],
+                         [("ValueError", "Python3", True), ("*", "", True), ("TypeError", "Ruby", False)])
+        self.assertEqual(again.for_path("/f.py")[0].line, 3)
+        manager.update(value_error, exception="KeyError")
+        manager.remove(manager.exceptions()[1])
+        self.assertEqual([bp.exception for bp in manager.exceptions()], ["KeyError", "TypeError"])
+        manager.clear_all()
+        self.assertEqual(manager.all(), [])
+        self.assertEqual(breakpoints.BreakpointManager(self.store).all(), [])
+
     def test_hit_descriptions(self):
         bp = breakpoints.Breakpoint("/f", 1, hit_value=3, hit_condition="%")
         self.assertEqual(bp.describe_hits(), "break when hit count is a multiple of 3")
@@ -445,6 +470,85 @@ class _SessionTests:
         self.assertTrue(session.frames)
         self.assertEqual(os.path.basename(session.frames[0].path), os.path.basename(self.path))
 
+    def test_exception_breakpoints(self):
+        name, source, line, exception = EXCEPTION_PROGRAMS[self.language]
+        directory = os.path.join(self.dir, "exceptions")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, name)
+        with open(path, "w") as f:
+            f.write(textwrap.dedent(source))
+        if self.language == "Go":
+            shutil.copy(os.path.join(self.dir, "go.mod"), directory)
+        for names in ([exception], ["*"]):
+            with self.subTest(names=names):
+                session = self.make_session()
+                failed = []
+                session.breakpointFailed.connect(lambda p, n, message: failed.append(message))
+                self.output = []
+                session.output.connect(lambda text, category: self.output.append((category, text)))
+                self.addCleanup(self.finish, session)
+                session.set_exception_breakpoints(names)
+                session.start(base.LaunchConfig(path), {})
+                if self.language == "Go":
+                    self.assertTrue(wait_for(lambda: session.state == base.DONE, 90), self.output)
+                    self.assertTrue(failed and "panics" in failed[0], failed)
+                    continue
+                self.wait_break(session)
+                self.assertEqual((os.path.basename(session.frames[0].path), session.frames[0].line),
+                                 (name, line))
+                if names != ["*"] or self.language != "Ruby":
+                    self.assertIn(exception, session.stop_description)
+                # Changed while stopped: the program runs to its end.
+                session.set_exception_breakpoints([])
+                session.continue_()
+                self.assertTrue(wait_for(lambda: session.state == base.DONE, 60), self.output)
+                self.assertIn("after", self.stdout())
+
+
+EXCEPTION_PROGRAMS = {
+    # (file, source, the line that raises, the exception)
+    "Python3": ("e.py", """\
+        def g():
+            raise ValueError("bad value")
+
+        try:
+            g()
+        except ValueError:
+            pass
+        print("after")
+        """, 2, "ValueError"),
+    "Ruby": ("e.rb", """\
+        def g
+          raise ArgumentError, "bad value"
+        end
+        begin
+          g
+        rescue ArgumentError
+        end
+        puts "after"
+        """, 2, "ArgumentError"),
+    "Go": ("main.go", """\
+        package main
+
+        import "fmt"
+
+        func main() {
+        \tfmt.Println("after")
+        }
+        """, 6, "SomeError"),
+    "PHP": ("e.php", """\
+        <?php
+        function g() {
+            throw new InvalidArgumentException("bad value");
+        }
+        try {
+            g();
+        } catch (Exception $e) {
+        }
+        echo "after\n";
+        """, 3, "InvalidArgumentException"),
+}
+
 
 def session_supports_hits(language):
     return language != "Ruby"
@@ -534,6 +638,33 @@ class DebuggerWindowTestCase(unittest.TestCase):
         self.assertEqual(self.manager.paths(), [])
         self.assertEqual(pane.tree.topLevelItemCount(), 0)
 
+    def test_exception_breakpoint_dialog_and_pane(self):
+        from qtedit.debugger.dialogs import BreakpointDialog
+        dialog = BreakpointDialog(languages=debugger_controller.LANGUAGES, kind="exception")
+        self.assertEqual(dialog.kind(), "exception")
+        self.assertFalse(dialog.ok_button.isEnabled())
+        dialog.exception_edit.setText("KeyError")
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("Python3"))
+        self.assertTrue(dialog.ok_button.isEnabled())
+        props = dialog.exception_values()
+        self.assertEqual(props, {"exception": "KeyError", "language": "Python3", "enabled": True})
+        bp = self.manager.add_exception(props.pop("exception"), **props)
+        pane = self.debugger.breakpoints_pane
+        item = pane.tree.topLevelItem(0)
+        self.assertEqual((item.text(0), item.text(1)), ("KeyError (Python3)", "Exception"))
+        item.setSelected(True)
+        self.assertFalse(pane.goto_button.isEnabled())
+        self.assertTrue(pane.properties_button.isEnabled())
+        # Its properties: the line tab is off, "every exception" is kept.
+        dialog = BreakpointDialog(bp, languages=debugger_controller.LANGUAGES)
+        self.assertFalse(dialog.tabs.isTabEnabled(0))
+        dialog.all_exceptions_check.setChecked(True)
+        self.manager.update(bp, **dialog.exception_values())
+        self.assertEqual(pane.tree.topLevelItem(0).text(0), "All exceptions (Python3)")
+        self.assertTrue(pane.tree.topLevelItem(0).isSelected())
+        pane.toggle_selected()
+        self.assertEqual(self.manager.enabled_exceptions("Python3"), [])
+
     def test_a_session(self):
         if not available("Python3"):
             self.skipTest("no debugpy")
@@ -559,6 +690,27 @@ class DebuggerWindowTestCase(unittest.TestCase):
         self.assertEqual(self.editor.markerNext(0, 1 << MARKER_CURRENT_LINE), -1)
         self.assertIn("6", pane.output.toPlainText())
         self.assertTrue(pane.status.text().startswith("Stopped"))
+
+    def test_an_exception_breakpoint_session(self):
+        if not available("Python3"):
+            self.skipTest("no debugpy")
+        path = os.path.join(self.dir, "e.py")
+        with open(path, "w") as f:
+            f.write(textwrap.dedent(EXCEPTION_PROGRAMS["Python3"][1]))
+        self.manager.add_exception("ValueError", "Python3")
+        self.manager.add_exception("KeyError", "Ruby")
+        self.window.open_file(path)
+        self.commands["cmd_dbgGoSkipDialog"].run()
+        pane = self.debugger.active
+        self.assertEqual(pane.session.exception_breakpoints, ["ValueError"])
+        self.assertTrue(wait_for(lambda: pane.session.state == base.BREAK, 60), pane.output.toPlainText())
+        self.assertIn("Exception: ValueError: bad value", pane.output.toPlainText())
+        self.assertIn("(ValueError: bad value)", pane.status.text())
+        self.manager.clear_all()
+        self.assertEqual(pane.session.exception_breakpoints, [])
+        self.commands["cmd_dbgGo"].run()
+        self.assertTrue(wait_for(lambda: pane.session.state == base.DONE, 30))
+        self.assertIn("after", pane.output.toPlainText())
 
     def test_run_without_debugging(self):
         self.commands["cmd_dbgRun"].run()

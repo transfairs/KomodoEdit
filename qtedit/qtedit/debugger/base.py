@@ -64,9 +64,10 @@ class DebugSession(QObject):
 
     stateChanged = Signal(str)
     stopped = Signal(str)  # reason; the stack is in self.frames
+    # (self.stop_description says more, e.g. which exception)
     output = Signal(str, str)  # text, "stdout" / "stderr" / "console"
     terminated = Signal(int)  # exit code
-    breakpointFailed = Signal(str, int, str)  # path, line, message
+    breakpointFailed = Signal(str, int, str)  # path, line, message; path "" for an exception breakpoint
 
     language = ""
     can_pause = True
@@ -79,6 +80,8 @@ class DebugSession(QObject):
         self.frames = []
         self.config = None
         self.exit_code = None
+        self.exception_breakpoints = []  # exception names, "*" for all
+        self.stop_description = ""
 
     def _set_state(self, state):
         if state != self.state:
@@ -99,6 +102,10 @@ class DebugSession(QObject):
 
     def set_breakpoints(self, path, breakpoints):
         raise NotImplementedError
+
+    def set_exception_breakpoints(self, names):
+        """The exceptions to break on ("*": all); before start() too."""
+        self.exception_breakpoints = list(names)
 
     def continue_(self):
         raise NotImplementedError

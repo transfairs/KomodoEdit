@@ -1,5 +1,8 @@
 """The breakpoints of all files, as Komodo's breakpoint manager kept
 them: enabled or disabled, with an optional condition and hit count.
+Exception breakpoints (Komodo's "Exception" breakpoint type) belong to
+no file: they name an exception class ("*" for every exception) and
+optionally the language they are for.
 
 Lines are 1-based. In an open editor every breakpoint is a Scintilla
 marker, so it moves with the text; the line is read back from the marker
@@ -17,6 +20,10 @@ from qtedit.debugger.base import HIT_CONDITIONS
 
 FILENAME = "breakpoints.json"
 VERSION = 2
+LINE = "line"
+EXCEPTION = "exception"
+ALL_EXCEPTIONS = "*"
+EXCEPTIONS_PATH = ""  # what `changed` emits for exception breakpoints
 
 
 @dataclass
@@ -27,6 +34,20 @@ class Breakpoint:
     condition: str = ""
     hit_value: int = 0  # 0: break on every hit
     hit_condition: str = ">="
+    type: str = LINE
+    exception: str = ""  # EXCEPTION: the class name, or ALL_EXCEPTIONS
+    language: str = ""  # EXCEPTION: the debugger language, "" for all
+
+    @property
+    def is_exception(self):
+        return self.type == EXCEPTION
+
+    def describe(self):
+        """The Breakpoints tab's first column."""
+        if self.is_exception:
+            name = "All exceptions" if self.exception == ALL_EXCEPTIONS else self.exception
+            return f"{name} ({self.language})" if self.language else name
+        return f"{os.path.basename(self.path)}, line {self.line}"
 
     @property
     def is_conditional(self):
@@ -58,6 +79,8 @@ def load(store_path):
                 continue
             if bp.hit_condition not in HIT_CONDITIONS:
                 bp.hit_condition = ">="
+            if bp.type not in (LINE, EXCEPTION) or (bp.is_exception and not bp.exception):
+                continue
             result.append(bp)
     elif isinstance(data, dict):
         for path, entries in data.items():
@@ -82,7 +105,8 @@ def save(store_path, breakpoints):
 
 
 class BreakpointManager(QObject):
-    """All breakpoints; `changed(path)` after any change to a file's."""
+    """All breakpoints; `changed(path)` after any change to a file's,
+    `changed(EXCEPTIONS_PATH)` after one to the exception breakpoints."""
 
     changed = Signal(str)
 
@@ -90,9 +114,13 @@ class BreakpointManager(QObject):
         super().__init__(parent)
         self.store_path = store_path
         self._by_path = {}  # path -> {line: Breakpoint}
+        self._exceptions = []  # exception breakpoints, in the order made
         if store_path:
             for bp in load(store_path):
-                self._by_path.setdefault(bp.path, {})[bp.line] = bp
+                if bp.is_exception:
+                    self._exceptions.append(bp)
+                else:
+                    self._by_path.setdefault(bp.path, {})[bp.line] = bp
 
     # Reading -------------------------------------------------------------------
 
@@ -103,7 +131,19 @@ class BreakpointManager(QObject):
         return self._by_path.get(path, {}).get(line)
 
     def all(self):
-        return [bp for path in sorted(self._by_path) for bp in self.for_path(path)]
+        """Line breakpoints by file, then the exception breakpoints."""
+        return [bp for path in sorted(self._by_path) for bp in self.for_path(path)] + list(self._exceptions)
+
+    def exceptions(self):
+        return list(self._exceptions)
+
+    def enabled_exceptions(self, language):
+        """The exception names a `language` session breaks on."""
+        names = []
+        for bp in self._exceptions:
+            if bp.enabled and bp.language in ("", language) and bp.exception not in names:
+                names.append(bp.exception)
+        return names
 
     def paths(self):
         return [path for path in sorted(self._by_path) if self._by_path[path]]
@@ -114,7 +154,7 @@ class BreakpointManager(QObject):
     # Changing ------------------------------------------------------------------
 
     def _changed(self, path):
-        if not self._by_path.get(path):
+        if path != EXCEPTIONS_PATH and not self._by_path.get(path):
             self._by_path.pop(path, None)
         if self.store_path:
             save(self.store_path, self.all())
@@ -126,8 +166,20 @@ class BreakpointManager(QObject):
         self._changed(path)
         return bp
 
+    def add_exception(self, exception, language="", **props):
+        bp = Breakpoint(EXCEPTIONS_PATH, 0, type=EXCEPTION, exception=exception,
+                        language=language, **props)
+        self._exceptions.append(bp)
+        self._changed(EXCEPTIONS_PATH)
+        return bp
+
     def update(self, bp, **props):
         """Changes bp's properties, its line included."""
+        if bp.is_exception:
+            for name, value in props.items():
+                setattr(bp, name, value)
+            self._changed(EXCEPTIONS_PATH)
+            return
         lines = self._by_path.get(bp.path, {})
         if lines.get(bp.line) is bp:
             del lines[bp.line]
@@ -137,6 +189,12 @@ class BreakpointManager(QObject):
         self._changed(bp.path)
 
     def remove(self, bp):
+        if bp.is_exception:
+            kept = [other for other in self._exceptions if other is not bp]
+            if len(kept) != len(self._exceptions):
+                self._exceptions = kept
+                self._changed(EXCEPTIONS_PATH)
+            return
         lines = self._by_path.get(bp.path, {})
         if lines.get(bp.line) is bp:
             del lines[bp.line]
@@ -164,7 +222,10 @@ class BreakpointManager(QObject):
 
     def clear_all(self):
         paths = list(self._by_path)
+        if self._exceptions:
+            paths.append(EXCEPTIONS_PATH)
         self._by_path.clear()
+        self._exceptions = []
         if self.store_path:
             save(self.store_path, [])
         for path in paths:
