@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QToolButton,
@@ -53,6 +54,94 @@ CASE_MATCH = "match-case"
 CASE_SMART = "smart-case"
 _NEXT_CASE = {CASE_IGNORE: CASE_MATCH, CASE_MATCH: CASE_SMART, CASE_SMART: CASE_IGNORE}
 _CASE_TOOLTIPS = {CASE_IGNORE: "Match case: off", CASE_MATCH: "Match case", CASE_SMART: "Smart case"}
+
+# #pattern-shortcuts (embedded.p.xul): (shortcut, label, tooltip); None
+# separates. The first item escapes instead of inserting.
+ESCAPE = object()
+REGEX_SHORTCUTS = [
+    (ESCAPE, "escape regex special characters", ""), None,
+    (".", ". : any character except a newline", ""),
+    ("\\d", "\\d : any decimal digit", "equivalent to [0-9]"),
+    ("\\D", "\\D : any non-digit", "equivalent to [^0-9]"),
+    ("\\s", "\\s : any whitespace character", "equivalent to [ \\t\\n\\r\\f\\v]"),
+    ("\\S", "\\S : any non-whitespace character", "equivalent to [^ \\t\\n\\r\\f\\v]"),
+    ("\\w", "\\w : any alphanumeric character", ""),
+    ("\\W", "\\W : any non-alphanumeric character", ""),
+    ("\\number", "\\number : the contents of the group of the given number", ""),
+    ("(?P=name)", "(?P=name) : the contents of the group of the given name", ""), None,
+    ("*", "* : zero or more of the preceding block", ""),
+    ("*?", "*? : zero or more of the preceding block (non-greedy)", ""),
+    ("+", "+ : one or more of the preceding block", ""),
+    ("+?", "+? : one or more of the preceding block (non-greedy)", ""),
+    ("?", "? : zero or one of the preceding block", ""),
+    ("??", "?? : zero or one of the preceding block (non-greedy)", ""),
+    ("{m}", "{m} : exactly 'm' copies of the preceding block", ""),
+    ("{m,n}", "{m,n} : 'm' to 'n' copies of the preceding block", ""),
+    ("{m,n}?", "{m,n}? : 'm' to 'n' copies of the preceding block (non-greedy)", ""), None,
+    ("^", "^ : beginning of line", ""),
+    ("$", "$ : end of line", ""),
+    ("\\b", "\\b : the beginning or end of a word", ""),
+    ("\\B", "\\B : anything BUT the beginning or end of a word", ""),
+    ("\\A", "\\A : beginning of the string", ""),
+    ("\\Z", "\\Z : end of the string", ""), None,
+    ("(...)", "(...) : group", ""),
+    ("(?P<name>...)", "(?P<name>...) : named group", ""),
+    ("(?:...)", "(?:...) : non-grouping group", "the result of the match is NOT assigned a group number"),
+    ("(?#...)", "(?#...) : a comment, the contents are ignored", ""),
+    ("(?=...)", "(?=...) : matches if <...> matches next, but does not consume the string", ""),
+    ("(?!...)", "(?!...) : matches if <...> does NOT match next, but does not consume the string", ""),
+    ("(?<=...)", "(?<=...) : positive lookbehind assertion",
+     "matches if the current position is immediately preceded by a match for <...>"),
+    ("(?<!...)", "(?<!...) : negative lookbehind assertion",
+     "matches if the current position is NOT immediately preceded by a match for <...>"),
+]
+
+
+def _selection(edit):
+    if edit.hasSelectedText():
+        start = edit.selectionStart()
+        return start, start + len(edit.selectedText())
+    return edit.cursorPosition(), edit.cursorPosition()
+
+
+def _insert(edit, shortcut):
+    """find2 _insert: the shortcut replaces the selection and is selected."""
+    start, end = _selection(edit)
+    text = edit.text()
+    edit.setText(text[:start] + shortcut + text[end:])
+    edit.setFocus()
+    edit.setSelection(start, len(shortcut))
+
+
+def regex_insert_shortcut(edit, shortcut):
+    """find2 regex_insert_shortcut: a bounding shortcut ("(...)") wraps
+    the selection, or goes in with its "..." selected."""
+    at = shortcut.find("...")
+    if at < 0:
+        _insert(edit, shortcut)
+        return
+    start, end = _selection(edit)
+    selected = edit.text()[start:end]
+    if selected:
+        _insert(edit, shortcut.replace("...", selected, 1))
+    else:
+        _insert(edit, shortcut)
+        edit.setSelection(start + at, 3)
+
+
+def regex_escape(edit):
+    """find2 regex_escape: the selection escaped (and selected), else the
+    whole pattern (koFindService.regex_escape_string, re.escape)."""
+    start, end = _selection(edit)
+    if start != end:
+        escaped = re.escape(edit.text()[start:end])
+        text = edit.text()
+        edit.setText(text[:start] + escaped + text[end:])
+        edit.setFocus()
+        edit.setSelection(start, len(escaped))
+    else:
+        edit.setText(re.escape(edit.text()))
+        edit.setFocus()
 
 
 def _glyph_for(selector):
@@ -147,12 +236,15 @@ class FindFrame(QWidget):
         self._opt_multiline = GlyphCheckBox("opt-multiline", "Multiline")
         self._opt_multiline.setEnabled(False)  # multiline patterns: not supported yet
         self._opt_regex = GlyphCheckBox("opt-regex", "Regex")
+        self._pattern_shortcuts = self._regex_shortcuts_button()
+        self._opt_regex.toggled.connect(self._pattern_shortcuts.setVisible)
+        self._pattern_shortcuts.setVisible(False)
         find_options = QWidget()
         find_options.setObjectName("find-options")
         options_layout = QHBoxLayout(find_options)
         options_layout.setContentsMargins(0, 0, 0, 0)
         options_layout.setSpacing(0)
-        for widget in (self._opt_case, self._opt_word, self._opt_multiline, self._opt_regex):
+        for widget in (self._pattern_shortcuts, self._opt_case, self._opt_word, self._opt_multiline, self._opt_regex):
             options_layout.addWidget(widget)
 
         self._find_next_btn = _glyph_button("find-next-btn", "Find Next")
@@ -260,6 +352,36 @@ class FindFrame(QWidget):
         self._dirs_row = (self._dirs_label, self._subdirs, self._dirs_box, self._excludes_label, self._excludes)
         self._update_mode_ui()
         self._update_buttons_enabled()
+
+    def _regex_shortcuts_button(self):
+        """#pattern-shortcuts: shown while Regex is on (find2
+        _collapse_widget(pattern_btn, !opt_regex.checked))."""
+        from qtedit.run import RIGHT_ARROW
+        button = QToolButton()
+        button.setObjectName("pattern-shortcuts")
+        button.setToolTip("Regular Expression Shortcuts")
+        button.setIcon(icons.glyph(RIGHT_ARROW, 16))
+        button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        menu = QMenu(button)
+        menu.setToolTipsVisible(True)
+        for entry in REGEX_SHORTCUTS:
+            if entry is None:
+                menu.addSeparator()
+                continue
+            shortcut, label, tooltip = entry
+            action = menu.addAction(label)
+            if tooltip:
+                action.setToolTip(tooltip)
+            if shortcut is ESCAPE:
+                action.triggered.connect(lambda _c=False: regex_escape(self._pattern))
+            else:
+                action.triggered.connect(
+                    lambda _c=False, s=shortcut: regex_insert_shortcut(self._pattern, s))
+        button.setMenu(menu)
+        return button
 
     # --- public API used by the main window
 

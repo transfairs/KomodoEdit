@@ -137,3 +137,36 @@ class FindFrameTestCase(unittest.TestCase):
         self.frame.show_bar(search_in=SEARCH_DOCUMENT)
         self.assertTrue(self.frame._dirs_box.isHidden())
         self.assertFalse(self.frame._find_next_btn.isHidden())
+
+    def test_regex_shortcuts(self):
+        """#pattern-shortcuts: only with Regex on; inserts replace the
+        selection, bounding ones wrap it or select their '...'."""
+        button = self.frame._pattern_shortcuts
+        self.assertTrue(button.isHidden())
+        self.frame._opt_regex.setChecked(True)
+        self.assertFalse(button.isHidden())
+        actions = {a.text(): a for a in button.menu().actions() if not a.isSeparator()}
+        self.assertEqual(len(actions), 33)
+        pattern = self.frame._pattern
+        pattern.setText("ab")
+        pattern.setSelection(0, 1)
+        actions["(...) : group"].trigger()
+        self.assertEqual(pattern.text(), "(a)b")
+        self.assertEqual(pattern.selectedText(), "(a)")
+        pattern.setCursorPosition(4)
+        actions["(?:...) : non-grouping group"].trigger()
+        self.assertEqual(pattern.text(), "(a)b(?:...)")
+        self.assertEqual(pattern.selectedText(), "...")
+        actions["\\d : any decimal digit"].trigger()
+        self.assertEqual(pattern.text(), "(a)b(?:\\d)")
+        self.assertEqual(actions["\\d : any decimal digit"].toolTip(), "equivalent to [0-9]")
+        pattern.setText("a.b")
+        actions["escape regex special characters"].trigger()
+        self.assertEqual(pattern.text(), "a\\.b")
+        pattern.setText("x(y)")
+        pattern.setSelection(1, 3)
+        actions["escape regex special characters"].trigger()
+        self.assertEqual(pattern.text(), "x\\(y\\)")
+        self.assertEqual(pattern.selectedText(), "\\(y\\)")
+        self.frame._opt_regex.setChecked(False)
+        self.assertTrue(button.isHidden())
