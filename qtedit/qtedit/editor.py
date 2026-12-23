@@ -981,7 +981,8 @@ class CodeEditor(ScintillaEdit):
             if self.callTipActive():
                 self.callTipCancel()
             indentation.newline(self, self.indent_rules(), self._NEWLINE_STYLES[modifiers],
-                                self._prefs.get("editAutoIndentStyle") or "smart")
+                                self._prefs.get("editAutoIndentStyle") or "smart",
+                                continue_comments=modifiers == Qt.KeyboardModifier.ShiftModifier)
             self.scrollCaret()
             return
         if key == Qt.Key.Key_Backspace:

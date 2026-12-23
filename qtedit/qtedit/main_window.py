@@ -1252,12 +1252,13 @@ class MainWindow(QMainWindow):
 
         commands = {c: simple(c, m) for c, m in editor_keys.SIMPLE.items()}
 
-        def newline(style=None):
+        def newline(style=None, continue_comments=False):
             def run():
                 ed = editor()
                 if ed is not None:
                     indentation.newline(ed, ed.indent_rules(), style,
-                                        ed.prefs.get("editAutoIndentStyle") or "smart")
+                                        ed.prefs.get("editAutoIndentStyle") or "smart",
+                                        continue_comments)
                     ed.scrollCaret()
             return run
 
@@ -1295,7 +1296,7 @@ class MainWindow(QMainWindow):
             "cmd_killLine": Command(on(editor_keys.kill_line)),
             "cmd_backSmart": Command(back_smart),
             "cmd_newline": Command(newline()),
-            "cmd_newlineExtra": Command(newline()),
+            "cmd_newlineExtra": Command(newline(continue_comments=True)),
             "cmd_newlineBare": Command(newline("none")),
             "cmd_newlineSame": Command(newline("plain")),
             "cmd_newlinePrevious": Command(lambda: on(editor_keys.newline_previous, newline())()),

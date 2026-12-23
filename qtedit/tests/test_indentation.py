@@ -104,5 +104,50 @@ class IndentationTestCase(EditorKeysTestCase):
         self.assertEqual(self.type("Text", "  hello|", "\n"), "  hello\n  |")
 
 
+class CommentIndentationTestCase(EditorKeysTestCase):
+    """_inCommentIndent, _finishedBlockComment, _continuationLineIndent
+    and _analyzeLineCommentIndent."""
+
+    def shift_return(self, language, text):
+        self.editor.set_komodo_language(language)
+        self.editor.setText(text.replace("|", "", 1))
+        self.editor.gotoPos(len(text[:text.index("|")].encode("utf-8")))
+        QTest.keyClick(self.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        raw = self.editor.current_text().encode("utf-8")
+        pos = self.editor.currentPos()
+        return raw[:pos].decode() + "|" + raw[pos:].decode()
+
+    def test_block_comments_continue(self):
+        self.assertEqual(self.type("C++", "/* start|", "\n"), "/* start\n * |")
+        self.assertEqual(self.type("JavaScript", "    /**|", "\n"), "    /**\n     *|")
+        self.assertEqual(self.type("JavaScript", "/**\n * text|", "\n"), "/**\n * text\n * |")
+        self.assertEqual(self.type("CSS", "/* a|", "\n"), "/* a\n * |")
+        # Not closed yet, so not styled as a comment by Pygments.
+        self.assertEqual(self.type("JavaScript", "/**\n * one|", "\n"), "/**\n * one\n * |")
+        self.assertEqual(self.type("JavaScript", "s = '/*';|", "\n"), "s = '/*';\n|")
+
+    def test_after_a_block_comment(self):
+        self.assertEqual(self.type("JavaScript", "    /**\n     * x\n     */|", "\n"),
+                         "    /**\n     * x\n     */\n    |")
+        # A whole comment on one line is like a line comment.
+        self.assertEqual(self.type("C++", "  /* one */|", "\n"), "  /* one */\n  |")
+
+    def test_line_comments(self):
+        # Return keeps the indent, Shift+Return continues the comment.
+        self.assertEqual(self.type("Python", "    # note|", "\n"), "    # note\n    |")
+        self.assertEqual(self.shift_return("Python", "    # note|"), "    # note\n    # |")
+        self.assertEqual(self.shift_return("JavaScript", "x(); // why|"), "x(); // why\n     // |")
+        self.assertEqual(self.shift_return("Python", "### deep|"), "### deep\n### |")
+
+    def test_hanging_comments_end(self):
+        # A run of comments hanging off a code line: indent as after it.
+        text = "if (x) {   // one\n           // two|"
+        self.assertEqual(self.type("JavaScript", text, "\n"), text.replace("|", "") + "\n    |")
+
+    def test_continuation_lines(self):
+        self.assertEqual(self.type("Perl", "my $x = 1 + \\|", "\n"), "my $x = 1 + \\\n        |")
+        self.assertEqual(self.type("Perl", "  foo \\|", "\n"), "  foo \\\n  |")
+
+
 if __name__ == "__main__":
     unittest.main()

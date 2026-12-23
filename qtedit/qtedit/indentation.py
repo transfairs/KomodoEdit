@@ -23,8 +23,12 @@ Where Komodo asks the lexer whether a brace is an operator, qtedit's
 lexers only tell comments and strings apart from code, so a character
 counts when it is in neither. In UDL buffers the rules are those of the
 sub-language at the caret (HTML's in PHP markup); markup indents as in
-xml_indent.py. Not ported: comment continuation and block comment
-endings, keyword languages' block keywords (Ruby's "end").
+xml_indent.py. Comments (_inCommentIndent, _finishedBlockComment,
+_analyzeLineCommentIndent): qtedit's styles don't tell block comments
+from line comments, so a comment is a block comment when an unclosed
+block-comment start precedes the caret. Pygments doesn't style a block
+comment that isn't closed yet (the usual case while typing it), so an
+unclosed start outside strings counts as well.
 Scintilla positions are UTF-8 byte offsets; every character looked at
 here is ASCII, so byte-wise scanning is safe.
 """
@@ -80,6 +84,12 @@ def _text(ed, start, end):
     return ed.textRange(start, end)
 
 
+def _raw(ed, start, end):
+    """The bytes between two positions as a str of the same length
+    (latin-1), so indexes are positions, as in Komodo's byte strings."""
+    return ed.getBytes(start, end).data().decode("latin-1") if end > start else ""
+
+
 def _is_code(ed, pos):
     return ed.styleAt(pos) not in (COMMENT_STYLE, STRING_STYLE, REGEX_STYLE)
 
@@ -122,11 +132,263 @@ def _dedented(ed, width):
 
 # The analysis ---------------------------------------------------------------
 
+# _getCommentStyleRunsForLine's line types
+_RUN_CODE, _RUN_SPACE, _RUN_SPACE_COMMENT = 1, 2, 3
+# KoLanguageBase.assignmentRE
+_ASSIGNMENT_RE = re.compile(r"(.+?)(!=|<=|>=|<>|=|&=)(\s*)(.*)")
+_SINGLE_LINE_C_COMMENT_RE = re.compile(r"\s*/\*.*\*/\s*$")
+
+
+def comment_info(rules):
+    """The language's commentDelimiterInfo, or {}."""
+    from qtedit.editor_commands import comment_delimiters
+    return comment_delimiters([rules.get("name")]) or {}
+
+
 class _Analysis:
-    def __init__(self, ed, rules):
+    def __init__(self, ed, rules, continue_comments=False):
         self.ed = ed
         self.rules = rules
         self.original_pos = ed.currentPos()
+        self.continue_comments = continue_comments
+        self.comments = comment_info(rules)
+
+    # --- comments
+
+    def unclosed_block_start(self, pos, styled=True):
+        """The position of the unclosed block-comment start before
+        `pos`, or -1. styled: it must be in a comment; else (unstyled
+        text) anywhere but in a string."""
+        ed = self.ed
+        text = _raw(ed, max(0, pos - 20000), pos)
+        offset = pos - len(text)
+        best = -1
+
+        def counts(found):
+            style = ed.styleAt(offset + found)
+            return style == COMMENT_STYLE if styled else style not in (STRING_STYLE, REGEX_STYLE)
+        for start, end in self.comments.get("block") or ():
+            found = text.rfind(start)
+            while found != -1 and not counts(found):
+                found = text.rfind(start, 0, found)
+            if found != -1 and text.find(end, found + len(start)) == -1:
+                best = max(best, found)
+        return -1 if best == -1 else offset + best
+
+    def in_block_comment(self, pos):
+        """Whether the comment before `pos` is a block comment."""
+        return self.unclosed_block_start(pos) != -1
+
+    def find_comment_start(self, line_start, line_end, cur_line, markers):
+        """_findCommentStart: (marker, index in the line) of the first
+        comment that starts on the line with one of `markers`."""
+        ed = self.ed
+        for pos in range(line_start, line_end):
+            if ed.styleAt(pos) == COMMENT_STYLE and (pos == 0 or ed.styleAt(pos - 1) != COMMENT_STYLE):
+                index = pos - line_start
+                for marker in markers:
+                    if cur_line[index:index + len(marker)] == marker:
+                        return marker, index
+        return markers[0], -1
+
+    def block_comment_on_single_line(self, marker, cur_line, comment_start):
+        """_blockCommentOnSingleLineIndent."""
+        if marker == "/*":
+            return cur_line[:comment_start] if _SINGLE_LINE_C_COMMENT_RE.match(cur_line) else None
+        ends = [pair[1] for pair in self.comments.get("block") or () if pair[0] == marker]
+        if not ends:
+            return None
+        pattern = re.compile(r"\s*" + re.escape(marker) + ".*" + re.escape(ends[0]) + r"\s*$")
+        return cur_line[:comment_start] if pattern.match(cur_line) else None
+
+    def in_comment_indent(self, pos):
+        """_inCommentIndent: (block comment indent, line comment indent),
+        either None."""
+        ed, info = self.ed, self.comments
+        if pos == 0:
+            return None, None
+        unstyled_start = -1
+        if ed.styleAt(pos - 1) != COMMENT_STYLE:
+            if ed.styleAt(pos - 1) in (STRING_STYLE, REGEX_STYLE) or not info.get("block"):
+                return None, None
+            unstyled_start = self.unclosed_block_start(pos, styled=False)
+            if unstyled_start == -1:
+                return None, None
+        if unstyled_start != -1 or (info.get("block") and self.in_block_comment(pos)):
+            kind = "block"
+            ends = [pair[1] for pair in info["block"]]
+            last = _raw(ed, max(0, pos - max(len(e) for e in ends)), pos)
+            if any(last.endswith(e) for e in ends):
+                return None, None
+            markers = [pair[0] for pair in info["block"]]
+        else:
+            kind = "line"
+            if not info.get("line"):
+                return None, None
+            markers = list(info["line"])
+        line = ed.lineFromPosition(pos)
+        line_start, line_end = ed.positionFromLine(line), ed.lineEndPosition(line)
+        cur_line = _raw(ed, line_start, line_end)
+        marker, comment_start = self.find_comment_start(line_start, line_end, cur_line, markers)
+        if unstyled_start >= line_start:
+            comment_start = unstyled_start - line_start
+            marker = next(m for m in markers if cur_line.startswith(m, comment_start))
+        if kind == "block":
+            if comment_start == -1:
+                if info.get("line"):
+                    kind = "line"
+                    marker = info["line"][0]
+                    if marker:
+                        comment_start = cur_line.find(marker)
+                elif pos < ed.length() and ed.styleAt(pos) != COMMENT_STYLE:
+                    return None, None  # CSS: the comment ended with the line
+                elif pos == ed.length():
+                    if any(cur_line.endswith(pair[1]) for pair in info["block"]):
+                        return None, None
+            else:
+                indent = self.block_comment_on_single_line(marker, cur_line, comment_start)
+                if indent is not None:
+                    return indent, None
+        markup = info.get("markup", "")
+        duplicate = " \t" + markup
+        if comment_start == -1:
+            # Not started on this line: repeat the markup in front.
+            if not markup:
+                return None, None
+            indent = ""
+            for char in _raw(ed, line_start, pos):
+                if char not in duplicate:
+                    break
+                indent += char
+            return (None, indent) if kind == "line" else (indent, None)
+        rest = cur_line[comment_start + len(marker):]
+        width = len(cur_line[:comment_start].expandtabs(ed.tabWidth()))
+        add_markup = False
+        if kind == "line":
+            if not self.continue_comments:
+                return None, None
+            indent = make_indent(ed, width) + marker
+        else:
+            indent = make_indent(ed, width) + (len(marker) - len(markup)) * " "
+            if markup and not rest.startswith(markup):
+                add_markup = True
+        if rest.startswith(marker):
+            while rest.startswith(marker):
+                indent += marker if kind == "line" else (len(marker) - len(markup)) * " "
+                rest = rest[len(marker):]
+        elif add_markup:
+            indent += markup  # bug 84868: /* comments too, not only /**
+        if rest[:1] and rest[:1] in duplicate:
+            indent += rest[:1]
+            rest = rest[1:]
+        ignore_markup = True
+        for char in rest:
+            if char in " \t":
+                indent += char
+                ignore_markup = False
+            elif char in markup and ignore_markup:
+                pass
+            else:
+                break
+        return (None, indent) if kind == "line" else (indent, None)
+
+    def finished_block_comment(self, pos):
+        """_finishedBlockComment: after a line that closes a block comment,
+        the indent of the line the comment started on."""
+        ed = self.ed
+        line_start = ed.positionFromLine(ed.lineFromPosition(pos))
+        data = _raw(ed, line_start, pos)
+        p = pos
+        while p > line_start:
+            p -= 1
+            if data[p - line_start] in " \t":
+                continue
+            if ed.styleAt(p) != COMMENT_STYLE:
+                return None
+            break
+        rel = p - line_start + 1
+        for start, end in self.comments.get("block") or ():
+            if rel >= len(end) and data[rel - len(end):rel] == end:
+                block_start = start
+                break
+        else:
+            return None
+        text = _raw(ed, 0, p)
+        found = text.rfind(block_start)
+        if found == -1:
+            return None
+        return make_indent(ed, indent_width_for_line(ed, ed.lineFromPosition(found)))
+
+    def continuation_line_indent(self, pos):
+        """_continuationLineIndent: after a line ending in a backslash."""
+        ed = self.ed
+        line = ed.lineFromPosition(pos)
+        cur_line = _text(ed, ed.positionFromLine(line), pos)
+        if not cur_line.rstrip().endswith("\\"):
+            return None
+        if line:
+            previous = _text(ed, ed.positionFromLine(line - 1), ed.lineEndPosition(line - 1))
+            if previous.rstrip().endswith("\\"):
+                return make_indent(ed, indent_width_for_line(ed, line))
+        match = _ASSIGNMENT_RE.match(cur_line)
+        if match is None:
+            return make_indent(ed, indent_width_for_line(ed, line))
+        return make_indent(ed, len(match.group(1)) + len(match.group(2)) + len(match.group(3)))
+
+    def comment_style_runs(self, line, end=None):
+        """_getCommentStyleRunsForLine: (type, leading blanks, code,
+        trailing comment)."""
+        ed = self.ed
+        start = ed.positionFromLine(line)
+        end = ed.lineEndPosition(line) if end is None else end
+        text = _raw(ed, start, end)
+        if not text:
+            return (_RUN_SPACE, 0, 0, 0)
+        styles = [ed.styleAt(p) for p in range(start, end)]
+        limit = len(styles)
+        if styles[0] == COMMENT_STYLE:
+            return (_RUN_SPACE_COMMENT, 0, 0, limit)
+        index = 0
+        while index < limit and styles[index] in DEFAULT_STYLES and text[index] in " \t":
+            index += 1
+        if index == limit:
+            return (_RUN_SPACE, limit, 0, 0)
+        if styles[index] == COMMENT_STYLE:
+            return (_RUN_SPACE_COMMENT, index, 0, limit - index)
+        last = limit
+        while styles[last - 1] == COMMENT_STYLE:
+            last -= 1
+        return (_RUN_CODE, index, last - index, limit - last)
+
+    def line_comment_indent(self, line, pos):
+        """_analyzeLineCommentIndent: a run of hanging comments after code
+        ends; indent as after the code line that started them."""
+        ed = self.ed
+        current = self.comment_style_runs(line, pos)
+        if current[0] != _RUN_SPACE_COMMENT or current[1] == 0:
+            return None
+        for previous_line in range(line - 1, -1, -1):
+            previous = self.comment_style_runs(previous_line)
+            if previous[0] == _RUN_SPACE:
+                continue
+            if previous[0] == _RUN_SPACE_COMMENT:
+                if current[1] != previous[1]:
+                    return None
+            elif previous[3] == 0:
+                return None
+            elif previous[1] + previous[2] != current[1]:
+                return None
+            else:
+                caret, anchor = ed.currentPos(), ed.anchor()
+                end = ed.lineEndPosition(previous_line)
+                ed.setCurrentPos(end)
+                ed.setAnchor(end)
+                try:
+                    return _Analysis(ed, self.rules).smart_brace_indent()
+                finally:
+                    ed.setCurrentPos(caret)
+                    ed.setAnchor(anchor)
+        return None
 
     def skip_over_parenthetical(self, pos):
         """_skipOverParentheticalStatement: from just after a closing
@@ -254,6 +516,11 @@ class _Analysis:
         (dedent) or the indent string."""
         if self.ed.column(pos) == 0:
             return None
+        block_indent, line_indent = self.in_comment_indent(pos)
+        if block_indent is not None:
+            return block_indent
+        if self.continue_comments and line_indent is not None:
+            return line_indent
         prefs = getattr(self.ed, "prefs", None)
         if prefs is not None and prefs.get("indentStringsAfterParens") and self.at_opening_string(pos):
             return 1  # bug 85020: after an opener and a string's opening quote
@@ -266,7 +533,21 @@ class _Analysis:
         indent = self.should_line_up(pos)
         if indent is not None:
             return indent
-        return self.indenting_or_dedenting_statement(pos)
+        if self.comments.get("block"):
+            indent = self.finished_block_comment(pos)
+            if indent is not None:
+                return indent
+        indent = self.continuation_line_indent(pos)
+        if indent is not None:
+            return indent
+        if line_indent is not None:
+            return line_indent
+        indent = self.indenting_or_dedenting_statement(pos)
+        if indent is not None:
+            return indent
+        if self.comments.get("line") and not self.continue_comments:
+            return self.line_comment_indent(self.ed.lineFromPosition(pos), pos)
+        return None
 
     def at_opening_string(self, pos):
         """_atOpeningStringDelimiter."""
@@ -302,12 +583,19 @@ class _Analysis:
         return analysis
 
 
-def compute_indent(ed, rules, style):
+def compute_indent(ed, rules, style, continue_comments=False):
     """KoLanguageBase._computeIndent: the indent for a new line at the
-    caret, or None for none."""
+    caret, or None for none. continue_comments (cmd_newlineExtra) also
+    continues line comments."""
+    analysis = _Analysis(ed, rules, continue_comments)
+    pos = ed.currentPos()
+    if continue_comments and pos and ed.styleAt(ed.positionBefore(pos)) == COMMENT_STYLE:
+        # bug 98467: comments first, in any language
+        indent = analysis.smart_brace_indent()
+        if indent:
+            return indent
     if style == "none":
         return ""
-    analysis = _Analysis(ed, rules)
     if style == "plain":
         return analysis.plain_indent()
     kind = rules["supportsSmartIndent"]
@@ -356,10 +644,10 @@ def dedent_on_colon(ed):
 _SCI_EOL = {0: "\r\n", 1: "\r", 2: "\n"}
 
 
-def newline(ed, rules, style=None, auto_style="smart"):
+def newline(ed, rules, style=None, auto_style="smart", continue_comments=False):
     """_do_cmd_newline. `style` None means the editAutoIndentStyle pref
     (`auto_style`); cmd_newlineBare passes "none", cmd_newlineSame
-    "plain"."""
+    "plain", cmd_newlineExtra continue_comments."""
     allow_extra_newline = True
     if style is None:
         style = auto_style
@@ -367,7 +655,7 @@ def newline(ed, rules, style=None, auto_style="smart"):
         allow_extra_newline = style != "plain"
     ed.beginUndoAction()
     try:
-        indent = compute_indent(ed, rules, style)
+        indent = "" if style == "none" else compute_indent(ed, rules, style, continue_comments)
         line = ed.lineFromPosition(ed.currentPos())
         line_start = ed.positionFromLine(line)
         matched_pos = None
