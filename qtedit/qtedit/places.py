@@ -10,8 +10,7 @@ layout: places_panel.xul with `places.multiple_project_view` off.
   splitter, over the projects tree (project_places_SPV.js: the current
   project with its contents, then the recent projects).
 
-What is not ported yet: remote places, custom views (Manage Views...),
-undo of tree operations, and most of the tree's context
+What is not ported yet: remote places, undo of tree operations, and most of the tree's context
 menu (compare, templates, cut/copy/paste, find/replace).
 """
 import fnmatch
@@ -27,7 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFileSystemModel,
                                QSizePolicy, QSplitter, QSplitterHandle, QStyle, QStyledItemDelegate,
                                QToolButton, QTreeView, QVBoxLayout, QWidget)
 
-from qtedit import icons
+from qtedit import icons, place_views
 from qtedit.file_associations import suggest_language_for_file
 from qtedit.skin import qss
 from qtedit.skin.css import komodo_stylesheet, load_colors
@@ -57,6 +56,7 @@ DEFAULT_INCLUDES = ""
 VIEW_DEFAULT = "default"
 VIEW_CURRENT_PROJECT = "currentProject"
 VIEW_ALL = "all"
+VIEW_CUSTOM_PREFIX = "custom:"  # then the custom view's name
 
 # koIPlaceTreeView.SORT_DIRECTION_NAME_*
 SORT_NATURAL = 1
@@ -82,6 +82,7 @@ LABELS = {
     "sortNatural": "Sort Natural",
     "sortAscending": "Sort Ascending",
     "sortDescending": "Sort Descending",
+    "manageViews": "Manage Views...",
     "projects": "Projects",
     "toolsTooltip": "Directory-related functions",
     "projectToolsTooltip": "Project-related functions",
@@ -705,7 +706,10 @@ class PlacesPanel(QWidget):
         self._prefs = prefs
         self._place = None
         self.history = PlaceHistory()
-        self.project = None  # set by the main window: has .base_dir
+        self._project = None
+        # Set by the main window: the current project's prefs (get/set,
+        # falling back to the global ones), or None.
+        self.project_prefs = lambda: None
 
         # #placesToolbar
         toolbar, toolbar_layout = status_toolbar("placesToolbar", PLACES_TOOLBAR_CONTENT)
@@ -799,14 +803,103 @@ class PlacesPanel(QWidget):
         self.tree.delegate.INDENT = KoTreeDelegate.INDENT if show else 10
         self.tree.viewport().update()
 
+    @property
+    def project(self):
+        """The current project (has .base_dir), set by the main window."""
+        return self._project
+
+    @project.setter
+    def project(self, project):
+        changed = project is not self._project
+        self._project = project
+        if changed and self._prefs.get(VIEW_PREF) == VIEW_CURRENT_PROJECT:
+            self._apply_view()
+
+    def _filters(self):
+        return place_views.stored_filters(self._prefs, DEFAULT_EXCLUDES, DEFAULT_INCLUDES)
+
+    def _project_filter(self):
+        prefs = self.project_prefs() if self._project is not None else None
+        if prefs is None:
+            return None
+        return {"exclude_matches": prefs.get("import_exclude_matches") or "",
+                "include_matches": prefs.get("import_include_matches") or ""}
+
     def _apply_view(self):
+        """placeView_updateView: the view's filters; an unknown view, or
+        the current project's without a project, is the default one."""
         view = self._prefs.get(VIEW_PREF) or VIEW_DEFAULT
         if view == VIEW_ALL:
             self.filter_model.set_filters("", "")
-        else:
-            # A project's own import_exclude_matches would go here for
-            # VIEW_CURRENT_PROJECT; qtedit projects don't carry prefs yet.
-            self.filter_model.set_filters(DEFAULT_EXCLUDES, DEFAULT_INCLUDES)
+            return
+        value = None
+        if view == VIEW_CURRENT_PROJECT:
+            value = self._project_filter()
+        elif isinstance(view, str) and view.startswith(VIEW_CUSTOM_PREFIX):
+            value = self._filters().get(view[len(VIEW_CUSTOM_PREFIX):])
+        if value is None:
+            value = self._filters()[place_views.DEFAULT_NAME]
+        self.filter_model.set_filters(value["exclude_matches"], value["include_matches"])
+
+    def current_view_name(self):
+        """_getCurrentFilterPrefName, as a filter name."""
+        view = self._prefs.get(VIEW_PREF) or VIEW_DEFAULT
+        if view == VIEW_ALL:
+            return place_views.VIEW_ALL_NAME
+        if view == VIEW_CURRENT_PROJECT and self._project is not None:
+            return place_views.CURRENT_PROJECT_NAME
+        if isinstance(view, str) and view.startswith(VIEW_CUSTOM_PREFIX):
+            name = view[len(VIEW_CUSTOM_PREFIX):]
+            if name in self._filters():
+                return name
+        return place_views.DEFAULT_NAME
+
+    def select_view_name(self, name):
+        """placeView_updateView by filter name."""
+        view = {place_views.DEFAULT_NAME: VIEW_DEFAULT,
+                place_views.VIEW_ALL_NAME: VIEW_ALL,
+                place_views.CURRENT_PROJECT_NAME: VIEW_CURRENT_PROJECT}.get(name)
+        self._set_view(view or VIEW_CUSTOM_PREFIX + name)
+
+    def manage_views(self):
+        """cmd_placeView_customView: placeView_customView."""
+        filters = self._filters()
+        values = {place_views.DEFAULT_NAME: dict(filters[place_views.DEFAULT_NAME], readonly=False),
+                  place_views.VIEW_ALL_NAME: {"exclude_matches": "", "include_matches": "",
+                                              "readonly": True}}
+        project_filter = self._project_filter()
+        if project_filter is not None:
+            values[place_views.CURRENT_PROJECT_NAME] = dict(project_filter, readonly=False)
+        for name in place_views.custom_names(self._prefs):
+            values[name] = dict(filters[name], readonly=False)
+        current = self.current_view_name()
+        dialog = place_views.ManageViewsDialog(self._prefs, values, current, self)
+        try:
+            if dialog.exec() != dialog.DialogCode.Accepted:
+                return False
+            self.apply_view_changes(dialog.saves(), dialog.deleted)
+            if dialog.saves() or dialog.deleted or dialog.current_name != current:
+                self.select_view_name(dialog.current_name)
+            return True
+        finally:
+            dialog.deleteLater()
+
+    def apply_view_changes(self, saves, deleted):
+        """manageViewFilters.js wrap_OK: store the changed filters (the
+        current project's in the project) and drop the deleted ones."""
+        stored = self._prefs.get(place_views.FILTERS_PREF)
+        stored = dict(stored) if isinstance(stored, dict) else {}
+        for name, (excludes, includes) in saves.items():
+            if name == place_views.CURRENT_PROJECT_NAME:
+                prefs = self.project_prefs()
+                if prefs is not None:
+                    prefs.set("import_exclude_matches", excludes)
+                    prefs.set("import_include_matches", includes)
+            elif name != place_views.VIEW_ALL_NAME:
+                stored[name] = {"exclude_matches": excludes, "include_matches": includes}
+        for name in deleted:
+            stored.pop(name, None)
+        self._prefs.set(place_views.FILTERS_PREF, stored)
 
     def _save_subpanel_height(self, *_args):
         sizes = self.splitter.sizes()
@@ -966,6 +1059,15 @@ class PlacesPanel(QWidget):
             if key == VIEW_CURRENT_PROJECT:
                 action.setEnabled(self.project is not None)
             action.triggered.connect(lambda _c=False, k=key: self._set_view(k))
+        customs = place_views.custom_names(self._prefs)
+        if customs:
+            # updateFilterViewMenu: popup_parent_directories:sep:customViews
+            menu.addSeparator()
+        for name in customs:
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(view == VIEW_CUSTOM_PREFIX + name)
+            action.triggered.connect(lambda _c=False, k=VIEW_CUSTOM_PREFIX + name: self._set_view(k))
         menu.addSeparator()
         sort_menu = menu.addMenu(LABELS["sort"])
         for direction, label in ((SORT_NATURAL, LABELS["sortNatural"]),
@@ -975,6 +1077,7 @@ class PlacesPanel(QWidget):
             action.setCheckable(True)
             action.setChecked(self.filter_model.direction() == direction)
             action.triggered.connect(lambda _c=False, d=direction: self._set_sort(d))
+        menu.addAction(LABELS["manageViews"]).triggered.connect(self.manage_views)
 
     def _toggle_icons(self, show):
         self._prefs.set(SHOW_ICONS_PREF, show)

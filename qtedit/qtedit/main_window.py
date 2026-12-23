@@ -1149,6 +1149,7 @@ class MainWindow(QMainWindow):
                 lambda: places()._set_view(places_module.VIEW_CURRENT_PROJECT),
                 enabled=lambda: self._project is not None),
             "cmd_placeView_viewAll": Command(lambda: places()._set_view(places_module.VIEW_ALL)),
+            "cmd_placeView_customView": Command(lambda: places().manage_views()),
             "cmd_placeView_sortNatural": Command(lambda: places()._set_sort(places_module.SORT_NATURAL)),
             "cmd_placeView_sortAscending": Command(lambda: places()._set_sort(places_module.SORT_ASCENDING)),
             "cmd_placeView_sortDescending": Command(lambda: places()._set_sort(places_module.SORT_DESCENDING)),
@@ -2292,6 +2293,7 @@ class MainWindow(QMainWindow):
         self._places_undo = None  # (from, to) of the last move in Places
         prefs = get_global_prefs()
         self._places = PlacesPanel(prefs)
+        self._places.project_prefs = lambda: getattr(self, "_project_prefs", None)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
         self._places.tree.files_dropped.connect(self.places_drop)
