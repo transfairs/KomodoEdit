@@ -67,7 +67,7 @@ from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeE
                            language_for_file, language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
-from qtedit.menus import Command, MenuBuilder, add_window_shortcut
+from qtedit.menus import Command, MenuBuilder, add_window_shortcut, load_menus
 from qtedit import mru
 from qtedit import koextgen, project_templates
 from qtedit.console_pane import ConsolePane
@@ -86,7 +86,7 @@ from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
 from qtedit.dialogs import (SaveModifiedDialog, alert, custom_buttons, prompt, select_from_list, yes_no,
                             yes_no_cancel)
 from qtedit.statusbar import CLASSIC_PREF as CLASSIC_STATUSBAR_PREF, EditorStatusBar, file_icon
-from qtedit import vcs
+from qtedit import scc, vcs
 from qtedit.vcs_dock import VCSPanel
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
 from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
@@ -448,7 +448,8 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), extra_menus=[("View", debugger_controller.MENU)])
+        self._menu_builder.build(self.menuBar(), scc.insert_menu(load_menus()),
+                                 extra_menus=[("View", debugger_controller.MENU)])
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
             templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
@@ -917,6 +918,7 @@ class MainWindow(QMainWindow):
         }
         # Komodo IDE's debugger (cmd_dbg*).
         self._commands.update(self.debugger().commands())
+        self._commands.update(self.source_control().commands())
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
         for number in range(10):
@@ -1767,6 +1769,12 @@ class MainWindow(QMainWindow):
             if self._vcs_panel is None or self._vcs_panel.base_dir != self._project.base_dir:
                 self._vcs_panel = VCSPanel(self._project.base_dir, self)
                 self._vcs_panel.diff_requested.connect(self._show_diff)
+                scc_ = self.source_control()
+                root = vcs.repo_root(self._project.base_dir) or self._project.base_dir
+                self._vcs_panel.branches_requested.connect(lambda r=root: scc_.branches(r))
+                self._vcs_panel.conflict_requested.connect(lambda rel, r=root: scc_.open_conflict(r, rel))
+                self._vcs_panel.abort_merge_requested.connect(lambda r=root: scc_.abort_merge(r))
+                self._vcs_panel.committed.connect(scc_.refresh_blames)
                 self.pane_with("scc-widget").set_widget("scc-widget", self._vcs_panel)
             else:
                 self._vcs_panel.refresh()
@@ -1786,6 +1794,12 @@ class MainWindow(QMainWindow):
         self._connect_diff_window(window)
         window.show()
         return window
+
+    def source_control(self):
+        """This window's File > Source Control (scc.py)."""
+        if getattr(self, "_scc", None) is None:
+            self._scc = scc.SourceControl(self)
+        return self._scc
 
     def debugger(self):
         """This window's DebugController (debugger/controller.py)."""
@@ -2016,7 +2030,10 @@ class MainWindow(QMainWindow):
         )
         if not in_selection:
             editor.gotoPos(position)
-        menu = self._menu_builder.context_menu("editorContextMenu", self)
+        insert = []
+        if editor.filepath and vcs.repo_root(editor.filepath):
+            insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
+        menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
         menu.exec(editor.viewport().mapToGlobal(pos))
         menu.deleteLater()
 

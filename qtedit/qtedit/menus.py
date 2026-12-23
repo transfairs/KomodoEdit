@@ -144,14 +144,19 @@ class MenuBuilder:
         self._fill(menu, node["children"])
         return menu
 
-    def context_menu(self, popup_id, parent):
+    def context_menu(self, popup_id, parent, insert=()):
         """A context menu (tabContextMenu) from the snapshot, with the
-        enabled and checked states of the moment."""
+        enabled and checked states of the moment. insert: [(id, node)]
+        puts node after the item with that id (Komodo IDE's items)."""
         menu = QMenu(parent)
         menu.setObjectName(popup_id)
         builder = MenuBuilder(parent, self._commands, self._dynamic, self._keys)
         builder._window_shortcuts = False
-        builder._fill(menu, load_context_menu(popup_id))
+        nodes = []
+        for node in load_context_menu(popup_id):
+            nodes.append(node)
+            nodes.extend(extra for anchor, extra in insert if anchor == node.get("id"))
+        builder._fill(menu, nodes)
         builder._refresh_all(menu)
         return menu
 
