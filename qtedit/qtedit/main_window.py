@@ -3,8 +3,10 @@ import re
 import shutil
 import tempfile
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 
-from PySide6.QtCore import QEvent, QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QFile, QMimeData, QModelIndex, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPixmap,
                            QStandardItem, QStandardItemModel)
 from pyside6_scintilla import Scintilla
@@ -23,7 +25,6 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTabBar,
     QToolButton,
-    QTreeView,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -97,9 +98,15 @@ from qtedit.workspace import LAYOUT_PREFS, TYPE_HORIZONTAL, TYPE_ICONS, Floating
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
 from qtedit.toolbox.macro_dialog import MacroPropertiesDialog
+from qtedit.toolbox import operations as toolbox_ops
+from qtedit.toolbox.panel import ToolboxPanel
+from qtedit.toolbox.properties_dialog import ToolPropertiesDialog
 from qtedit.toolbox.tree_model import (
     FOLDER_PATH_ROLE,
+    KIND_ROLE as TOOLBOX_KIND_ROLE,
+    PATH_ROLE as TOOLBOX_PATH_ROLE,
     TOOLBOX_ITEM_ROLE,
+    TOOLBOX_ROW_ROLE,
     build_toolbox_model,
 )
 
@@ -1091,6 +1098,9 @@ class MainWindow(QMainWindow):
             self._on_editor(html_relocator.relocate, lambda message: self.status_bar.showMessage(message, 5000)),
             enabled=lambda: hasattr(editor(), "udl_style_at"))
         self._commands["cmd_viewToolbox"] = Command(lambda: self.toggle_tab("toolbox2viewbox"))
+        # toolboxManager.p.js: the selected tools into a zip file.
+        self._commands["cmd_toolboxExportPackage"] = Command(
+            lambda: self.toolbox_export_zip(), enabled=lambda: bool(self._toolbox_selection()))
         self._commands["cmd_createMappedURI"] = Command(self.create_mapped_uri, enabled=has_file)
         self._commands["cmd_makeSnippetFromSelection"] = Command(self.make_snippet_from_selection,
                                                                  enabled=has_selection)
@@ -3952,8 +3962,9 @@ class MainWindow(QMainWindow):
         self._abbreviations = abbrev.Abbreviations(self._abbreviation_trees)
         self._session_path = os.path.join(config_dir, session.FILENAME)
 
-        self._toolbox_view = QTreeView()
-        self._toolbox_view.setHeaderHidden(True)
+        self._toolbox_panel = ToolboxPanel(get_global_prefs(), self._fill_toolbox_cog_menu)
+        self._toolbox_panel.changed.connect(self._refresh_toolbox)
+        self._toolbox_view = self._toolbox_panel.view
         self._toolbox_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._toolbox_view.customContextMenuRequested.connect(
             self._show_toolbox_context_menu
@@ -3961,7 +3972,7 @@ class MainWindow(QMainWindow):
         self._toolbox_view.doubleClicked.connect(self._on_toolbox_double_clicked)
         self._refresh_toolbox()
 
-        self.right_pane.add_widget("toolbox2viewbox", "Toolbox", self._toolbox_view)
+        self.right_pane.add_widget("toolbox2viewbox", "Toolbox", self._toolbox_panel)
 
         self._run_pane = run.RunOutputPane()
         self.bottom_pane.add_widget("runoutput-desc-tabpanel", "Command Output", self._run_pane)
@@ -3991,9 +4002,30 @@ class MainWindow(QMainWindow):
                 tools = os.path.join(project.base_dir, ".komodotools")
                 os.makedirs(tools, exist_ok=True)
                 project_toolbox_root.append((project.name, tools))
-        self._toolbox_view.setModel(
-            build_toolbox_model(self._toolbox_root, project_toolbox_root)
-        )
+        view = self._toolbox_view
+        old = view.model()
+        expanded = set()
+        if old is not None:
+            def visit(parent):
+                for row in range(old.rowCount(parent)):
+                    index = old.index(row, 0, parent)
+                    if view.isExpanded(index):
+                        expanded.add(index.data(TOOLBOX_PATH_ROLE))
+                        visit(index)
+            visit(QModelIndex())
+        panel = self._toolbox_panel
+        self._toolbox_panel.set_model(build_toolbox_model(
+            self._toolbox_root, project_toolbox_root, panel.sort_direction(), panel.pattern()))
+        if expanded and not panel.pattern():
+            model = view.model()
+
+            def reopen(parent):
+                for row in range(model.rowCount(parent)):
+                    index = model.index(row, 0, parent)
+                    if index.data(TOOLBOX_PATH_ROLE) in expanded:
+                        view.expand(index)
+                        reopen(index)
+            reopen(QModelIndex())
         self._abbreviations.invalidate()
         self._trigger_trees = None  # call_hooked_macros scans again
 
@@ -4057,6 +4089,8 @@ class MainWindow(QMainWindow):
             self._use_template(item)
         elif item.type == toolbox_model.FOLDER_TEMPLATE:
             self.use_folder_template(item)
+        elif item.type == toolbox_model.URL:
+            hyperlinks.open_url(item.value.strip())  # invoke_openURLInBrowser
 
     def _insert_snippet(self, item):
         """peSnippet.js snippetInsert."""
@@ -4238,44 +4272,433 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         return path
 
+    # The Toolbox (toolbox2Context, toolbox2-cog-popup, toolbox2_command.p.js)
+
+    def _toolbox_selection(self):
+        """The selected rows' indexes, outermost only (rootsOnly)."""
+        view = self._toolbox_view
+        rows = [i for i in view.selectionModel().selectedRows(0)] if view.selectionModel() else []
+        paths = {i.data(TOOLBOX_PATH_ROLE) for i in rows}
+
+        def has_selected_parent(index):
+            parent = index.parent()
+            while parent.isValid():
+                if parent.data(TOOLBOX_PATH_ROLE) in paths:
+                    return True
+                parent = parent.parent()
+            return False
+        return [i for i in rows if not has_selected_parent(i)]
+
+    def _toolbox_type(self, index):
+        """get_toolType: "standardToolbox" below the rows."""
+        if index is None or not index.isValid():
+            return "standardToolbox"
+        return index.data(TOOLBOX_KIND_ROLE) or "folder"
+
+    def _toolbox_target(self, index):
+        """The folder new and pasted tools go to: the clicked container,
+        a clicked tool's folder, the standard toolbox below the rows."""
+        if index is None or not index.isValid():
+            return self._toolbox_root
+        return index.data(FOLDER_PATH_ROLE) or self._toolbox_root
+
     def _show_toolbox_context_menu(self, pos):
         index = self._toolbox_view.indexAt(pos)
-        if index.isValid():
-            item = index.data(TOOLBOX_ITEM_ROLE)
-            target_folder = index.data(FOLDER_PATH_ROLE)
-            delete_path = item.path if item is not None else target_folder
-        else:
-            target_folder = self._toolbox_root
-            delete_path = None
-
+        if not index.isValid():
+            self._toolbox_view.clearSelection()
         menu = QMenu(self)
-        menu.addAction(icons.svg_icon("snippet.svg"), "New Snippet...").triggered.connect(
-            lambda: self._create_toolbox_item(target_folder, toolbox_model.SNIPPET)
-        )
-        menu.addAction(icons.svg_icon("command.svg"), "New Command...").triggered.connect(
-            lambda: self._create_toolbox_item(target_folder, toolbox_model.COMMAND)
-        )
-        menu.addAction(icons.icon("folder-plus"), "New Folder...").triggered.connect(
-            lambda: self._create_toolbox_folder(target_folder)
-        )
-        menu.addAction(icons.svg_icon("folder_template.svg"), "New Folder Template...").triggered.connect(
-            lambda: self.add_folder_template(target_folder))
-        menu.addSeparator()
-        edit_item = index.data(TOOLBOX_ITEM_ROLE) if index.isValid() else None
-        edit_action = menu.addAction(icons.icon("pencil-square"), "Edit...")
-        edit_action.setEnabled(edit_item is not None)
-        edit_action.triggered.connect(lambda: self._edit_toolbox_item(edit_item))
-        if edit_item is not None and edit_item.type == toolbox_model.MACRO and edit_item.path.endswith(
-                toolbox_model.ITEM_EXTENSION):
-            menu.addAction("Properties...").triggered.connect(lambda: self._edit_macro_properties(edit_item))
-        delete_action = menu.addAction(icons.icon("trash"), "Delete")
-        delete_action.setEnabled(delete_path is not None)
-        delete_action.triggered.connect(lambda: self._delete_toolbox_entry(delete_path))
-        menu.addSeparator()
-        menu.addAction(icons.icon("refresh"), "Refresh").triggered.connect(
-            self._refresh_toolbox
-        )
+        self._fill_toolbox_context_menu(menu, index if index.isValid() else None)
         menu.exec(self._toolbox_view.viewport().mapToGlobal(pos))
+
+    def _fill_toolbox_context_menu(self, menu, index):
+        """toolbox2Context, through processMenu: hideUnless / hideIf the
+        clicked row's tool type, disabled for several selected rows (or
+        ones from different folders) where Komodo does."""
+        kind = self._toolbox_type(index)
+        selection = self._toolbox_selection() if index is not None else []
+        if index is not None and index not in selection:
+            selection = [index]
+        multiple = len(selection) > 1
+        ragged = multiple and len({i.parent() for i in selection}) > 1
+        item = index.data(TOOLBOX_ITEM_ROLE) if index is not None else None
+        target = self._toolbox_target(index)
+        toolbox_row = index is not None and bool(index.data(TOOLBOX_ROW_ROLE))
+        containers = ("folder", "menu", "toolbar")
+        paths = [i.data(TOOLBOX_PATH_ROLE) for i in selection]
+
+        def add(label, slot, enabled=True, parent=menu):
+            action = parent.addAction(label)
+            action.setEnabled(bool(enabled))
+            action.triggered.connect(slot)
+            return action
+        if kind in containers + ("standardToolbox",):
+            add_menu = menu.addMenu("Add")
+            add_menu.setEnabled(not multiple)
+            self._fill_toolbox_add_menu(add_menu, target, in_menu=kind in ("menu", "toolbar"))
+        if kind in containers:
+            add("Export as Zip File...", lambda: self.toolbox_export_zip(paths))
+        if kind in containers + ("standardToolbox",):
+            import_menu = menu.addMenu("Import")
+            import_menu.setEnabled(not multiple)
+            self._fill_toolbox_import_menu(import_menu, target)
+        single = not multiple
+        if kind == toolbox_model.MACRO:
+            add("Execute Userscript", lambda: self.invoke_tool(item), single)
+            add("Edit Userscript", lambda: self._edit_toolbox_item(item), single)
+        if kind == toolbox_model.TEMPLATE:
+            add("Use Template", lambda: self.invoke_tool(item), single)
+        if kind == toolbox_model.FOLDER_TEMPLATE:
+            add("Use Folder Template", lambda: self.invoke_tool(item), single)
+        if kind == toolbox_model.TEMPLATE:
+            add("Edit Template", lambda: self._edit_toolbox_item(item), single)
+        if kind == toolbox_model.SNIPPET:
+            add("Insert Snippet", lambda: self.invoke_tool(item), single)
+            add("Edit Snippet", lambda: self._edit_toolbox_item(item), single)
+        if kind not in ("standardToolbox", "folder"):
+            raw = paths[0] if paths else None
+            if raw and os.path.isdir(raw):
+                raw = os.path.join(raw, toolbox_ops.FOLDER_DATA)
+            add("Edit Tool (advanced)", lambda: self.open_file(raw), single and raw)
+        if kind == toolbox_model.COMMAND:
+            add("Run", lambda: self.invoke_tool(item), single)
+        if kind == toolbox_model.URL:
+            add("Open URL In Browser", lambda: hyperlinks.open_url(item.value.strip()), single)
+            add("Open URL In Tab", lambda: self._open_url_in_tab(item.value.strip()), single)
+        menu.addSeparator()
+        add("Cut", lambda: self.toolbox_copy(paths, copying=False),
+            kind != "standardToolbox" and not ragged and not toolbox_row)
+        add("Copy", lambda: self.toolbox_copy(paths or [self._toolbox_root], copying=True), not ragged)
+        add("Paste", lambda: self.toolbox_paste(target),
+            kind in containers + ("standardToolbox",) and single and bool(self._toolbox_clipboard()[0]))
+        menu.addSeparator()
+        show_path = paths[0] if paths else self._toolbox_root
+        add("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+            show_path if os.path.isdir(show_path) else os.path.dirname(show_path))), single)
+        add("Save As...", lambda: self.toolbox_save_as(paths), kind != "standardToolbox")
+        add("Rename...", lambda: self.toolbox_rename(paths[0]),
+            kind != "standardToolbox" and single and not toolbox_row)
+        add("Reload", self._refresh_toolbox, kind in containers + ("standardToolbox",) and single)
+        menu.addSeparator()
+        add("Delete", lambda: self.toolbox_delete(paths), kind != "standardToolbox" and not toolbox_row)
+        if kind not in ("folder", "standardToolbox"):
+            menu.addSeparator()
+            add("Properties", lambda: self.toolbox_properties(index), single)
+
+    def _fill_toolbox_add_menu(self, menu, target, in_menu=False):
+        """tb2ContextMenu_addPopupMenu: no folders, menus or toolbars in
+        a custom menu or toolbar (disableIfInMenu)."""
+        for label, kind in (("New Userscript...", toolbox_model.MACRO), ("New Snippet...", toolbox_model.SNIPPET),
+                            ("New Command...", toolbox_model.COMMAND), ("New URL...", toolbox_model.URL),
+                            ("New Template...", toolbox_model.TEMPLATE),
+                            ("New Folder Template...", toolbox_model.FOLDER_TEMPLATE)):
+            menu.addAction(icons.svg_icon(f"{kind.lower()}.svg"), label).triggered.connect(
+                lambda _c=False, k=kind: self.toolbox_new(target, k))
+        menu.addSeparator()
+        for label, kind in (("New Folder...", toolbox_ops.FOLDER), ("New Custom Menu", toolbox_ops.MENU),
+                            ("New Custom Toolbar", toolbox_ops.TOOLBAR)):
+            action = menu.addAction(label)
+            action.setEnabled(not in_menu)
+            action.triggered.connect(lambda _c=False, k=kind: self.toolbox_new(target, k))
+
+    def _fill_toolbox_import_menu(self, menu, target):
+        menu.addAction("Import Files from File System").triggered.connect(
+            lambda: self.toolbox_import(target, "files"))
+        menu.addAction("Import Folder from File System").triggered.connect(
+            lambda: self.toolbox_import(target, "folder"))
+        menu.addAction("Import Package...").triggered.connect(lambda: self.toolbox_import(target, "package"))
+        menu.addAction("Import kpz Package From Web").triggered.connect(
+            lambda: self.toolbox_import(target, "web"))
+
+    def _fill_toolbox_cog_menu(self, menu):
+        """_fixCogPopupmenu: the Add items, then Import, for the
+        standard toolbox."""
+        self._fill_toolbox_add_menu(menu, self._toolbox_root)
+        menu.addSeparator()
+        self._fill_toolbox_import_menu(menu.addMenu("Import"), self._toolbox_root)
+
+    def _open_url_in_tab(self, url):
+        """invoke_openURLInTab: a browser view."""
+        view = preview.BrowserView(QUrl(url))
+        index = self.tabs.addTab(view, view.tab_title)
+        self._add_tab_close_button(view, index)
+        self.tabs.setCurrentIndex(index)
+
+    def toolbox_new(self, folder, kind, ask_name=None):
+        """addToolboxItem: a new tool or container in `folder`."""
+        ask_name = ask_name or (lambda title: QInputDialog.getText(self, title, "Name:")[0])
+        if kind == toolbox_model.FOLDER_TEMPLATE:
+            return self.add_folder_template(folder)
+        if kind in (toolbox_model.SNIPPET, toolbox_model.COMMAND):
+            return self._create_toolbox_item(folder, kind)
+        if kind in (toolbox_ops.MENU, toolbox_ops.TOOLBAR) and toolbox_ops.in_menu_or_toolbar(
+                folder, self._toolbox_root):
+            alert(get_global_prefs(), "Menus and toolbars can't be added to menus or toolbars.", parent=self)
+            return None
+        if kind == toolbox_model.URL:
+            dialog = ToolPropertiesDialog(toolbox_model.URL, parent=self)
+            try:
+                if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.name():
+                    return None
+                path = toolbox_model.create_item(folder, dialog.name(), kind,
+                                                 dialog.fields()["value"][0].strip())
+            finally:
+                dialog.deleteLater()
+            self._refresh_toolbox()
+            return path
+        title = {toolbox_ops.FOLDER: "New Folder", toolbox_ops.MENU: "Enter menu name",
+                 toolbox_ops.TOOLBAR: "Enter toolbar name", toolbox_model.MACRO: "New Userscript",
+                 toolbox_model.TEMPLATE: "New Template"}[kind]
+        name = ask_name(title)
+        if not name:
+            return None
+        if kind in toolbox_ops.CONTAINER_TYPES:
+            path = toolbox_ops.create_container(folder, name, kind)
+            self._refresh_toolbox()
+            self._refresh_custom_menus()
+            return path
+        path = toolbox_model.write_data(folder, toolbox_model._item_data(name, kind, "", ""))
+        self._refresh_toolbox()
+        item = toolbox_model._parse_item(path)
+        if item is not None:
+            self._open_snippet_editor(item)
+        return path
+
+    TOOLBOX_MIME = "x-application/komodo-toolbox"
+
+    def toolbox_copy(self, paths, copying=True):
+        """_selectCurrentItems: the paths on the clipboard as a URI list,
+        marked as copied or cut."""
+        if not paths:
+            return
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        data.setText("\n".join(paths))
+        data.setData(self.TOOLBOX_MIME, b"1" if copying else b"0")
+        QApplication.clipboard().setMimeData(data)
+
+    def _toolbox_clipboard(self):
+        data = QApplication.clipboard().mimeData()
+        if data is None or not data.hasUrls():
+            return [], True
+        paths = [u.toLocalFile() for u in data.urls() if u.isLocalFile() and os.path.exists(u.toLocalFile())]
+        copying = bytes(data.data(self.TOOLBOX_MIME)) != b"0" if data.hasFormat(self.TOOLBOX_MIME) else True
+        return paths, copying
+
+    def toolbox_paste(self, target, ask=None):
+        """pasteIntoItem: a single copied tool that is there already is
+        pasted under a new name, asked for."""
+        paths, copying = self._toolbox_clipboard()
+        if not paths:
+            return []
+        new_name = None
+        if copying and len(paths) == 1 and os.path.isfile(paths[0]) and os.path.exists(
+                os.path.join(target, os.path.basename(paths[0]))):
+            suggestion, start, end = toolbox_ops.suggested_copy_name(os.path.basename(paths[0]), target)
+            stem = suggestion[:-len(toolbox_ops.CLEAN_EXTENSION)] if suggestion.endswith(
+                toolbox_ops.CLEAN_EXTENSION) else suggestion
+            new_name = (ask or (lambda value, sel: prompt(
+                "Enter the basename for the new tool", value, "A tool exists with this name", sel,
+                parent=self)))(stem, (start, min(end, len(stem))))
+            if not new_name:
+                return []
+            ext = os.path.splitext(paths[0])[1]
+            if not new_name.endswith(ext):
+                new_name += ext
+        if not copying:
+            self._close_moved_macros(paths)
+        done = toolbox_ops.paste(paths, target, copying, new_name)
+        if not copying:
+            QApplication.clipboard().clear()
+        self._refresh_toolbox()
+        self._refresh_custom_menus()
+        return done
+
+    def _close_moved_macros(self, paths):
+        """_getLoadedMacros / _removeLoadedMacros: tools open in the
+        editor that are moved are closed (saved first when asked)."""
+        for i in reversed(range(self.tabs.count())):
+            editor = self.tabs.widget(i)
+            item = getattr(editor, "toolbox_item", None)
+            if item is not None and any(item.path == p or item.path.startswith(p.rstrip(os.sep) + os.sep)
+                                        for p in paths):
+                self._close_tab(i)
+
+    def toolbox_rename(self, path, ask=None):
+        """renameItem."""
+        if os.path.isdir(path):
+            old = toolbox_ops.folder_data(path).get("name") or os.path.basename(path)
+        else:
+            parsed = toolbox_model._parse_item(path)
+            old = parsed.name if parsed is not None else os.path.splitext(os.path.basename(path))[0]
+        new = (ask or (lambda value: prompt("Enter a new filename:", value, "Rename file or folder",
+                                            (0, len(value)), parent=self)))(old)
+        if not new or new == old:
+            return None
+        try:
+            new_path = toolbox_ops.rename(path, new)
+        except (OSError, toolbox_ops.ToolboxError) as exc:
+            alert(get_global_prefs(), str(exc), title="Error trying to rename tool", parent=self)
+            return None
+        self._refresh_toolbox()
+        self._refresh_custom_menus()
+        return new_path
+
+    def toolbox_delete(self, paths, ask=None):
+        """deleteItem: the selected tools and folders (with what is in
+        them), after asking."""
+        if not paths:
+            return False
+        question = ("Do you want to remove the item you have selected?" if len(paths) == 1
+                    else f"Do you want to remove the {len(paths)} items you have selected?")
+        answer = (ask or (lambda q: yes_no(get_global_prefs(), q, "No", title="Delete Selected Items",
+                                           parent=self)))(question)
+        if answer != "Yes":
+            return False
+        self._close_moved_macros(paths)
+        for path in paths:
+            try:
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+            except OSError as exc:
+                QMessageBox.warning(self, "Delete", f"Could not delete {path}:\n{exc}")
+        self._refresh_toolbox()
+        self._refresh_custom_menus()
+        return True
+
+    def toolbox_save_as(self, paths, ask_file=None, ask_folder=None, choose=None):
+        """saveToolsAs: one tool to a file, else into a folder (asking
+        which clashing ones to overwrite)."""
+        if not paths:
+            return 0, 0
+        if len(paths) == 1 and os.path.isfile(paths[0]):
+            target = (ask_file or (lambda p: QFileDialog.getSaveFileName(
+                self, "Location to save this item", p)[0]))(paths[0])
+            if not target:
+                return 0, 0
+            files, folders, clashes = toolbox_ops.save_as(paths, target)
+        else:
+            target = (ask_folder or (lambda: QFileDialog.getExistingDirectory(
+                self, "Location to save these items")))()
+            if not target:
+                return 0, 0
+            files, folders, clashes = toolbox_ops.save_as(paths, target)
+            if clashes:
+                chosen = (choose or (lambda items: [items[i] for i in (select_from_list(
+                    get_global_prefs(), "Overwrite files?", "Select which files and directories to overwrite",
+                    items, parent=self) or [])]))(clashes)
+                more_files, more_folders = toolbox_ops.overwrite(chosen or [], target)
+                files, folders = files + more_files, folders + more_folders
+        self.notifier.send(f"Copied {files} file(s), {folders} folder(s)", "toolbox")
+        return files, folders
+
+    def toolbox_export_zip(self, paths=None, ask=None):
+        """exportAsZipFile (cmd_toolboxExportPackage): the selected
+        tools and folders, or the standard toolbox, into a zip file."""
+        paths = paths or [i.data(TOOLBOX_PATH_ROLE) for i in self._toolbox_selection()] or [self._toolbox_root]
+        target = (ask or (lambda: QFileDialog.getSaveFileName(
+            self, "Save items to zip file as", "", "Zip files (*.zip);;All files (*)")[0]))()
+        if not target:
+            return 0
+        if not os.path.splitext(target)[1]:
+            target += ".zip"
+        try:
+            count = toolbox_ops.export_zip(paths, target)
+        except OSError as exc:
+            alert(get_global_prefs(), str(exc), parent=self)
+            return 0
+        self.notifier.send(f"Zipped {count} tool(s)", "toolbox")
+        return count
+
+    def toolbox_import(self, target, how, ask=None):
+        """importFilesFromFileSystem / importFolderFromFileSystem /
+        importPackage / importPackageFromWeb into `target`."""
+        try:
+            if how == "files":
+                paths = (ask or (lambda: QFileDialog.getOpenFileNames(
+                    self, "Select files to import into the toolbox", target,
+                    "Komodo Tool (*.komodotool *.ktf);;Zip (*.zip);;All files (*)")[0]))()
+                if not paths:
+                    return False
+                toolbox_ops.import_files(target, paths)
+            elif how == "folder":
+                folder = (ask or (lambda: QFileDialog.getExistingDirectory(
+                    self, "Select a folder of tools to import", target)))()
+                if not folder:
+                    return False
+                toolbox_ops.import_directory(target, folder)
+            elif how == "package":
+                path = (ask or (lambda: QFileDialog.getOpenFileName(
+                    self, "Import Komodo Version 5 Package", "",
+                    "Komodo Package (*.kpz);;All files (*)")[0]))()
+                if not path:
+                    return False
+                toolbox_ops.import_v5_package(target, path)
+            else:
+                url = (ask or (lambda: prompt("Specify the URL that contains a package file", self._web_package_url,
+                                              "Extract a Package from the Web", parent=self)))()
+                if not url:
+                    return False
+                self._web_package_url = url
+                with tempfile.TemporaryDirectory() as tmp:
+                    kpz = os.path.join(tmp, os.path.basename(QUrl(url).path()) or "package.kpz")
+                    with open(kpz, "wb") as f:
+                        f.write(_fetch_url(url, 60))
+                    toolbox_ops.import_v5_package(target, kpz)
+        except (OSError, ValueError, zipfile.BadZipFile, toolbox_ops.ToolboxError, ET.ParseError) as exc:
+            alert(get_global_prefs(), f"Import failed: {exc}", parent=self)
+            return False
+        self._refresh_toolbox()
+        self._refresh_custom_menus()
+        return True
+
+    _web_package_url = ""
+
+    def toolbox_properties(self, index):
+        """editPropertiesItem: the tool's properties dialog; a
+        userscript's is its Triggers tab."""
+        item = index.data(TOOLBOX_ITEM_ROLE)
+        kind = index.data(TOOLBOX_KIND_ROLE)
+        path = index.data(TOOLBOX_PATH_ROLE)
+        if item is not None and item.type == toolbox_model.MACRO:
+            return self._edit_macro_properties(item)
+        if item is not None and item.type == toolbox_model.FOLDER_TEMPLATE:
+            return self.edit_folder_template(item)
+        if item is not None:
+            data = dict(item.data)
+            data["value"], data["cwd"] = item.value, item.cwd
+            name = item.name
+        else:
+            data = toolbox_ops.folder_data(path)
+            name = data.get("name") or os.path.basename(path)
+        dialog = ToolPropertiesDialog(kind, name, data, parent=self)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return False
+            fields = dialog.fields()
+            new_name = dialog.name()
+        finally:
+            dialog.deleteLater()
+        if item is not None:
+            if item.path.endswith(toolbox_model.CLEAN_EXTENSION):
+                if "value" in fields:
+                    toolbox_model.update_item(item.path, item.name, item.type, fields.pop("value")[0])
+            else:
+                toolbox_model.rewrite_data(item.path, fields)
+        else:
+            toolbox_ops.set_folder_data(path, fields)
+        if new_name and new_name != name:
+            toolbox_ops.rename(path, new_name)
+        self._refresh_toolbox()
+        self._refresh_custom_menus()
+        return True
+
+    def _refresh_custom_menus(self):
+        """Custom menus and toolbars follow the toolbox."""
+        refresh = getattr(self, "_rebuild_custom_menus", None)
+        if refresh is not None:
+            refresh()
 
     def _create_toolbox_item(self, folder_path, item_type):
         dialog = ToolboxItemDialog(item_type, editing_name=True, parent=self)
