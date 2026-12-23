@@ -43,12 +43,40 @@ class HandlersTestCase(unittest.TestCase):
 
     def test_url(self):
         handler = self.show("see https://example.com/a?b=1 here", 10)
-        self.assertEqual(handler.name, "Web URLs")
+        self.assertEqual(handler.name, "Image Previewer")
         self.assertEqual((self.ed.hyperlink.start, self.ed.hyperlink.end), (4, 29))
         self.assertEqual(_indicator_runs(self.ed), [(4, 29)])
         with mock.patch.object(hyperlinks, "open_url") as open_url:
             self.ed.hyperlink.jump(self.ed)
         open_url.assert_called_once_with("https://example.com/a?b=1")
+
+    def test_image_preview(self):
+        """ImagePreviewHandler.dwell: an image URL shows the image, shrunk
+        into the 300x150 iframe; other URLs show nothing; the preview
+        stays on mousemove and goes with the hyperlink."""
+        from PySide6.QtGui import QImage
+        handler = self.show("logo https://example.com/big.PNG end", 10)
+        link = self.ed.hyperlink
+        image = QImage(600, 100, QImage.Format.Format_RGB32)
+        image.fill(QColor("red"))
+        with mock.patch.object(type(handler), "_load", lambda _h, url, done: done(image)) as _:
+            link.dwell(self.ed)
+        panel = handler._panel
+        self.assertTrue(panel.isVisible())
+        self.assertEqual((panel.pixmap().width(), panel.pixmap().height()), (300, 50))
+        self.ed.remove_hyperlinks("mousemove")
+        self.assertTrue(panel.isVisible())
+        self.ed.remove_hyperlinks("keyup")
+        self.assertFalse(panel.isVisible())
+        self.assertIsNone(self.ed.hyperlink)
+
+        self.show("page https://example.com/index.html", 10)
+        loads = []
+        with mock.patch.object(type(handler), "_load", lambda _h, url, done: loads.append(url)):
+            self.ed.hyperlink.dwell(self.ed)
+        self.assertEqual(loads, [])
+        small = QImage(20, 10, QImage.Format.Format_RGB32)
+        self.assertEqual(hyperlinks.preview_pixmap(small).size().toTuple(), (20, 10))
 
     def test_disabled(self):
         self.ed.prefs.set("hyperlinksEnabled", False)
@@ -66,7 +94,7 @@ class HandlersTestCase(unittest.TestCase):
 
     def test_byte_positions(self):
         handler = self.show("äö https://x.org", 10)
-        self.assertEqual(handler.name, "Web URLs")
+        self.assertEqual(handler.name, "Image Previewer")
         self.assertEqual((self.ed.hyperlink.start, self.ed.hyperlink.end), (5, 18))
 
     def test_relative_file(self):

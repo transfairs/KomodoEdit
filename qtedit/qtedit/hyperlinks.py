@@ -8,8 +8,10 @@ handlers in order; the first that recognizes it underlines it (indicator
 include opens the file, a CSS colour opens a colour picker, a symbol goes
 to its definition. cmd_invokeHyperlink does the same at the caret.
 
-Not ported: the image and chrome:// previews (an image URL is an ordinary
-URL here) and the handler for the retired bugs.activestate.com.
+Dwelling on a web URL that names an image shows the image in a popup
+(regexhandler.js ImagePreviewHandler). Not ported: the chrome:// preview
+(Mozilla's internal URLs) and the handler for the retired
+bugs.activestate.com.
 
 Positions are Scintilla byte positions. Style checks use qtedit's common
 style numbers (schemes.STYLE_COMMON_NAMES).
@@ -20,8 +22,8 @@ import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import QColorDialog, QLabel, QToolTip
 
 INDICATOR = 28  # DECORATOR_HYPERLINK
@@ -124,6 +126,101 @@ class RegexHandler(Handler):
                     arg = self.regex.sub(self.replace_str, arg)
                 return self.set_hyperlink(ed, start, end, (match, arg))
         return None
+
+
+# regexhandler.js ImagePreviewHandler ----------------------------------
+
+# open.p.js _imageUrlREs
+IMAGE_URL_RE = re.compile(r".*\.(png|gif|jpg|jpeg|bmp|ico)$", re.I)
+# The panel's <iframe>: Gecko's default 300x150, in which an image
+# document shrinks a larger image to fit.
+PREVIEW_SIZE = QSize(300, 150)
+
+
+def is_image_url(url):
+    return bool(IMAGE_URL_RE.match(url))
+
+
+def preview_pixmap(image, size=PREVIEW_SIZE):
+    """The image as the iframe shows it: shrunk to fit, never enlarged."""
+    pixmap = QPixmap.fromImage(image)
+    if pixmap.width() > size.width() or pixmap.height() > size.height():
+        pixmap = pixmap.scaled(size, Qt.AspectRatioMode.KeepAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+    return pixmap
+
+
+class ImagePreviewHandler(RegexHandler):
+    """A URL handler that, on dwelling over an image URL, shows the image
+    in a popup after the pointer (#hyperlink_preview_panel)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._panel = None
+        self._network = None
+        self._reply = None
+        self._shown_url = None
+
+    def _load(self, url, done):
+        """Fetch `url`, then done(QImage) (a null image on failure)."""
+        from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+        if self._network is None:
+            self._network = QNetworkAccessManager()
+        if self._reply is not None:
+            self._reply.abort()
+        request = QNetworkRequest(QUrl(url))
+        request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
+                             QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
+        reply = self._reply = self._network.get(request)
+
+        def finished():
+            if self._reply is reply:
+                self._reply = None
+            image = QImage()
+            if reply.error() == reply.NetworkError.NoError:
+                image.loadFromData(reply.readAll())
+            reply.deleteLater()
+            done(image)
+        reply.finished.connect(finished)
+
+    def dwell(self, ed, link):
+        url = link.args[0].group(0) if link.args else _text(ed, link.start, link.end)
+        if not is_image_url(url):
+            return
+        point = ed.mapToGlobal(QPoint(*ed.last_mouse_xy))
+        if url == self._shown_url and self._panel is not None and self._panel.isVisible():
+            return
+
+        def show(image):
+            if ed.hyperlink is not link or image.isNull():
+                return
+            if self._panel is None:
+                self._panel = QLabel(None, Qt.WindowType.ToolTip)
+                self._panel.setObjectName("hyperlink_preview_panel")
+                self._panel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pixmap = preview_pixmap(image)
+            self._panel.setPixmap(pixmap)
+            self._panel.setFixedSize(pixmap.size())
+            # openPopup(view, "after_pointer"): below and right of the pointer.
+            self._panel.move(point + QPoint(0, 21))
+            self._panel.show()
+            self._shown_url = url
+        self._load(url, show)
+
+    def hide_preview(self):
+        self._shown_url = None
+        if self._reply is not None:
+            self._reply.abort()
+        if self._panel is not None:
+            self._panel.hide()
+
+    def remove(self, ed, link, reason):
+        # Komodo keeps every URL link on mousemove, so a Ctrl+click
+        # anywhere later opened that URL; here only a shown preview stays.
+        if reason == "mousemove" and self._panel is not None and self._panel.isVisible():
+            return False
+        self.hide_preview()
+        return True
 
 
 # filehandler.js --------------------------------------------------------
@@ -513,7 +610,7 @@ def _make_handlers():
                          _get_element_by_id, lang_names=["JavaScript"])
     by_id.limit_to_styles = STRING_STYLES
     return [
-        RegexHandler("Web URLs", re.compile(r"https?://[^'\"<>()[\]\s]+", re.I), _url),
+        ImagePreviewHandler("Image Previewer", re.compile(r"https?://[^'\"<>()[\]\s]+", re.I), _url),
         RegexHandler("Other File URIs", re.compile(r"(ftp?|sftp|scp)://[^'\"<>()[\]\s]+", re.I), _network_uri),
         RegexHandler("IP address", re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"),
                      lambda ed, match, _arg: open_url("http://" + match.group(0))),
