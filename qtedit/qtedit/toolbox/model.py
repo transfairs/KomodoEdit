@@ -25,6 +25,7 @@ COMMAND = "command"
 MACRO = "macro"
 TEMPLATE = "template"
 FOLDER_TEMPLATE = "folder_template"  # folder_templates.py
+URL = "URL"  # peURL.js: opened in the browser
 # koToolbox2 macro defaults (macros.js saveToToolbox).
 _MACRO_FIELDS = {"language": "JavaScript", "async": False, "trigger_enabled": False,
                  "trigger": "trigger_postopen"}
@@ -47,6 +48,9 @@ class ToolboxItem:
 class ToolboxFolder:
     name: str
     path: str
+    # "folder", or a custom "menu" or "toolbar" (.folderdata "type").
+    type: str = "folder"
+    data: dict = field(default_factory=dict, repr=False, compare=False)
     folders: list = field(default_factory=list)  # list[ToolboxFolder]
     items: list = field(default_factory=list)  # list[ToolboxItem]
 
@@ -128,7 +132,7 @@ def _parse_item(path):
     if not data:
         return None
     item_type = data.get("type")
-    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE):
+    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE, URL):
         return None
     if item_type in (COMMAND, MACRO) and path.endswith(CLEAN_EXTENSION):
         return None  # clean-format commands and macros aren't read here
@@ -178,7 +182,11 @@ def scan_toolbox(root_path):
     try:
         # A folder's own name (the samples' "_" folders are "*").
         with open(os.path.join(root_path, ".folderdata"), encoding="utf-8") as f:
-            folder.name = json.load(f).get("name") or folder.name
+            data = json.load(f)
+        folder.name = data.get("name") or folder.name
+        if data.get("type") in ("menu", "toolbar"):
+            folder.type = data["type"]
+        folder.data = data
     except (OSError, ValueError, AttributeError):
         pass
     for entry in sorted(os.listdir(root_path)):
@@ -251,6 +259,8 @@ def _item_data(name, item_type, value, cwd, language=""):
     if item_type == MACRO:
         return {"name": name, "type": item_type, "value": value.splitlines(), **_MACRO_FIELDS}
     data = {"name": name, "type": item_type, "value": [value]}
+    if item_type == URL:
+        return data
     if item_type == COMMAND:
         data["cwd"] = cwd
     if item_type == SNIPPET:
