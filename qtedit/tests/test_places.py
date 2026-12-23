@@ -105,7 +105,7 @@ class PanelTestCase(unittest.TestCase):
         self.panel._fill_tools_menu()
         labels = [a.text() for a in self.panel._tools_menu.actions() if not a.isSeparator()]
         self.assertEqual(labels, [
-            "Open Directory...", "Move Up One Directory", "Previous directory in history",
+            "Open Directory...", "Open Remote Directory...", "Move Up One Directory", "Previous directory in history",
             "Next directory in history", "Show Icons", "Click to Expand", "Default View",
             "Current Project View", "View All", "Sort", "Manage Views..."])
 

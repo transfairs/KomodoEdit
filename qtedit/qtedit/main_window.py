@@ -39,7 +39,7 @@ from qtedit import toolbar as toolbar_module, side_buttons
 from qtedit.codeintel_client import CodeIntelClient
 from qtedit.completion_popup import CompletionPopup
 from qtedit.debugger import controller as debugger_controller
-from qtedit import autosave, chromeless, disk_check, save_cleanup
+from qtedit import autosave, chromeless, disk_check, remote_places, save_cleanup
 from qtedit import lint
 from qtedit import troubleshooting
 from qtedit import catalogs
@@ -1123,18 +1123,19 @@ class MainWindow(QMainWindow):
         places = lambda: self._places  # noqa: E731
         selected = lambda: self._places.selected_paths()  # noqa: E731
         one_selected = lambda: len(selected()) == 1  # noqa: E731
+        local = lambda: not self._places.is_remote()  # noqa: E731
         from qtedit import places as places_module
         commands = {
             "cmd_openDirectory": Command(lambda: places().open_directory()),
-            "cmd_findInPlace": Command(lambda: self.places_find()),
-            "cmd_replaceInPlace": Command(lambda: self.places_find(replace=True)),
+            "cmd_openRemoteDirectory": Command(lambda: places().open_remote_directory()),
+            "cmd_findInPlace": Command(lambda: self.places_find(), enabled=local),
+            "cmd_replaceInPlace": Command(lambda: self.places_find(replace=True), enabled=local),
             "cmd_renamePlace_File": Command(lambda: self._places_rename(selected()[0]), enabled=one_selected),
             "cmd_deletePlaceItem": Command(lambda: self._places_delete(selected()[0]), enabled=one_selected),
             "cmd_places_showInFinder": Command(lambda: self._show_in_file_manager(
-                selected()[0] if one_selected() else places().place())),
+                selected()[0] if one_selected() else places().place()), enabled=local),
             "cmd_places_goUpOneFolder": Command(
-                lambda: places().go_up(),
-                enabled=lambda: bool(places().place()) and os.path.dirname(places().place()) != places().place()),
+                lambda: places().go_up(), enabled=lambda: places().parent_place() is not None),
             "cmd_goPreviousPlace": Command(lambda: places().go_back(), enabled=lambda: bool(places().history.prev)),
             "cmd_goNextPlace": Command(lambda: places().go_forward(),
                                        enabled=lambda: bool(places().history.forward)),
@@ -2293,6 +2294,9 @@ class MainWindow(QMainWindow):
         self._places_undo = None  # (from, to) of the last move in Places
         prefs = get_global_prefs()
         self._places = PlacesPanel(prefs)
+        self._places.open_server_prefs = self._open_server_prefs
+        self._places.place_error.connect(
+            lambda text: self.notifier.send(text, "places", priority="error"))
         self._places.project_prefs = lambda: getattr(self, "_project_prefs", None)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
@@ -2328,9 +2332,16 @@ class MainWindow(QMainWindow):
                     self.tabs.global_index(b, b.tabAt(pos)) if b.tabAt(pos) >= 0 else -1,
                     b.mapToGlobal(pos)))
 
-        for candidate in (place, prefs.get(PLACE_PREF), os.path.expanduser("~")):
+        stored = prefs.get(PLACE_PREF)
+        remote = stored if stored and remotefiles.is_remote(stored) and not place else None
+        for candidate in (place, None if remote else stored, os.path.expanduser("~")):
             if candidate and self._places.set_place(candidate, record=False):
                 break
+        if remote:
+            # A remote place is connected to once the window is up, so a
+            # server that is down or asks for a password doesn't hold up
+            # the start.
+            QTimer.singleShot(0, self, lambda: self._places.set_place(remote, record=False))
         self._show_project_tree()
 
     def _toggle_tab_bar(self):
@@ -2767,8 +2778,11 @@ class MainWindow(QMainWindow):
         return True
 
     def _fill_places_context_menu(self, menu, paths):
-        """places-files-popup, without what is only for remote places,
+        """places-files-popup, without what is only for
         projects and folder templates."""
+        if self._places.is_remote():
+            self._fill_remote_places_menu(menu, paths)
+            return
         is_file = bool(paths) and all(os.path.isfile(p) for p in paths)
         single = len(paths) == 1
         folder = paths[0] if single and os.path.isdir(paths[0]) else None
@@ -2824,6 +2838,71 @@ class MainWindow(QMainWindow):
             action = menu.addAction("File Preferences")
             action.setEnabled(is_file)
             action.triggered.connect(lambda: self.edit_file_properties(paths))
+
+    def _fill_remote_places_menu(self, menu, paths):
+        """places-files-popup in a remote place: what works over the
+        connection (templates, find, the clipboard and the file manager
+        are for local places)."""
+        places = self._places
+        is_file = bool(paths) and not any(places.is_folder(p) for p in paths)
+        single = len(paths) == 1
+        folder = paths[0] if single and places.is_folder(paths[0]) else None
+        target = folder or (remote_places.parent_uri(paths[0]) if single else places.place())
+        if not is_file:
+            menu.addAction("New File...").triggered.connect(
+                lambda: self._remote_new_item(target, folder=False))
+            menu.addAction("New Folder...").triggered.connect(
+                lambda: self._remote_new_item(target, folder=True))
+        if is_file:
+            menu.addAction("Open").triggered.connect(lambda: [self.open_file(p) for p in paths])
+        if single:
+            menu.addSeparator()
+            menu.addAction("Rename...").triggered.connect(lambda: self._places_rename(paths[0]))
+            menu.addSeparator()
+            menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
+        menu.addSeparator()
+        menu.addAction("Refresh Status").triggered.connect(
+            lambda: places.refresh(paths[0] if single else None))
+        if folder:
+            menu.addAction("Make This Folder Root").triggered.connect(lambda: places.set_place(folder))
+
+    def _remote_call(self, title, func, *args):
+        """Runs a remote operation, reporting a failure; its result, or
+        None."""
+        try:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                return func(*args)
+            finally:
+                QApplication.restoreOverrideCursor()
+        except remotefiles.RemoteError as exc:
+            if not isinstance(exc, remotefiles.LoginCancelled):
+                QMessageBox.warning(self, title, str(exc))
+            return None
+
+    def _remote_new_item(self, directory, folder):
+        """places.js addNewFile / addNewFolder in a remote place."""
+        title = "New Folder" if folder else "New File"
+        name, ok = QInputDialog.getText(self, title, "Name:")
+        if not ok or not name:
+            return None
+        service = self._places._service()
+
+        def create():
+            connection, path, location = service.connection_for_uri(directory)
+            new_path = remotefiles.join(path, name)
+            if folder:
+                connection.mkdir(new_path)
+            else:
+                connection.write(new_path, b"")
+            return remote_places.make_uri(remotefiles.server_of(directory), new_path)
+        uri = self._remote_call(title, create)
+        if uri is None:
+            return None
+        self._places.refresh(directory)
+        if not folder:
+            self.open_file(uri)
+        return uri
 
     def _places_target_dir(self, paths):
         """The folder a Places action works in: the selected folder, a
@@ -3062,8 +3141,14 @@ class MainWindow(QMainWindow):
             self.open_file(path)
 
     def _places_rename(self, path):
-        name, ok = QInputDialog.getText(self, "Rename", "New name:", text=os.path.basename(path))
-        if not ok or not name or name == os.path.basename(path):
+        old_name = (remote_places.split_uri(path)[1].rstrip("/").rsplit("/", 1)[-1]
+                    if remotefiles.is_remote(path) else os.path.basename(path))
+        name, ok = QInputDialog.getText(self, "Rename", "New name:", text=old_name)
+        if not ok or not name or name == old_name:
+            return
+        if remotefiles.is_remote(path):
+            if self._remote_call("Rename", self._places._service().rename, path, name) is not None:
+                self._places.refresh(remote_places.parent_uri(path))
             return
         try:
             os.rename(path, os.path.join(os.path.dirname(path), name))
@@ -3071,9 +3156,22 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Rename", f"Could not rename {path}:\n{exc}")
 
     def _places_delete(self, path):
-        answer = QMessageBox.question(
-            self, "Delete", f"Are you sure you want to delete '{os.path.basename(path)}'?")
+        remote = remotefiles.is_remote(path)
+        name = (remote_places.split_uri(path)[1].rstrip("/").rsplit("/", 1)[-1] if remote
+                else os.path.basename(path))
+        answer = QMessageBox.question(self, "Delete", f"Are you sure you want to delete '{name}'?")
         if answer != QMessageBox.StandardButton.Yes:
+            return
+        if remote:
+            # A remote item can't go to the trash.
+            folder = self._places.is_folder(path)
+
+            def delete():
+                connection, server_path, _location = self._places._service().connection_for_uri(path)
+                (connection.remove_tree if folder else connection.remove)(server_path)
+                return True
+            if self._remote_call("Delete", delete):
+                self._places.refresh(remote_places.parent_uri(path))
             return
         self._places_undo = None  # deleteItems
         if not QFile.moveToTrash(path):

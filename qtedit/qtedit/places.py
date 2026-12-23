@@ -10,7 +10,7 @@ layout: places_panel.xul with `places.multiple_project_view` off.
   splitter, over the projects tree (project_places_SPV.js: the current
   project with its contents, then the recent projects).
 
-What is not ported yet: remote places, undo of tree operations, and most of the tree's context
+What is not ported yet: undo of tree operations, and most of the tree's context
 menu (compare, templates, cut/copy/paste, find/replace).
 """
 import fnmatch
@@ -21,12 +21,12 @@ from PySide6.QtCore import (QDir, QPoint, QPointF, QRect, QSize, QSortFilterProx
                             Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFileSystemModel, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFileSystemModel, QHBoxLayout,
                                QLabel, QMenu,
                                QSizePolicy, QSplitter, QSplitterHandle, QStyle, QStyledItemDelegate,
                                QToolButton, QTreeView, QVBoxLayout, QWidget)
 
-from qtedit import icons, place_views
+from qtedit import icons, place_views, remote_places, remotefiles
 from qtedit.file_associations import suggest_language_for_file
 from qtedit.skin import qss
 from qtedit.skin.css import komodo_stylesheet, load_colors
@@ -70,6 +70,7 @@ RECENT_MENU_THRESHOLD = 5  # addRecentLocations popupThreshold
 
 LABELS = {
     "openDirectory": "Open Directory...",
+    "openRemoteDirectory": "Open Remote Directory...",
     "upFolder": "Move Up One Directory",
     "back": "Previous directory in history",
     "forward": "Next directory in history",
@@ -698,6 +699,7 @@ class PlacesPanel(QWidget):
 
     file_activated = Signal(str)
     place_changed = Signal(str)
+    place_error = Signal(str)  # a remote place that couldn't be opened
     files_context_menu = Signal(QMenu, list)  # menu to fill, selected paths
 
     def __init__(self, prefs, parent=None):
@@ -706,6 +708,8 @@ class PlacesPanel(QWidget):
         self._prefs = prefs
         self._place = None
         self.history = PlaceHistory()
+        self.remote_service = None  # remotefiles.RemoteService; the application's by default
+        self._remote_model = None
         self._project = None
         # Set by the main window: the current project's prefs (get/set,
         # falling back to the global ones), or None.
@@ -915,31 +919,92 @@ class PlacesPanel(QWidget):
     def place(self):
         return self._place
 
+    def is_remote(self):
+        return bool(self._place) and remotefiles.is_remote(self._place)
+
+    def _source(self):
+        return self.filter_model.sourceModel()
+
+    def _service(self):
+        if self.remote_service is None:
+            from qtedit import remote_ui
+            self.remote_service = remote_ui.install_ui()
+        return self.remote_service
+
     def set_place(self, path, record=True):
         """_setDirURI (record: save=true, entering the old place into the
-        history first, as _enterMRU_Place does)."""
+        history first, as _enterMRU_Place does). A remote place is
+        connected to first; place_error says why that failed."""
+        if remotefiles.is_remote(path):
+            return self._set_remote_place(path, record)
         path = os.path.normpath(os.path.abspath(path))
         if not os.path.isdir(path):
             return False
+        self._enter_place(path, record)
+        if self._source() is not self._fs_model:
+            self.filter_model.setSourceModel(self._fs_model)
+            self._drop_remote_model()
+        self._fs_model.setRootPath(path)
+        self.tree.setRootIndex(self.filter_model.mapFromSource(self._fs_model.index(path)))
+        self._show_place_name(os.path.basename(path) or path, path)
+        return True
+
+    def _set_remote_place(self, uri, record):
+        service = self._service()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            uri = remote_places.resolve(service, uri)
+        except remotefiles.RemoteError as exc:
+            if not isinstance(exc, remotefiles.LoginCancelled):
+                self.place_error.emit(str(exc))
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._enter_place(uri, record)
+        model = remote_places.RemoteFileModel(service, self)
+        top = model.setRootPath(uri)
+        self.filter_model.setSourceModel(model)
+        self._drop_remote_model()
+        self._remote_model = model
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            model.fetchMore(top)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.tree.setRootIndex(self.filter_model.mapFromSource(top))
+        self._show_place_name(model.fileName(top), uri)
+        return True
+
+    def _drop_remote_model(self):
+        if self._remote_model is not None:
+            self._remote_model.deleteLater()
+            self._remote_model = None
+
+    def _enter_place(self, path, record):
         if record and self._place and self._place != path:
             self.history.push(self._place, path)
         self._place = path
-        self._fs_model.setRootPath(path)
-        self.tree.setRootIndex(self.filter_model.mapFromSource(self._fs_model.index(path)))
-        self.root_button.setText(os.path.basename(path) or path)
+
+    def _show_place_name(self, label, path):
+        self.root_button.setText(label)
         self.root_button.setToolTip(path)
         self.root_button.updateGeometry()
         self._prefs.set(PLACE_PREF, path)
         self.place_changed.emit(path)
-        return True
 
     def show_file(self, path):
         """cmd_placeView_showCurrent_TabInPlaces: reveal a file, moving
         the place to its folder when it lies outside the current one."""
-        path = os.path.normpath(os.path.abspath(path))
-        if not self._place or not path.startswith(self._place.rstrip(os.sep) + os.sep):
-            self.set_place(os.path.dirname(path))
-        index = self.filter_model.mapFromSource(self._fs_model.index(path))
+        if remotefiles.is_remote(path):
+            if not self._place or not path.startswith(self._place.rstrip("/") + "/"):
+                parent = remote_places.parent_uri(path)
+                if parent is None or not self.set_place(parent):
+                    return
+        else:
+            path = os.path.normpath(os.path.abspath(path))
+            if not self._place or not path.startswith(self._place.rstrip(os.sep) + os.sep):
+                self.set_place(os.path.dirname(path))
+        index = self.filter_model.mapFromSource(self._source().index(path))
         if index.isValid():
             parent = index.parent()
             while parent.isValid() and parent != self.tree.rootIndex():
@@ -948,12 +1013,32 @@ class PlacesPanel(QWidget):
             self.tree.setCurrentIndex(index)
             self.tree.scrollTo(index)
 
+    def is_folder(self, path):
+        if remotefiles.is_remote(path):
+            source = self._source()
+            return self._remote_model is not None and source.isDir(source.index(path))
+        return os.path.isdir(path)
+
+    def parent_place(self):
+        """The folder above the place, None at the top."""
+        if not self._place:
+            return None
+        if self.is_remote():
+            return remote_places.parent_uri(self._place)
+        parent = os.path.dirname(self._place)
+        return parent if parent != self._place else None
+
     def go_up(self):
         """goUpOneFolder."""
-        if self._place:
-            parent = os.path.dirname(self._place)
-            if parent != self._place:
-                self.set_place(parent)
+        parent = self.parent_place()
+        if parent:
+            self.set_place(parent)
+
+    def refresh(self, path=None):
+        """Lists a remote folder (or a file's folder) again; the local
+        tree follows the disk by itself."""
+        if self._remote_model is not None:
+            self._remote_model.refresh(path or self._place)
 
     def go_back(self):
         target = self.history.back(self._place)
@@ -971,12 +1056,24 @@ class PlacesPanel(QWidget):
         if path:
             self.set_place(path)
 
+    def open_remote_directory(self):
+        """doOpenRemoteDirectory: pick a remote folder."""
+        from qtedit import remote_ui
+        start = self._place if self.is_remote() else ""
+        uris = remote_ui.browse(self, remote_ui.MODE_FOLDER, start, title="Select a directory",
+                                open_server_prefs=self.open_server_prefs)
+        return bool(uris) and self.set_place(uris[0])
+
+    open_server_prefs = None  # set by the main window: the Servers prefs panel
+
     def path_for_index(self, index):
-        return self._fs_model.filePath(self.filter_model.mapToSource(index))
+        return self._source().filePath(self.filter_model.mapToSource(index))
 
     def drop_target(self, index):
         """doDrop: a folder row, else the folder of the file row (the
         place for a top-level one, and for no row at all)."""
+        if self.is_remote():
+            return None  # dropping is for local places
         if not index.isValid():
             return self._place
         path = self.path_for_index(index)
@@ -987,7 +1084,10 @@ class PlacesPanel(QWidget):
 
     def _on_double_clicked(self, index):
         path = self.path_for_index(index)
-        if os.path.isfile(path):
+        if self.is_remote():
+            if not self._source().isDir(self.filter_model.mapToSource(index)):
+                self.file_activated.emit(path)
+        elif os.path.isfile(path):
             self.file_activated.emit(path)
 
     # --- menus
@@ -999,7 +1099,9 @@ class PlacesPanel(QWidget):
         if not self._place:
             menu.addAction("<no parts found>").setEnabled(False)
             return
-        for i, (label, path) in enumerate(parent_directories(self._place)):
+        parents = (remote_places.parent_directories(self._place) if self.is_remote()
+                   else parent_directories(self._place))
+        for i, (label, path) in enumerate(parents):
             action = menu.addAction(label)
             if i == 0:
                 font = action.font()
@@ -1030,9 +1132,10 @@ class PlacesPanel(QWidget):
         menu = self._tools_menu
         menu.clear()
         menu.addAction(LABELS["openDirectory"]).triggered.connect(self.open_directory)
+        menu.addAction(LABELS["openRemoteDirectory"]).triggered.connect(self.open_remote_directory)
         up = menu.addAction(LABELS["upFolder"])
         up.triggered.connect(self.go_up)
-        up.setEnabled(bool(self._place) and os.path.dirname(self._place) != self._place)
+        up.setEnabled(self.parent_place() is not None)
         back = menu.addAction(LABELS["back"])
         back.triggered.connect(self.go_back)
         back.setEnabled(bool(self.history.prev))
