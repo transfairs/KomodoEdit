@@ -12,19 +12,23 @@ Panels, left to right, as in the XBL binding:
 - statusbar-language: language menu button
 """
 import os
+import re
 
 from PySide6.QtCore import QByteArray, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QSizePolicy,
     QStatusBar,
     QToolButton,
     QWidget,
+    QWidgetAction,
 )
 
 from qtedit import file_encoding, icons
@@ -274,10 +278,19 @@ class Breadcrumbs(QWidget):
     `.breadcrumb.overflown { visibility: collapse }` does."""
 
     open_requested = Signal(str)
+    # A folder's menu items and modifier clicks (doCommandFastOpen,
+    # doCommandFind, doCommandShowPlaces), each with the folder.
+    fast_open_requested = Signal(str)
+    find_requested = Signal(str)
+    show_in_places_requested = Signal(str)
+    # The file crumb: the tab context menu, at this global position.
+    file_menu_requested = Signal(QPoint)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("breadcrumbBar")
+        self._path = None
+        self._language = None
         # Never force the statusbar wider; overflow is handled by hiding.
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         css = komodo_stylesheet()
@@ -326,6 +339,7 @@ class Breadcrumbs(QWidget):
         self._layout.addStretch(1)
 
     def set_path(self, path, language_name=None):
+        self._path, self._language = path, language_name
         for crumb in self._crumbs:
             self._layout.removeWidget(crumb)
             crumb.deleteLater()
@@ -352,7 +366,7 @@ class Breadcrumbs(QWidget):
                 style,
             )
             menu_dir = os.path.dirname(crumb_path) if is_file else crumb_path
-            crumb.clicked.connect(lambda _checked=False, b=crumb, d=menu_dir: self._show_menu(b, d))
+            crumb.clicked.connect(lambda _checked=False, b=crumb, d=menu_dir, f=is_file: self._crumb_clicked(b, d, f))
             crumb.crumb_path = crumb_path
             crumb.menu_dir = menu_dir
             self._layout.insertWidget(len(self._crumbs) + 1, crumb)
@@ -409,12 +423,39 @@ class Breadcrumbs(QWidget):
         crumb = self._crumbs[-2]
         self._show_menu(crumb if crumb.isVisible() else self._overflow, crumb.menu_dir)
 
+    def reload(self):
+        """breadcrumbs reload: the crumbs drawn again."""
+        if self._path:
+            self.set_path(self._path, self._language)
+
+    def _crumb_clicked(self, button, directory, is_file):
+        """crumbMousedown: a file crumb shows the tab context menu; a
+        folder's Ctrl+Shift+click fast-opens in it, Shift+click shows it
+        in Places, Ctrl+click finds in it, a plain click lists it."""
+        if is_file:
+            self.file_menu_requested.emit(button.mapToGlobal(button.rect().bottomLeft()))
+            return
+        modifiers = QApplication.keyboardModifiers()
+        ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        if ctrl and shift:
+            self.fast_open_requested.emit(directory)
+        elif shift:
+            self.show_in_places_requested.emit(directory)
+        elif ctrl:
+            self.find_requested.emit(directory)
+        else:
+            self._show_menu(button, directory)
+
     def _show_menu(self, button, directory):
         menu = QMenu(self)
         self._fill_menu(menu, directory)
         menu.exec(button.mapToGlobal(button.rect().topLeft()))
 
     def _fill_menu(self, menu, directory):
+        """drawCrumbMenuItems with the breadcrumbMenupopupTemplate's
+        items: the folder's entries, then Fast Open Here, Find in Folder,
+        Show in Places, Reload and the filter box."""
         try:
             names = sorted(os.listdir(directory), key=str.lower)
         except OSError:
@@ -432,8 +473,59 @@ class Breadcrumbs(QWidget):
             else:
                 action = menu.addAction(name)
                 action.triggered.connect(lambda _c=False, p=full: self.open_requested.emit(p))
-        if menu.isEmpty():
-            menu.addAction("(empty)").setEnabled(False)
+        entries = len(menu.actions())
+        if entries:
+            menu.addSeparator()  # reloadSeparator, collapsed without entries
+        for label, accel, signal in (("Fast Open Here", "Ctrl+Shift+Click", self.fast_open_requested),
+                                     ("Find in Folder", "Ctrl+Click", self.find_requested),
+                                     ("Show in Places", "Shift+Click", self.show_in_places_requested)):
+            action = menu.addAction(f"{label}\t{accel}")
+            action.setProperty("crumbPreserve", True)
+            action.triggered.connect(lambda _c=False, s=signal, d=directory: s.emit(d))
+        reload_action = menu.addAction("Reload")
+        reload_action.setProperty("crumbPreserve", True)
+        reload_action.triggered.connect(self.reload)
+        menu.addSeparator()
+        box = QLineEdit()
+        box.setObjectName("breadcrumbFilter")
+        box.setPlaceholderText("Filter")
+        filter_action = QWidgetAction(menu)
+        filter_action.setDefaultWidget(box)
+        filter_action.setProperty("crumbPreserve", True)
+        menu.addAction(filter_action)
+        menu.setProperty("crumbEntries", entries)
+        box.textChanged.connect(lambda text, m=menu: self._filter_menu(m, text))
+        box.returnPressed.connect(lambda m=menu: self._activate_first(m))
+        # onCrumbMenuShown: the filter has the keys; onCrumbMenuHidden: it empties.
+        menu.aboutToShow.connect(lambda b=box: b.setFocus())
+        menu.aboutToHide.connect(box.clear)
+
+    @staticmethod
+    def _filter_menu(menu, text):
+        """onCrumbMenuFilter: the entries whose names match, case
+        ignored, a space matching anything."""
+        pattern = re.escape(text.lower())
+        pattern = re.compile(re.sub(r"\\\s", ".*?", pattern, count=1))
+        for action in menu.actions()[:menu.property("crumbEntries") or 0]:
+            action.setVisible(bool(pattern.search(action.text().lower())))
+        first = next((a for a in menu.actions()[:menu.property("crumbEntries") or 0] if a.isVisible()), None)
+        if first is not None:
+            menu.setActiveAction(first)
+
+    @staticmethod
+    def _activate_first(menu):
+        action = menu.activeAction()
+        entries = menu.actions()[:menu.property("crumbEntries") or 0]
+        if action not in entries or not action.isVisible():
+            action = next((a for a in entries if a.isVisible()), None)
+        if action is None:
+            return
+        if action.menu() is not None:
+            menu.setActiveAction(action)
+            action.menu().popup(menu.actionGeometry(action).topRight() + menu.pos())
+        else:
+            menu.close()
+            action.trigger()
 
 
 class EditorStatusBar(QStatusBar):

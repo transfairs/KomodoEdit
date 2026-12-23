@@ -244,6 +244,11 @@ class MainWindow(QMainWindow):
 
         self.status_bar = EditorStatusBar()
         self.status_bar.open_requested.connect(self.open_file)
+        crumbs = self.status_bar.breadcrumbs
+        crumbs.fast_open_requested.connect(self.fast_open_in_folder)
+        crumbs.find_requested.connect(lambda folder: self.open_find_bar(search_in=SEARCH_FILES, dirs=folder))
+        crumbs.show_in_places_requested.connect(self._show_folder_in_places)
+        crumbs.file_menu_requested.connect(lambda pos: self._show_tab_context_menu(self.tabs.currentIndex(), pos))
         self.status_bar.language_menu_filler = self._fill_view_as_language_menu
         self.status_bar.encoding_changer = self.change_encoding
 
@@ -2548,6 +2553,21 @@ class MainWindow(QMainWindow):
         editor = self._editor()
         QGuiApplication.clipboard().setText(part(remotefiles.abspath(editor.filepath)))
         self._return_focus_to_editor()
+
+    def fast_open_in_folder(self, folder):
+        """breadcrumbs doCommandFastOpen: Commando's files scope, in the
+        folder."""
+        from qtedit.commando import Result
+        commando = self.commando()
+        commando.show_commando("scope-files")
+        commando.set_subscope(Result(id=folder, name=os.path.basename(folder.rstrip(os.sep)) or folder,
+                                     description=folder, is_scope=True, scope="scope-files",
+                                     data={"path": folder, "type": "dir"}))
+
+    def _show_folder_in_places(self, folder):
+        """breadcrumbs doCommandShowPlaces."""
+        self.pane_with("placesViewbox").show_widget("placesViewbox")
+        self._places.show_file(folder.rstrip(os.sep) or folder)
 
     def _show_current_tab_in_places(self):
         """showCurrentEditorTab(forceNewPlaceDir=true)."""
