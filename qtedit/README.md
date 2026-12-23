@@ -1,0 +1,91 @@
+# qtedit
+
+qtedit is Komodo Edit 12.10 rebuilt on Qt 6 (PySide6) and Scintilla. It
+keeps Komodo's look, menus, keybindings, preferences and code
+intelligence, and adds the IDE parts Komodo Edit left out: a debugger and
+Git. Komodo's XULRunner frontend stays in this repository as the
+reference; qtedit reads its skin, menus and language data from the tree
+around it.
+
+![Places next to Komodo 12.10](docs/reference/komodo-12.10-places.png)
+
+## Running it
+
+qtedit needs Python 3.11 or newer and runs from this checkout:
+
+```sh
+cd qtedit
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/python -m qtedit [files...]
+```
+
+Some features use programs from the system when they are installed:
+
+| Feature | Needs |
+|---|---|
+| Check Spelling | Enchant 2 and Hunspell dictionaries |
+| Go debugging | delve (`dlv`) |
+| Ruby debugging | Ruby 3.1 or newer (the bundled debug gem) |
+| PHP debugging | Xdebug, connecting to qtedit's DBGP listener |
+| Node.js debugging | Node.js; qtedit downloads Microsoft's js-debug 1.151.0 (MIT) once, after asking |
+| Remote server passwords | a keyring (Secret Service, KWallet, macOS Keychain, Windows Credential Locker) |
+| Source Control | `git` |
+
+Python debugging comes with qtedit (debugpy is a dependency) and runs the
+program under the interpreter chosen in the preferences.
+
+## What is there
+
+The menus, side panes, toolbars, dialogs and preferences follow Komodo
+Edit 12.10. Beyond that:
+
+- **Debugger** (Debug menu and toolbar): Python, Go, Ruby, PHP and Node.js
+  with breakpoints, conditions, hit counts, exception breakpoints, watched
+  variables, call stack, the Inspect shell and Listen for Debugging
+  Connections.
+- **Source Control** (File menu, after Refresh Status, where Komodo IDE
+  has it, and in the editor's context menu): diff, blame in the editor
+  margin, a branch manager (check out, create, rename, delete, merge) and
+  a window that resolves merge conflicts block by block.
+- **Remote files** over SFTP, SCP and FTP. Server passwords live in the
+  system keyring; passwords from an older `servers.json` move there on the
+  first start.
+- **Add-ons** in Python, modeled on Komodo's add-on SDK: see
+  [docs/addons.md](docs/addons.md).
+
+Not there yet: Komodo IDE's debugger spawnpoints and DBGP proxy, a file
+watcher for the Source Control pane (it refreshes on save and on Refresh
+Status), and syntax colors in the diff window.
+
+## Tests
+
+```sh
+cd qtedit
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q -p no:warnings tests
+.venv/bin/python -m flake8 qtedit tests tools
+```
+
+`tox` runs the same plus coverage and `pip-audit`. The whole suite takes
+about a quarter of an hour. Tests never touch the user's git config,
+keyring, SSH agent or `known_hosts`.
+
+## Snap
+
+```sh
+cd qtedit
+./tools/build_snap.sh
+sudo snap install --devmode komodoedit-qt_0.0.1_amd64.snap
+```
+
+`build_snap.sh` packs only files that git tracks, so commit new files
+first. It copies the parts of the Komodo tree qtedit reads into the snap
+(`tools/stage_komodo_data.py`).
+
+## Comparing with Komodo 12.10
+
+`docs/reference/` holds screenshots of Komodo 12.10 that qtedit was
+matched against pixel by pixel. Colors, sizes and spacing come from
+Komodo's own compiled skin (`qtedit/skin/komodo12/`) wherever Qt allows.
+What still differs is text rendering: Qt hints and positions glyphs to
+whole pixels, so a label can come out a pixel or two wider than in Gecko.

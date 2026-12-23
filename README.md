@@ -13,6 +13,10 @@ fontconfig break the original 2015-era build in several places). See
 [docs/reproducible-linux-workflow.md](docs/reproducible-linux-workflow.md)
 for the fixed-up, reproducible build workflow used by this fork.
 
+The fork also contains **qtedit**, Komodo Edit 12.10 rebuilt on Qt 6
+(PySide6) and Scintilla, with a debugger and Git added. It needs no
+Mozilla build: see [qtedit/README.md](qtedit/README.md).
+
 This readme explains how to get started building, using and developing with
 the Komodo Edit source base.
 

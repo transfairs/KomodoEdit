@@ -1,7 +1,7 @@
 [project]
 name = "qtedit"
 version = "0.0.1"
-description = "KomodoEdit Qt/PySide6 frontend MVP (see /home/mause/.claude/plans/synthetic-crafting-umbrella.md)"
+description = "Komodo Edit 12.10 rebuilt on Qt 6 (PySide6) and Scintilla"
 requires-python = ">=3.11"
 dependencies = [
     # pyside6-scintilla's str API (text as str, colours as QColor, byte
