@@ -97,6 +97,7 @@ from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
 from qtedit.workspace import LAYOUT_PREFS, TYPE_HORIZONTAL, TYPE_ICONS, FloatingPane, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
 from qtedit.toolbox import custom_menus
+from qtedit import unified_menu
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
 from qtedit.toolbox.macro_dialog import MacroPropertiesDialog
 from qtedit.toolbox import operations as toolbox_ops
@@ -1611,15 +1612,19 @@ class MainWindow(QMainWindow):
             lambda: self.toggle_tab(notifications_pane.WIDGET_ID))
         toolbar.notification_box.clicked.connect(lambda: self.commando().show_commando(quick=True))
         # #unifiedMenuButton: the menus in one popup while the menubar is hidden.
-        self._unified_menu = QMenu(self)
-        self._unified_menu.aboutToShow.connect(self._fill_unified_menu)
+        self._unified_menu = unified_menu.UnifiedMenuPopup(self)
+        self._unified_menu.about_to_show.connect(self._fill_unified_menu)
+        self._unified_menu.triggered.connect(self._track_menu_item)
+        self._unified_menu.about_to_hide.connect(lambda: (
+            self._menu_builder._reenable(self._unified_menu.primary),
+            self._menu_builder._reenable(self._unified_menu.secondary)))
+        self.menuBar().triggered.connect(self._track_menu_item)
         button = QToolButton()
         button.setObjectName("unifiedMenuButton")
         button.setToolTip("Menu")
         button.setIcon(icons.glyph("\ue902", 24))
-        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        button.setMenu(self._unified_menu)
-        button.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        button.clicked.connect(lambda: self._unified_menu.popup_below(button))
+        self._unified_menu_button = button
         self._unified_menu_action = toolbar.add_trailing_widget(button)
         self.addToolBar(toolbar)
         self._set_menubar_visibility(get_global_prefs().get(MENUBAR_PREF, True))
@@ -1698,16 +1703,26 @@ class MainWindow(QMainWindow):
         menu.setToolTipsVisible(True)
 
     def _fill_unified_menu(self):
-        """cloneUnifiedMenuItems: File's items, then the other menus."""
-        menu = self._unified_menu
-        menu.clear()
+        """cloneUnifiedMenuItems: File's items in the primary pane, the
+        other menus in the secondary one, then the recently used items
+        (UpdateUnifiedMenuMru)."""
         tops = [a for a in self.menuBar().actions() if a.menu() is not None]
+        primary = []
         if tops:
-            for action in tops[0].menu().actions():
-                menu.addAction(action)
-            menu.addSeparator()
-        for action in tops[1:]:
-            menu.addAction(action)
+            file_menu = tops[0].menu()
+            file_menu.aboutToShow.emit()  # File's dynamic and enabled states
+            primary = file_menu.actions()
+        actions = self._menu_builder.actions
+        mru = [actions[i] for i in unified_menu.mru_ids(get_global_prefs())
+               if i in actions and actions[i].isVisible()]
+        self._unified_menu.fill(primary, tops[1:], mru)
+        self._menu_builder._refresh(self._unified_menu.secondary)
+
+    def _track_menu_item(self, action):
+        """MruMenusAddItem: a menubar item that was used."""
+        command_id = action.data()
+        if isinstance(command_id, str) and self._menu_builder.actions.get(command_id) is action:
+            unified_menu.add_mru(get_global_prefs(), command_id)
 
     def _set_menubar_visibility(self, showing):
         """uilayout.setMenubarVisibility."""
