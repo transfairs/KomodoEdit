@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import tempfile
 import uuid
 
 from PySide6.QtCore import QEvent, QFile, QMimeData, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
@@ -116,6 +117,7 @@ WORKSPACE_PREF = "ui.workspace"
 
 ACCESSKEYS_PREF = "keybindingDisableAccesskeys"
 MULTIPLE_PROJECTS_PREF = "places.multiple_project_view"
+PROJECT_SORT_PREF = "places.project_sort_direction"  # PlacesProjectManager
 FIND_IN_VIEW_PREF = "find_in_view"
 
 # The global prefs the JavaScript and Node.js code intelligence reads as
@@ -973,6 +975,8 @@ class MainWindow(QMainWindow):
                                                                  enabled=has_selection)
         self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
         self._commands["cmd_repeatNextCommandBy"] = Command(self._repeat_next, enabled=has_editor)
+        for command_id, command in self._pane_and_window_commands().items():
+            self._commands.setdefault(command_id, command)
         key_commands = self._editor_key_commands()
         self._editor_key_names = frozenset(key_commands)
         for command_id, command in key_commands.items():
@@ -1005,6 +1009,170 @@ class MainWindow(QMainWindow):
                 command.run = (lambda f=command.run, g=places_run:
                                g() if self._places_focused() else f())
         return self._commands
+
+    def _pane_and_window_commands(self):
+        """Commands Komodo has for its panes, tab groups and windows that
+        no menu item runs: the Open Files and Places gear menus' items,
+        focusing a pane, tab N, the other tab group, the next window."""
+        commands = {}
+        open_files = lambda: self._open_files  # noqa: E731
+        for command_id in (*OpenFilesView.COMMANDS, "cmd_openfilesGrouping",
+                           "cmd_openfilesTabSorting", "cmd_openfilesReSort"):
+            commands[command_id] = Command(
+                lambda c=command_id: open_files().run_command(c),
+                enabled=lambda c=command_id: open_files().command_enabled(c))
+        commands["cmd_toggleOpenFiles"] = Command(lambda: self.toggle_tab("openfilesViewbox"))
+        commands["cmd_focusOpenFiles"] = Command(lambda: self.toggle_tab("openfilesViewbox", False))
+        for command_id, pane_id in (("cmd_focusProjectPane", "workspace_left_area"),
+                                    ("cmd_focusToolboxPane", "workspace_right_area"),
+                                    ("cmd_focusBottomPane", "workspace_bottom_area")):
+            commands[command_id] = Command(lambda p=pane_id: self.focus_pane(p))
+        commands["cmd_togglePanels"] = Command(self.toggle_panels)
+        commands["cmd_switchpane"] = Command(self.switch_pane, enabled=lambda: self.tabs.is_split())
+        for n in range(1, 10):
+            commands[f"cmd_buffer{n}"] = Command(
+                lambda n=n: self.select_tab_number(n), enabled=lambda n=n: self.tabs.active.count() >= n)
+        commands["cmd_nextWindow"] = Command(lambda: self.focus_other_window(1))
+        commands["cmd_previousWindow"] = Command(lambda: self.focus_other_window(-1))
+        commands["cmd_findPrevResult"] = Command(lambda: self.jump_to_find_result(-1))
+        commands["cmd_startIncrementalSearchBackwards"] = Command(
+            lambda: self._isearch_bar.start(self._editor(), backwards=True),
+            enabled=lambda: isinstance(self._editor(), CodeEditor))
+        commands["cmd_viewAsGuessedLanguage"] = Command(
+            self._set_guessed_language, enabled=lambda: isinstance(self._editor(), CodeEditor))
+        commands["cmd_helpShowKeybindings"] = Command(self.show_keybindings)
+        commands["cmd_helpKomodoMailLists"] = Command(lambda: QDesktopServices.openUrl(
+            QUrl(help_menu.TAGS["mailLists"])))
+        commands["cmd_helpContactUs"] = Command(lambda: QDesktopServices.openUrl(
+            QUrl(help_menu.TAGS["contactus"])))
+        # The minimap's own commands (views.p.js).
+        has_minimap = lambda: minimap.is_visible(self._editor()) if isinstance(  # noqa: E731
+            self._editor(), CodeEditor) else False
+
+        def minimap_zoom(delta=None):
+            mini = getattr(self._editor(), "minimap", None)
+            if mini is not None:
+                mini.setZoom(minimap.DEFAULT_ZOOM if delta is None else mini.zoom() + delta)
+
+        def minimap_hide():
+            editor = self._editor()
+            if isinstance(editor, CodeEditor):
+                editor.prefs.set(minimap.PREF, False)
+                minimap.set_visible(editor, False)
+        commands["cmd_minimap_fontZoomIn"] = Command(lambda: minimap_zoom(1), enabled=has_minimap)
+        commands["cmd_minimap_fontZoomOut"] = Command(lambda: minimap_zoom(-1), enabled=has_minimap)
+        commands["cmd_minimap_fontZoomReset"] = Command(minimap_zoom, enabled=has_minimap)
+        commands["cmd_minimap_hide"] = Command(minimap_hide, enabled=has_minimap)
+        commands.update(self._places_commands())
+        return commands
+
+    def _places_commands(self):
+        """placeController.js: the Places tools menu and the tree's
+        context menu items as commands, acting on the selected items."""
+        places = lambda: self._places  # noqa: E731
+        selected = lambda: self._places.selected_paths()  # noqa: E731
+        one_selected = lambda: len(selected()) == 1  # noqa: E731
+        from qtedit import places as places_module
+        commands = {
+            "cmd_openDirectory": Command(lambda: places().open_directory()),
+            "cmd_findInPlace": Command(lambda: self.places_find()),
+            "cmd_replaceInPlace": Command(lambda: self.places_find(replace=True)),
+            "cmd_renamePlace_File": Command(lambda: self._places_rename(selected()[0]), enabled=one_selected),
+            "cmd_deletePlaceItem": Command(lambda: self._places_delete(selected()[0]), enabled=one_selected),
+            "cmd_places_showInFinder": Command(lambda: self._show_in_file_manager(
+                selected()[0] if one_selected() else places().place())),
+            "cmd_places_goUpOneFolder": Command(
+                lambda: places().go_up(),
+                enabled=lambda: bool(places().place()) and os.path.dirname(places().place()) != places().place()),
+            "cmd_goPreviousPlace": Command(lambda: places().go_back(), enabled=lambda: bool(places().history.prev)),
+            "cmd_goNextPlace": Command(lambda: places().go_forward(),
+                                       enabled=lambda: bool(places().history.forward)),
+            "cmd_places_showFileIcons": Command(
+                lambda: places()._toggle_icons(not places().tree.delegate.show_icons),
+                checked=lambda: places().tree.delegate.show_icons),
+            "cmd_places_singleClickExpand": Command(
+                lambda: places()._toggle_single_click(not places().tree.single_click_expand),
+                checked=lambda: places().tree.single_click_expand),
+            "cmd_placeView_defaultView": Command(lambda: places()._set_view(places_module.VIEW_DEFAULT)),
+            "cmd_placeView_currentProject": Command(
+                lambda: places()._set_view(places_module.VIEW_CURRENT_PROJECT),
+                enabled=lambda: self._project is not None),
+            "cmd_placeView_viewAll": Command(lambda: places()._set_view(places_module.VIEW_ALL)),
+            "cmd_placeView_sortNatural": Command(lambda: places()._set_sort(places_module.SORT_NATURAL)),
+            "cmd_placeView_sortAscending": Command(lambda: places()._set_sort(places_module.SORT_ASCENDING)),
+            "cmd_placeView_sortDescending": Command(lambda: places()._set_sort(places_module.SORT_DESCENDING)),
+            "cmd_sortProjectsAscending": Command(lambda: self.sort_projects(1),
+                                                 enabled=lambda: self._places.projects_tree.model() is not None),
+            "cmd_sortProjectsDescending": Command(lambda: self.sort_projects(-1),
+                                                  enabled=lambda: self._places.projects_tree.model() is not None),
+        }
+        return commands
+
+    def _show_in_file_manager(self, path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path if os.path.isdir(path) else os.path.dirname(path)))
+
+    def sort_projects(self, direction):
+        """PlacesProjectManager.sortProjects: the projects tree by name,
+        ascending (1) or descending (-1); every window keeps the
+        direction (project_sort_direction, bug 89283)."""
+        get_global_prefs().set(PROJECT_SORT_PREF, direction)
+        self._show_project_tree()
+
+    def focus_pane(self, pane_id):
+        """ko.uilayout.focusPane: the pane's current widget, shown and
+        focused."""
+        widget_id = self._panes[pane_id].current_widget_id()
+        if widget_id is not None:
+            self.toggle_tab(widget_id, collapse_if_focused=False)
+
+    def toggle_panels(self):
+        """do_cmd_togglePanels: any side pane shown hides them all, else
+        all are shown."""
+        panes = [self.left_pane, self.bottom_pane, self.right_pane]
+        any_visible = any(p.isVisible() for p in panes)
+        focus = QApplication.focusWidget()
+        if any_visible and focus is not None and any(p.isAncestorOf(focus) for p in panes):
+            self._return_focus_to_editor()
+        for pane in panes:
+            pane.setVisible(not any_visible)
+
+    def switch_pane(self):
+        """do_cmd_switchpane: the other tab group's current view."""
+        other = self.tabs.other_group(self.tabs.active)
+        widget = other.currentWidget()
+        if widget is not None:
+            self.tabs.activate_group_of(widget)
+            QWidget.setFocus(widget)
+
+    def select_tab_number(self, n):
+        """do_cmd_buffer<n>: the n-th tab of the current tab group."""
+        group = self.tabs.active
+        if group.count() >= n:
+            group.setCurrentIndex(n - 1)
+            widget = group.currentWidget()
+            if widget is not None:
+                QWidget.setFocus(widget)
+
+    def focus_other_window(self, step):
+        """ko.windowManager.focusNextWindow / focusPreviousWindow."""
+        opened = windows.open_windows()
+        if len(opened) <= 1 or self not in opened:
+            return None
+        target = opened[(opened.index(self) + step) % len(opened)]
+        target.raise_()
+        target.activateWindow()
+        return target
+
+    def show_keybindings(self):
+        """ko.browse.showKeybindings: the current scheme's keys as an HTML
+        table, opened in the browser."""
+        text = keybindings.key_table_html(get_global_prefs().get(keybindings.PREF) or "Default",
+                                          keybindings.current())
+        fd, path = tempfile.mkstemp(suffix=".html", prefix="komodo-keys-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        return path
 
     def _editor_key_commands(self):
         """The editor commands that are keys in Komodo (editor_keys)."""
@@ -2397,12 +2565,21 @@ class MainWindow(QMainWindow):
                 item.setData(path, PROJECT_PATH_ROLE)
                 item.setEditable(False)
                 root.appendRow(item)
+        direction = get_global_prefs().get(PROJECT_SORT_PREF)
+        if direction in (1, -1):
+            # sortProjects: the top-level rows by name.
+            rows = [root.takeRow(0) for _ in range(root.rowCount())]
+            rows.sort(key=lambda r: r[0].text().lower(), reverse=direction < 0)
+            for r in rows:
+                root.appendRow(r)
         tree = self._places.projects_tree
         tree.setModel(model)
         tree.setObjectName("placesSubpanelProjects_MPV" if multiple else "placesSubpanelProjects_SPV")
         self._places.project = self._project
-        for row, project in enumerate(shown):
-            if project is self._project or not multiple:
+        for row in range(model.rowCount()):
+            path = model.index(row, 0).data(PROJECT_PATH_ROLE)
+            project = self._open_project_at(path) if path else None
+            if project is not None and (project is self._project or not multiple):
                 tree.expand(model.index(row, 0))
 
     def _project_for_index(self, index):
@@ -3554,13 +3731,14 @@ class MainWindow(QMainWindow):
         self._on_find_result_double_clicked(item, 0)
         return True
 
-    def toggle_tab(self, widget_id):
+    def toggle_tab(self, widget_id, collapse_if_focused=True):
         """ko.uilayout.toggleTab: a shown widget's pane collapses (the
-        focus going back to the editor); otherwise it is shown, focused."""
+        focus going back to the editor); otherwise, or always without
+        `collapse_if_focused`, it is shown, focused."""
         pane = self.pane_with(widget_id)
         if pane is None:
             return
-        if pane.isVisible() and pane.current_widget_id() == widget_id:
+        if collapse_if_focused and pane.isVisible() and pane.current_widget_id() == widget_id:
             focus = QApplication.focusWidget()
             if focus is not None and pane.isAncestorOf(focus):
                 self._return_focus_to_editor()

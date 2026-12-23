@@ -273,6 +273,41 @@ def describe(command, label=None):
     return f"{desc} [{label}]" if label else desc
 
 
+def key_table_html(scheme_name, bindings):
+    """Manager.makeCurrentKeyBindingTable: the scheme's bound commands
+    by category ("Editor: Go to End of word" is category Editor), each
+    with its keys, as the page Help > List Key Bindings shows."""
+    import html
+    title = f"Komodo Keybindings [{scheme_name}]"
+    parts = [f"<html><head><title>{html.escape(title)}</title>"
+             "<style>body { font-family: Verdana, Arial, Helvetica, sans-serif; font-size: 90%; }"
+             "</style></head><body>", f"<h2>{html.escape(title)}</h2>"]
+    last_category = None
+    row = 0
+    for desc, command in command_items():
+        keys = bindings.command2key.get(command)
+        if not keys:
+            continue
+        category, _sep, rest = desc.partition(": ")
+        if not _sep:
+            category, rest = "", desc
+        if category != last_category:
+            if last_category is not None:
+                parts.append("</table>")
+            parts.append(f"<h2>{html.escape(category)}</h2><table width=\"100%\">")
+            last_category = category
+            row = 0
+        parts.append("<tr>" if row % 2 else '<tr bgcolor="#eeeeee">')
+        row += 1
+        parts.append(f'<td width="50%"><p>{html.escape(rest)}</p></td><td width="50%"><table>')
+        parts.extend(f"<tr><td><p>{html.escape(key)}</p></td></tr>" for key in keys)
+        parts.append("</table></td></tr>")
+    if last_category is not None:
+        parts.append("</table>")
+    parts.append("</body></html>")
+    return "".join(parts)
+
+
 def valid_new_name(name, names):
     """None if fine, else newConfiguration's complaint."""
     if name in names:

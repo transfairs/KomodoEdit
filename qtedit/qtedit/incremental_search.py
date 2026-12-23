@@ -218,11 +218,13 @@ class IncrementalSearchBar(QWidget):
 
     # --- findController.js: start / stop
 
-    def start(self, editor):
-        """do_cmd_startIncrementalSearch."""
+    def start(self, editor, backwards=False):
+        """do_cmd_startIncrementalSearch, and _Backwards: typing and
+        Return then search towards the start of the document."""
         if editor is None:
             return
         self._editor = editor
+        self._backwards = backwards
         self._start_pos = min(editor.currentPos(), editor.anchor())
         start, end = editor.selectionStart(), editor.selectionEnd()
         pattern = editor.textRange(start, end)
@@ -286,12 +288,23 @@ class IncrementalSearchBar(QWidget):
             self._set_status(None)
             editor.setSel(self._start_pos, self._start_pos)
             return
-        found = self._find(text, self._start_pos, editor.length())
-        wrapped = False
-        if found[0] == -1:
-            found = self._find(text, 0, self._start_pos)
-            wrapped = found[0] != -1
-        self._show_result(text, found, "Reached end of document, continued from top" if wrapped else None)
+        if getattr(self, "_backwards", False):
+            # The match nearest before the start, which it may reach into.
+            start = min(self._start_pos + len(text.encode("utf-8")), editor.length())
+            found = self._find(text, start, 0)
+            wrapped = False
+            if found[0] == -1:
+                found = self._find(text, editor.length(), start)
+                wrapped = found[0] != -1
+            message = "Reached start of document, continued from bottom"
+        else:
+            found = self._find(text, self._start_pos, editor.length())
+            wrapped = False
+            if found[0] == -1:
+                found = self._find(text, 0, self._start_pos)
+                wrapped = found[0] != -1
+            message = "Reached end of document, continued from top"
+        self._show_result(text, found, message if wrapped else None)
 
     def search_again(self, backwards=False):
         editor = self._editor
@@ -372,7 +385,7 @@ class IncrementalSearchBar(QWidget):
                 self.close_bar()
                 return True
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                self.search_again()
+                self.search_again(getattr(self, "_backwards", False))
                 return True
             if self._extends_pattern(event):
                 editor = self._editor

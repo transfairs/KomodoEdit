@@ -520,6 +520,40 @@ class OpenFilesView(QWidget):
         self._load_prefs()
         self.resort()
 
+    # openfiles.js controller: the gear menu's items as commands.
+    COMMANDS = {
+        "cmd_openfilesGroupByLang": [(PREF_GROUPING_TYPE, "byLanguage")],
+        "cmd_openfilesGroupByExt": [(PREF_GROUPING_TYPE, "byExt")],
+        "cmd_openfilesGroupByFolder": [(PREF_GROUPING_TYPE, "byFolder")],
+        "cmd_openfilesGroupByLocation": [(PREF_GROUPING_TYPE, "byLocation")],
+        "cmd_openfilesGroupByPattern": [(PREF_GROUPING_TYPE, "byPattern")],
+        "cmd_openfilesSortAlpha": [(PREF_SORTING_TYPE, "byName")],
+        "cmd_openfilesSortNatural": [(PREF_SORTING_TYPE, "byIndex")],
+        "cmd_openfilesSortLastOpened": [(PREF_SORTING_TYPE, "byLastOpen"), (PREF_SORTING_DIR, "DESC")],
+        "cmd_openfilesSortAccessNo": [(PREF_SORTING_TYPE, "byAccessNo"), (PREF_SORTING_DIR, "DESC")],
+        "cmd_openfilesSortAscending": [(PREF_SORTING_DIR, "ASC")],
+        "cmd_openfilesSortDescending": [(PREF_SORTING_DIR, "DESC")],
+    }
+    GROUP_COMMANDS = {c for c, settings in COMMANDS.items() if settings[0][0] == PREF_GROUPING_TYPE}
+
+    def run_command(self, command_id):
+        """do_cmd_openfiles*."""
+        if command_id == "cmd_openfilesGrouping":
+            self._set_pref(PREF_GROUPING, not self._order.grouping)
+        elif command_id == "cmd_openfilesTabSorting":
+            self._set_pref(PREF_TAB_SORTING, not self._tab_sorting)
+        elif command_id == "cmd_openfilesReSort":
+            self.resort()
+        else:
+            for name, value in self.COMMANDS[command_id]:
+                self._prefs.set(name, value)
+            self._load_prefs()
+            self.resort()
+
+    def command_enabled(self, command_id):
+        """The group options need grouping on."""
+        return command_id not in self.GROUP_COMMANDS or self._order.grouping
+
     def _fill_menu(self):
         """#openfilesPrefPopup."""
         menu, order = self._menu, self._order

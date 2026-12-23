@@ -25,6 +25,7 @@ TAGS = {
     "mailLists": "https://code.activestate.com/lists/komodo-discuss/",
     "community": "http://community.komodoide.com/",
     "bugs": "https://github.com/Komodo/KomodoEdit/issues",
+    "contactus": "https://www.activestate.com/company/contact-us",
 }
 
 
