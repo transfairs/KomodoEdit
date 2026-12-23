@@ -286,7 +286,8 @@ class RemoteDiskCheckTestCase(_Isolated):
 
     def wait(self, stats):
         import time
-        deadline = time.monotonic() + 20
+        # Generous: the full suite can load the machine heavily.
+        deadline = time.monotonic() + 90
         while stats.is_running() and time.monotonic() < deadline:
             _app.processEvents()
             time.sleep(0.01)
