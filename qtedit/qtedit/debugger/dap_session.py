@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import time
 
 import shiboken6
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
@@ -20,6 +21,7 @@ _LISTENING = re.compile(rb"listening at:?\s*\[?([\w.:]*?)\]?:(\d+)\s*$", re.M)
 EXCEPTIONS = object()  # the exception breakpoints' place in the pending requests
 
 CONNECT_TIMEOUT_MS = 20000
+READY_FALLBACK_MS = 5000
 EXIT_GRACE_MS = 3000
 
 
@@ -46,6 +48,7 @@ class DapSession(base.DebugSession):
         self._stopping = False
         self._finished = set()  # which of "adapter", "program" ended
         self._ignored_exceptions = set()  # names already reported as ignored
+        self._connecting = False  # (adapters with a ready_line)
         self._address = None  # a TCP adapter's (host, port)
         self._root_conn = None  # the first connection (launch, runInTerminal)
         self._child_conns = []  # startDebugging's; the last is self._conn
@@ -81,8 +84,14 @@ class DapSession(base.DebugSession):
             proc.readyReadStandardOutput.connect(self._on_adapter_stdout)
         proc.start()
         if self.adapter.transport == "unix":
-            self._connect_deadline = CONNECT_TIMEOUT_MS
-            QTimer.singleShot(100, self._connect_unix)
+            self._connect_deadline = time.monotonic() + CONNECT_TIMEOUT_MS / 1000
+            if self.adapter.ready_line:
+                # Connecting before the debugger waits for it can lose
+                # the handshake (the debug gem's race): on its word, or
+                # after a while without it.
+                QTimer.singleShot(READY_FALLBACK_MS, self._connect_unix_once)
+            else:
+                QTimer.singleShot(100, self._connect_unix)
 
     def _environment(self, extra):
         from qtedit import environ
@@ -94,22 +103,37 @@ class DapSession(base.DebugSession):
             env.insert(name, value)
         return env
 
+    def _connect_unix_once(self):
+        if not self._connecting:
+            self._connecting = True
+            self._connect_unix()
+
     def _connect_unix(self):
+        """Connects to the debug gem's socket once it is there. A socket
+        is only given up on an error: one that is merely slow may be the
+        connection the gem already took (and it serves only one)."""
         if self.state == base.DONE or self._conn is not None:
             return
         socket = QLocalSocket(self)
-        socket.connectToServer(self.adapter.socket_path)
-        if socket.waitForConnected(200):
+
+        def connected():
+            socket.errorOccurred.disconnect(failed)
             self._socket = socket
             socket.disconnected.connect(self._on_socket_closed)
             self._attach(socket)
-            return
-        socket.deleteLater()
-        self._connect_deadline -= 300
-        if self._connect_deadline <= 0:
-            self._fail("could not connect to the Ruby debugger")
-            return
-        QTimer.singleShot(100, self._connect_unix)
+
+        def failed(_error):
+            socket.connected.disconnect(connected)
+            socket.errorOccurred.disconnect(failed)
+            socket.abort()
+            socket.deleteLater()
+            if time.monotonic() > self._connect_deadline:
+                self._fail("could not connect to the Ruby debugger")
+                return
+            QTimer.singleShot(100, self._connect_unix)
+        socket.connected.connect(connected)
+        socket.errorOccurred.connect(failed)
+        socket.connectToServer(self.adapter.socket_path)
 
     def _connect_tcp(self, host, port):
         self._address = (host or "127.0.0.1", port)
@@ -406,6 +430,8 @@ class DapSession(base.DebugSession):
             text = bytes(data).decode("utf-8", errors="replace")
             lines = text.splitlines(keepends=True)
             own = "".join(line for line in lines if line.startswith("DEBUGGER: "))
+            if self.adapter.ready_line and self.adapter.ready_line in own:
+                self._connect_unix_once()
             rest = "".join(line for line in lines if not line.startswith("DEBUGGER: "))
             if own:
                 self.output.emit(own, "console")

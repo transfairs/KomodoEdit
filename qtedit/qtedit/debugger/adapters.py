@@ -59,6 +59,7 @@ class Adapter:
     console_lines = ()  # the program's stderr lines that are the runtime's own
     server = False  # the adapter outlives the debugging: ended by qtedit
     stale_scopes = False  # scope variables keep their values from the stop
+    ready_line = None  # what the process says on stderr once it can be connected to
     # The exception breakpoints the session starts with (set before
     # command(), for adapters that take them on the command line).
     start_exceptions = ()
@@ -191,6 +192,7 @@ class RubyAdapter(Adapter):
     transport = "unix"
     program_output = True
     supports_hit_conditions = False
+    ready_line = "DEBUGGER: wait for debugger connection"
 
     def ruby(self, config, prefs):
         if config.interpreter:
