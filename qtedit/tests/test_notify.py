@@ -319,6 +319,8 @@ class MainWindowTestCase(unittest.TestCase):
         from qtedit.prefs import get_global_prefs
         box = self.window._toolbar.notification_box
         get_global_prefs().set("ui.classic.toolbar", True)
-        self.assertEqual(box.maximumWidth(), 350)
+        # #notification-widget's max-width 350px holds the box and its
+        # 12px margins on each side.
+        self.assertEqual(box.maximumWidth(), 350 - 24)
         get_global_prefs().set("ui.classic.toolbar", False)
-        self.assertNotEqual(box.maximumWidth(), 350)
+        self.assertNotEqual(box.maximumWidth(), 350 - 24)
