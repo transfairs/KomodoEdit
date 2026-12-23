@@ -95,15 +95,26 @@ class RemoteClassifyTestCase(unittest.TestCase):
         from qtedit import remotefiles
         self.stats = {}
 
+        self.threads = []
+
         class Service:
+            servers_file = None
+            timeout = expiry = 1
+
+            def __init__(_self, **_kwargs):
+                _self._sessions = {}
+
             def stat(_self, uri):
+                import threading
+                self.threads.append(threading.current_thread().name)
                 value = self.stats[uri]
                 if isinstance(value, Exception):
                     raise value
                 return value
-        patcher = mock.patch.object(remotefiles, "service", lambda: Service())
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (("service", lambda: Service()), ("RemoteService", Service)):
+            patcher = mock.patch.object(remotefiles, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.editor = CodeEditor()
         self.addCleanup(self.editor.deleteLater)
         self.editor.filepath = "sftp://host/x.txt"
@@ -137,6 +148,59 @@ class RemoteClassifyTestCase(unittest.TestCase):
         self.assertEqual(disk_check.classify([self.editor], True), ([], [], []))
         self.stats["sftp://host/x.txt"] = self.info(5, size=4)
         self.assertEqual(disk_check.classify([self.editor], True), ([self.editor], [], []))
+
+    def wait_for_stats(self, stats):
+        import time
+        deadline = time.monotonic() + 10
+        while stats.is_running() and time.monotonic() < deadline:
+            _app.processEvents()
+            time.sleep(0.01)
+        self.assertFalse(stats.is_running())
+
+    def test_background_stats(self):
+        self.stats["sftp://host/x.txt"] = self.info(1)
+        disk_check.note_disk_state(self.editor, True)
+        stats = disk_check.RemoteStats()
+        self.addCleanup(stats.deleteLater)
+        finished = []
+        stats.finished.connect(lambda: finished.append(1))
+        # Nothing looked at yet: nothing to report, and no stat on this thread.
+        self.threads.clear()
+        self.assertEqual(disk_check.classify([self.editor], True, stats), ([], [], []))
+        self.assertEqual(self.threads, [])
+        self.stats["sftp://host/x.txt"] = self.info(2)
+        self.assertTrue(stats.start([self.editor.filepath, self.editor.filepath]))
+        self.assertFalse(stats.start([self.editor.filepath]))  # one look at a time
+        self.wait_for_stats(stats)
+        self.assertEqual(finished, [1])
+        self.assertEqual(self.threads, ["qtedit-remote-stats"])
+        self.assertTrue(stats.differs([self.editor]))
+        self.assertEqual(disk_check.classify([self.editor], True, stats), ([self.editor], [], []))
+        self.assertFalse(stats.differs([self.editor]))
+        self.assertEqual(disk_check.classify([self.editor], True, stats), ([], [], []))
+
+    def test_save_after_the_look_wins(self):
+        self.stats["sftp://host/x.txt"] = self.info(1)
+        stats = disk_check.RemoteStats()
+        self.addCleanup(stats.deleteLater)
+        stats.start([self.editor.filepath])
+        self.wait_for_stats(stats)
+        # Saved since: the look is older than the file qtedit wrote.
+        self.stats["sftp://host/x.txt"] = self.info(3)
+        disk_check.note_disk_state(self.editor, True)
+        self.assertFalse(stats.differs([self.editor]))
+        self.assertEqual(disk_check.classify([self.editor], True, stats), ([], [], []))
+
+    def test_unreachable_in_the_background(self):
+        self.stats["sftp://host/x.txt"] = self.info(1)
+        disk_check.note_disk_state(self.editor, True)
+        stats = disk_check.RemoteStats()
+        self.addCleanup(stats.deleteLater)
+        self.stats["sftp://host/x.txt"] = OSError("offline")
+        stats.start([self.editor.filepath])
+        self.wait_for_stats(stats)
+        self.assertFalse(stats.differs([self.editor]))
+        self.assertEqual(disk_check.classify([self.editor], True, stats), ([], [], []))
 
 
 class DialogsTestCase(unittest.TestCase):

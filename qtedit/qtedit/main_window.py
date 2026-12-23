@@ -293,6 +293,8 @@ class MainWindow(QMainWindow):
             self.open_quickstart()
         # komodo.p.xul: the window's focus handler runs checkDiskFiles.
         self._in_check_disk_files = False
+        self._remote_stats = disk_check.RemoteStats(self)
+        self._remote_stats.finished.connect(self._on_remote_stats)
         self._background_check_timer = QTimer(self)
         self._background_check_timer.timeout.connect(self._background_file_check)
         self._apply_background_check_prefs()
@@ -4398,9 +4400,11 @@ class MainWindow(QMainWindow):
             editors = [self.tabs.widget(i) for i in range(self.tabs.count())]
             for editor in editors:
                 self.update_file_status(editor)
+            check_network = bool(get_global_prefs().get("checkNetworkDiskFile"))
             changed, removed, conflicted = disk_check.classify(
-                [e for e in editors if isinstance(e, CodeEditor)],
-                bool(get_global_prefs().get("checkNetworkDiskFile")))
+                [e for e in editors if isinstance(e, CodeEditor)], check_network, self._remote_stats)
+            if check_network:
+                self._look_at_remote_files()
             for editor in changed + removed + conflicted:
                 editor.mark_dirty()
             prefs = get_global_prefs()
@@ -4487,6 +4491,22 @@ class MainWindow(QMainWindow):
         the open files' status, every diskBackgroundMinutes."""
         for editor in self._all_code_editors():
             self.update_file_status(editor)
+        if get_global_prefs().get("checkNetworkDiskFile"):
+            self._look_at_remote_files()
+
+    def _remote_file_editors(self):
+        return [e for e in self._all_code_editors()
+                if disk_check.checkable(e) and remotefiles.is_remote(e.filepath)]
+
+    def _look_at_remote_files(self):
+        """Have the remote files stat'ed in the background."""
+        self._remote_stats.start([e.filepath for e in self._remote_file_editors()])
+
+    def _on_remote_stats(self):
+        """A remote file changed while the window is in front: report it
+        now, as the next focus would."""
+        if self.isActiveWindow() and self._remote_stats.differs(self._remote_file_editors()):
+            self.check_disk_files()
 
     def _background_check_pref_changed(self, name):
         if name in ("diskBackgroundCheck", "diskBackgroundMinutes"):

@@ -243,5 +243,72 @@ class RemoteFileDialogTestCase(_Isolated):
         self.assertIn("renamed.txt", self.names(dialog))
 
 
+@unittest.skipIf(remote_servers is None, "paramiko is not installed")
+class RemoteDiskCheckTestCase(_Isolated):
+    """checkNetworkDiskFile in a window: the server is asked in the
+    background, by its own connection."""
+
+    def setUp(self):
+        super().setUp()
+        from qtedit.main_window import MainWindow
+        from qtedit.prefs import get_global_prefs
+        self.server = remote_servers.SSHServer(self.home)
+        self.service = remotefiles.RemoteService(ui=FakeUI(),
+                                                 servers_file=os.path.join(self.config, "servers.json"))
+        self.service.save_servers([ServerInfo(
+            protocol="SFTP", alias="test", hostname="127.0.0.1", port=self.server.port,
+            username=remote_servers.USER, password=remote_servers.PASSWORD, path=self.home)])
+        self._saved_service = remotefiles._service
+        remotefiles._service = self.service
+        prefs = get_global_prefs()
+        prefs.set("checkNetworkDiskFile", True)
+        self.addCleanup(prefs.delete, "checkNetworkDiskFile")
+        self.write("a.txt", "one\n")
+        # The window's remote_ui.install_ui keeps a FakeUI then.
+        from unittest import mock
+        patcher = mock.patch.object(remote_ui, "QtRemoteUI", FakeUI)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.window = MainWindow(restore=False)
+        self.uri = f"sftp://test{self.home}/a.txt"
+
+    def tearDown(self):
+        self.window.close_without_asking()
+        self.window.deleteLater()
+        _app.processEvents()
+        stats = self.window._remote_stats
+        if stats._service is not None:
+            stats._service.clear_cache()
+        self.service.clear_cache()
+        remotefiles._service = self._saved_service
+        self.server.stop()
+        super().tearDown()
+
+    def wait(self, stats):
+        import time
+        deadline = time.monotonic() + 20
+        while stats.is_running() and time.monotonic() < deadline:
+            _app.processEvents()
+            time.sleep(0.01)
+        self.assertFalse(stats.is_running())
+
+    def test_changed_on_the_server(self):
+        from qtedit import disk_check
+        self.window.open_file(self.uri)
+        editor = self.window._editor()
+        self.assertEqual(editor.filepath, self.uri)
+        self.assertIsNotNone(editor.disk_md5)
+        stats = self.window._remote_stats
+        self.window._background_file_check()
+        self.wait(stats)
+        self.assertFalse(stats.differs([editor]))
+        self.write("a.txt", "one\ntwo\n")
+        self.window._background_file_check()
+        self.wait(stats)
+        self.assertTrue(stats.differs([editor]))
+        self.assertIsNot(stats._service, self.service)  # its own connections
+        self.assertEqual(disk_check.classify([editor], True, stats), ([editor], [], []))
+
+
 if __name__ == "__main__":
     unittest.main()
