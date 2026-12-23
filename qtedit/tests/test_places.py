@@ -113,11 +113,23 @@ class PanelTestCase(unittest.TestCase):
         self.panel.resize(200, 600)
         self.panel.show()
         _app.processEvents()
-        self.assertEqual(self.panel.splitter.sizes()[1], 250)
+        default = places.SUBPANEL_DEFAULT_HEIGHT  # as measured in Komodo
+        self.assertEqual(self.panel.splitter.sizes()[1], default)
         self.panel.splitter.toggle_subpanel()
         self.assertEqual(self.panel.splitter.sizes()[1], 0)
         self.panel.splitter.toggle_subpanel()
-        self.assertEqual(self.panel.splitter.sizes()[1], 250)
+        self.assertEqual(self.panel.splitter.sizes()[1], default)
+
+    def test_indentation_and_toolbar_colour(self):
+        # Measured in Komodo 12.10: 18px a level, 10px without icons.
+        self.assertEqual(self.panel.tree.delegate.INDENT, 18)
+        self.panel.set_show_icons(False)
+        self.assertEqual(self.panel.tree.delegate.INDENT, 10)
+        self.panel.set_show_icons(True)
+        self.assertEqual(self.panel.tree.delegate.INDENT, 18)
+        # The toolbar's inner box keeps .status-toolbar's background.
+        toolbar = self.panel.findChild(places._ClippingBar, "placesToolbar")
+        self.assertTrue(toolbar.inner.property("koStatusToolbar"))
 
 
 if __name__ == "__main__":

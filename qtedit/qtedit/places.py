@@ -46,6 +46,7 @@ SHOW_ICONS_PREF = "places_showFileIcons"
 SINGLE_CLICK_PREF = "pref_places_singleClickExpand"
 VIEW_PREF = "places_view"
 SUBPANEL_HEIGHT_PREF = "places_subpanelHeight"
+SUBPANEL_DEFAULT_HEIGHT = 253
 
 # prefs.p.xml import_exclude_matches / import_include_matches: Komodo's
 # "Default View". (The Windows default differs only in its order.)
@@ -286,15 +287,15 @@ def _svg_pixmap(path, size, color, opacity=1.0, dx=0.0):
 class KoTreeDelegate(QStyledItemDelegate):
     """One ::-moz-tree-row the way Komodo's skin lays it out: the 14px
     twisty (`margin-top: 3px`), the 14px image, then the text with 2px
-    padding. Indentation is 16px per level (Gecko's default
-    ::-moz-tree-indentation). The row is `::-moz-tree-row { min-height:
+    padding. Indentation is 18px per level (measured in Komodo 12.10;
+    the toolkit's ::-moz-tree-indentation). The row is `::-moz-tree-row { min-height:
     1.6rem }`, which Gecko rounds up (24px at 14.67px).
 
     The horizontal offsets are measured in Komodo 12.10 (the cell's 4px
     margin, the twisty's -5px margin and the toolkit's twisty padding add
     up to these): twisty box at 1px, image box at 19px."""
 
-    INDENT = 16
+    INDENT = 18
     TWISTY = 14
     TWISTY_X = 1
     TWISTY_TOP = 3  # treechildren::-moz-tree-twisty { margin-top: 3px }
@@ -324,8 +325,10 @@ class KoTreeDelegate(QStyledItemDelegate):
         self._twisty = {
             False: _svg_pixmap(os.path.join(TREE_ICONS_DIR, "trees", "twisty-right.svg"),
                                self.TWISTY, QColor("#ffffff"), dx=0.5),
+            # Measured against Komodo 12.10: its open twisty lands 2px
+            # further right than the closed one's offset gives.
             True: _svg_pixmap(os.path.join(TREE_ICONS_DIR, "trees", "twisty-down.svg"),
-                              self.TWISTY, QColor("#ffffff"), dx=0.5),
+                              self.TWISTY, QColor("#ffffff"), dx=2.5),
         }
         self._folder = {
             False: _svg_pixmap(os.path.join(TREE_ICONS_DIR, "folder_closed.svg"),
@@ -609,8 +612,11 @@ def status_toolbar(object_name, content_height=None):
     height = content_height or int(rule.get("height", "27px").rstrip("px"))
     bar = _ClippingBar()
     bar.setObjectName(object_name)
-    bar.setProperty("koStatusToolbar", True)
-    bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    # The inner box too: the app's QWidget rule would paint it over the
+    # toolbar's colour.
+    for widget in (bar, bar.inner):
+        widget.setProperty("koStatusToolbar", True)
+        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     bar.setFixedHeight(height + 2 * padding)
     layout = QHBoxLayout(bar.inner)
     layout.setContentsMargins(padding, padding, padding, padding)
@@ -662,7 +668,9 @@ class SubpanelSplitter(QSplitter):
     def __init__(self, parent=None):
         super().__init__(Qt.Orientation.Vertical, parent)
         self.setChildrenCollapsible(True)
-        self._restore_height = 250  # placesSubpanelDeck height="250"
+        # placesSubpanelDeck height="250"; XUL's flex gives it 3px more
+        # (measured in Komodo 12.10: 253px in a 700px window, 255 at 900).
+        self._restore_height = SUBPANEL_DEFAULT_HEIGHT
 
     def createHandle(self):
         handle = SubpanelHandle(self.orientation(), self)
@@ -786,9 +794,9 @@ class PlacesPanel(QWidget):
 
     def set_show_icons(self, show):
         """cmd_places_showFileIcons: #places-files-tree.hideIcons, whose
-        rows indent 10px instead of 16px."""
+        rows indent 10px instead of the toolkit's 18px."""
         self.tree.delegate.show_icons = show
-        self.tree.delegate.INDENT = 16 if show else 10
+        self.tree.delegate.INDENT = KoTreeDelegate.INDENT if show else 10
         self.tree.viewport().update()
 
     def _apply_view(self):
