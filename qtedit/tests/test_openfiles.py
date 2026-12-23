@@ -64,6 +64,18 @@ class OrderTestCase(unittest.TestCase):
         order.resort()
         self.assertEqual(order.views, [b, a])  # most used first
 
+    def test_splits_come_in_pane_order_under_a_divider(self):
+        """groupers.bySplit: the second pane's views follow the first's,
+        each pane with its own groups, a split-item row between them."""
+        views = [view("b.py", language="Python", split=1), view("a.py", language="Python"),
+                 view("c.js", language="JavaScript", split=1), view("d.py", language="Python")]
+        rows = self.order(views).rows()
+        self.assertEqual([r[0] if r[0] == "split" else r[1] if r[0] == "group" else r[1].title
+                          for r in rows],
+                         ["Python", "a.py", "d.py", "split", "JavaScript", "c.js", "Python", "b.py"])
+        unsplit = self.order([view("x"), view("y")]).rows()
+        self.assertNotIn(("split",), unsplit)
+
     def test_group_names(self):
         v = view("x.py", "/p/app/models/x.py", "Python")
         self.assertEqual(group_name("byExt", v), ".py")
@@ -119,6 +131,37 @@ class ViewTestCase(unittest.TestCase):
         self.assertEqual(self.rows(), ["JavaScript", "b.js", "Text", "a.py"])
         self.tabs.removeTab(1)
         self.assertEqual(self.rows(), ["Text", "a.py"])
+
+    def test_split_editor(self):
+        from qtedit.split_tabs import SplitTabs
+        tabs = SplitTabs(KomodoTabBar)
+        self.addCleanup(tabs.deleteLater)
+        view = OpenFilesView(tabs, self.prefs, self.describe, lambda v: QIcon())
+        self.addCleanup(view.deleteLater)
+        for bar in tabs.tab_bars():
+            bar.tabs_changed.connect(view.refresh)
+        tabs.currentChanged.connect(lambda _i: view.refresh())
+        widgets = []
+        for title in ("a.py", "b.py"):
+            widget = QWidget()
+            self.info[widget] = dict(title=title, path=f"/d/{title}", language="Python",
+                                     is_editor=True, dirty=False)
+            tabs.addTab(widget, title)
+            widgets.append(widget)
+        view.refresh()
+        self.assertEqual(view._list.count(), 3)
+        tabs.move_to_other_group(widgets[0])
+        view.refresh()
+        lst = view._list
+        kinds = [lst.item(i).data(openfiles.ROW_KIND) for i in range(lst.count())]
+        self.assertEqual(kinds, ["group", "file", "split", "group", "file"])
+        self.assertEqual(lst.item(1).data(openfiles.ROW_VIEW).title, "b.py")
+        self.assertEqual(lst.item(4).data(openfiles.ROW_VIEW).title, "a.py")
+        delegate = lst.itemDelegate()
+        self.assertEqual(delegate.sizeHint(None, lst.model().index(2, 0)).height(), 16)
+        self.assertFalse(lst.item(2).flags() & openfiles.Qt.ItemFlag.ItemIsSelectable)
+        lst.resize(200, 300)
+        lst.grab()  # paints the divider
 
     def test_click_and_close(self):
         self.add("a.py", "Python")

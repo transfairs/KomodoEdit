@@ -12,7 +12,9 @@ it sorts before; the list is only re-sorted as a whole when the options
 change or on "Re-Sort List". Usage counts and open times therefore don't
 reshuffle the list behind the user's back, as in Komodo.
 
-Not ported: split views (qtedit has one editor pane), drag and drop.
+With the editor split, the views of the second pane follow those of the
+first below a dashed divider (groupers.bySplit, the "split-item" rows);
+Komodo's list has no drag and drop either.
 """
 import os
 import re
@@ -20,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QListWidget, QListWidgetItem,
                                QMenu, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
@@ -90,6 +92,7 @@ class OpenView:
     dirty: bool = False
     last_opened: float = field(default_factory=time.time)
     access_no: int = 0
+    split: int = 0  # editorView.parentView: the editor pane the view is in
 
     @property
     def dirname(self):
@@ -196,9 +199,12 @@ class OpenFilesOrder:
         by_sort = sort_compare(self.sort_option, view, previous, self.tab_index)
         by_group = (group_compare(self.group_option, view, previous, self.project_dir)
                     if self.grouping else 0)
+        # groupers.bySplit.sort: the first pane's views go above.
+        by_split = (previous.split > view.split) - (previous.split < view.split)
         if self.direction == "DESC":
             by_sort, by_group = -by_sort, -by_group
-        return (by_sort > 0 and by_group >= 0) or by_group > 0
+        return ((by_sort > 0 and by_group >= 0 and by_split >= 0)
+                or (by_group > 0 and by_split >= 0) or by_split > 0)
 
     def insert(self, view):
         """addItem + sortItem: append, then move up while it sorts first."""
@@ -220,9 +226,15 @@ class OpenFilesOrder:
 
     def rows(self):
         """drawGroups: ("group", name, [views]) headers when grouping, and
-        ("file", view) rows."""
-        rows, current, members = [], None, None
+        ("file", view) rows, with a ("split",) divider where the next
+        editor pane's views start (Komodo hides the first one)."""
+        rows, current, members, split = [], None, None, None
         for view in self.views:
+            if view.split != split:
+                if split is not None:
+                    rows.append(("split",))
+                    current = None
+                split = view.split
             if self.grouping:
                 name = group_name(self.group_option, view, self.project_dir)
                 if name != current:
@@ -273,6 +285,10 @@ class OpenFilesDelegate(QStyledItemDelegate):
     GROUP_MARGIN = 5
     GROUP_HEIGHT = 19
     GROUP_MARGIN_BOTTOM = 2
+    # richlistitem.split-item: height 1px, border-top 1px dashed
+    # rgba(0,0,0,0.3), margin 10px 10px 0, padding-bottom 5px.
+    SPLIT_MARGIN = 10
+    SPLIT_PADDING = 5
 
     def __init__(self, view, icon_for):
         super().__init__(view)
@@ -292,6 +308,8 @@ class OpenFilesDelegate(QStyledItemDelegate):
         self._separator = QColor(0, 0, 0, round(0.1 * self._disabled_opacity * 255))
 
     def sizeHint(self, option, index):
+        if index.data(ROW_KIND) == "split":
+            return QSize(0, self.SPLIT_MARGIN + 1 + self.SPLIT_PADDING)
         if index.data(ROW_KIND) == "group":
             return QSize(0, self.GROUP_MARGIN + self.GROUP_HEIGHT + 1 + self.GROUP_MARGIN_BOTTOM)
         return QSize(0, self.FILE_HEIGHT + self.FILE_MARGIN_BOTTOM)
@@ -321,6 +339,14 @@ class OpenFilesDelegate(QStyledItemDelegate):
         rect = option.rect
         kind = index.data(ROW_KIND)
         hovered = index.row() == self.hovered_row
+        if kind == "split":
+            pen = QPen(QColor(0, 0, 0, round(0.3 * 255)), 1, Qt.PenStyle.DashLine)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            painter.setPen(pen)
+            y = rect.top() + self.SPLIT_MARGIN
+            painter.drawLine(rect.left() + self.SPLIT_MARGIN, y, rect.right() - self.SPLIT_MARGIN, y)
+            painter.restore()
+            return
         if kind == "group":
             font = QFont(option.font)
             font.setBold(True)
@@ -432,6 +458,8 @@ class _OpenFilesList(QListWidget):
     def mousePressEvent(self, event):
         pos = event.position().toPoint()
         index = self.indexAt(pos)
+        if index.isValid() and index.data(ROW_KIND) == "split":
+            return
         if index.isValid() and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualRect(index)
             if self.itemDelegate().close_rect(rect, index.data(ROW_KIND)).contains(pos):
@@ -603,16 +631,16 @@ class OpenFilesView(QWidget):
                 changed = True
         self._order.project_dir = self._project_dir()
         for widget in widgets:
-            info = self._describe(widget)
+            info = dict(self._describe(widget), split=self._split_of(widget))
             view = self._views.get(widget)
             if view is not None:
                 view.dirty = info["dirty"]
-                if (view.title, view.path, view.language) == (
-                        info["title"], info["path"], info["language"]):
+                if (view.title, view.path, view.language, view.split) == (
+                        info["title"], info["path"], info["language"], info["split"]):
                     continue
                 # A renamed or re-languaged view is taken out and re-added.
                 self._order.remove(view)
-                for key in ("title", "path", "language", "is_editor"):
+                for key in ("title", "path", "language", "is_editor", "split"):
                     setattr(view, key, info[key])
             else:
                 view = OpenView(widget, **info)
@@ -621,6 +649,15 @@ class OpenFilesView(QWidget):
             self._sort_tab(view)
             changed = True
         return changed
+
+    def _split_of(self, widget):
+        """The editor pane (split_tabs group) the widget's tab is in."""
+        groups = getattr(self._tabs, "groups", None)
+        group_of = getattr(self._tabs, "group_of", None)
+        if not groups or group_of is None:
+            return 0
+        group = group_of(widget)
+        return groups.index(group) if group in groups else 0
 
     def _sort_tab(self, view):
         """sortItem with "Sort Tabs": the view's tab moves before the tab
@@ -653,7 +690,7 @@ class OpenFilesView(QWidget):
         """Called for every tab change, including relayouts: the list is
         only rebuilt when what it shows changed."""
         self._sync()
-        state = ([(id(v), v.title, v.dirty, v.path, v.language) for v in self._order.views],
+        state = ([(id(v), v.title, v.dirty, v.path, v.language, v.split) for v in self._order.views],
                  id(self._tabs.currentWidget()), self._order.project_dir)
         if state != self._drawn_state:
             self._draw()
@@ -677,7 +714,9 @@ class OpenFilesView(QWidget):
         for row in self._order.rows():
             item = QListWidgetItem()
             item.setData(ROW_KIND, row[0])
-            if row[0] == "group":
+            if row[0] == "split":
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+            elif row[0] == "group":
                 item.setData(Qt.ItemDataRole.DisplayRole, row[1])
                 item.setData(ROW_GROUP_VIEWS, row[2])
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled)
