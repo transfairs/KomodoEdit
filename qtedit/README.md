@@ -53,6 +53,7 @@ Edit 12.10. Beyond that:
   system keyring; passwords from an older `servers.json` move there on the
   first start. With "Detect when networked files are changed outside
   the environment" on, remote files are checked in the background.
+  Places opens remote folders too (Open Remote Directory).
 - **Add-ons** in Python, modeled on Komodo's add-on SDK: see
   [docs/addons.md](docs/addons.md).
 
@@ -65,6 +66,16 @@ Left out on purpose:
   no Tcl debugger.
 - Preferences tied to Mozilla or Python 2 (`ui.classic.mode`, the
   SpiderMonkey and Mozilla CSS lint options, pychecker).
+- 16 of Komodo's 392 commands, which do nothing in Komodo 12.10 either
+  (no controller handles them): Page Setup (`cmd_printSetup`),
+  `cmd_tabstopClear`, the six old toolbar toggles (`cmd_viewedittoolbar`
+  and the like), the Komodo 5 project commands (`cmd_addNewFile`,
+  `cmd_addNewFileFromTemplate`, `cmd_addFolderPart`,
+  `cmd_addRemoteFilePart`, `cmd_importFromFS_Project`,
+  `cmd_reimportFromFS_Project`, `cmd_projectOpenRemoteProject`) and
+  `cmd_toolboxExportPackage`, which has a controller but is always
+  disabled. Every other command works under its Komodo name, so key
+  schemes and your own key bindings reach it.
 
 ## Tests
 

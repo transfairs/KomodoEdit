@@ -157,6 +157,11 @@ class RealToolsTestCase(DriverBase):
         os.makedirs(os.environ["TMPDIR"])
         with open(os.path.join(cls.tmp.name, "go.mod"), "w") as f:
             f.write("module example.com/qtedittest\n\ngo 1.18\n")
+        # The tests' Go build cache starts empty (conftest's
+        # XDG_CACHE_HOME), and building fmt's export data on the first
+        # completion can take longer than qtedit waits for gocode.
+        subprocess.run([shutil.which("go"), "list", "-export", "fmt"], cwd=cls.tmp.name,
+                       env=dict(os.environ), capture_output=True, timeout=300)
 
     @classmethod
     def tearDownClass(cls):
