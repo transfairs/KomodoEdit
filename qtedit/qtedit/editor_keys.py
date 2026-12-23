@@ -431,6 +431,33 @@ def kill_line(ed):
     editor_commands.smart_cut(ed, pos, end)
 
 
+# ---- editor.js ----------------------------------------------------------
+
+def caret_set_allowed(ed):
+    """is_cmd_addAdditionalCaret_enabled_aux: not in a rectangle that
+    spans lines."""
+    return (ed.selectionMode() != int(Scintilla.SelectionMode.Rectangle)
+            or ed.lineFromPosition(ed.selectionStart()) == ed.lineFromPosition(ed.selectionEnd()))
+
+
+def add_next_substring_to_caret_set(ed):
+    """do_cmd_addNextSubstringToCaretSet: the next occurrence of the
+    selection, anywhere (case-sensitive), as another selection."""
+    ed.targetWholeDocument()
+    ed.setSearchFlags(int(Scintilla.FindOption.MatchCase))
+    ed.multipleSelectAddNext()
+
+
+def wrap_selection_with_carets(ed):
+    """do_cmd_wrapSelectionWithCarets: a caret at either end of the
+    selection."""
+    if ed.selectionStart() == ed.selectionEnd():
+        return
+    start, end = ed.anchor(), ed.currentPos()
+    ed.setSelection(start, start)
+    ed.addSelection(end, end)
+
+
 # ---- koLanguageCommandHandler -------------------------------------------
 
 def newline_previous(ed, newline):

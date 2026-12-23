@@ -374,9 +374,18 @@ def effective_font(font_list):
     return stack[-1] if stack else _editor_font()
 
 
-def editor_font_settings(prefs, scheme=None):
+def editor_font_settings(prefs, scheme=None, alternate=False):
     """koScintillaSchemeService: the scheme's default_fixed face, size and
-    lineSpacing, unless editor-font-defer is off: then the prefs'."""
+    lineSpacing, unless editor-font-defer is off: then the prefs'. With
+    the alternate face type (cmd_fontFixed) a scheme preferring fixed
+    fonts gives its proportional face (the prefs' font is the fixed one)."""
+    if alternate and scheme is not None:
+        name = "default_proportional" if scheme.prefer_fixed else "default_fixed"
+        face, size, spacing = editor_font_settings(prefs, scheme)
+        other = scheme.common.get(name) or {}
+        if other.get("face"):
+            face = effective_font(other["face"])
+        return face, size, spacing
     if prefs is None or prefs.get("editor-font-defer", True):
         if scheme is None:
             return _editor_font(), EDITOR_FONT_SIZE, LINE_SPACING
@@ -616,8 +625,17 @@ class CodeEditor(ScintillaEdit):
     def _apply_edge(self, prefs):
         self.setEdgeColumn(prefs.get("editAutoWrapColumn"))
         # Komodo's schemes prefer fixed fonts, which get a line.
-        self.setEdgeMode(Scintilla.EdgeVisualStyle.Line if prefs.get("editUseEdge")
-                         else Scintilla.EdgeVisualStyle.None_)
+        # _updateEdge: a line in fixed fonts, else a background.
+        fixed = self.scheme().prefer_fixed != self.alternate_face()
+        if not prefs.get("editUseEdge"):
+            self.setEdgeMode(Scintilla.EdgeVisualStyle.None_)
+        else:
+            self.setEdgeMode(Scintilla.EdgeVisualStyle.Line if fixed else Scintilla.EdgeVisualStyle.Background)
+
+    def alternate_face(self):
+        """editUseAlternateFaceType: the view shows the scheme's other
+        (proportional) font (cmd_fontFixed)."""
+        return bool(self._prefs.get("editUseAlternateFaceType"))
 
     def _apply_font(self, prefs):
         """The editor font prefs (Appearance): every style's face and size
@@ -625,7 +643,7 @@ class CodeEditor(ScintillaEdit):
         floor above, ceil below."""
         if self.scheme_override is not None:
             prefs = None  # the scheme's own font
-        face, size, spacing = editor_font_settings(prefs, self.scheme())
+        face, size, spacing = editor_font_settings(prefs, self.scheme(), self.alternate_face())
         for style in range(Scintilla.StylesCommon.Max + 1):
             self.styleSetFont(style, face)
             if style != Scintilla.StylesCommon.LineNumber:
@@ -663,7 +681,8 @@ class CodeEditor(ScintillaEdit):
         scheme = self.scheme()
         language = self.language_name()
         self._scheme_applied = (scheme, language)
-        default = scheme.default_style(language)
+        alternate = self.alternate_face()
+        default = scheme.default_style(language, alternate)
         # styleClearAll() copies STYLE_DEFAULT's attributes to every style,
         # so the default goes first.
         self.styleSetFore(STYLE_DEFAULT, colour_from_scintilla(int(default.get("fore", 0))))
@@ -673,9 +692,9 @@ class CodeEditor(ScintillaEdit):
         self.styleSetEOLFilled(STYLE_DEFAULT, bool(default.get("eolfilled")))
         self.styleClearAll()
         for style_id, name in schemes.STYLE_COMMON_NAMES.items():
-            self._set_style(style_id, scheme.style(name, language), default)
+            self._set_style(style_id, scheme.style(name, language, alternate), default)
         for style_id, name in schemes.DIFF_COMMON_NAMES.items():
-            self._set_style(style_id, scheme.style(name, "Diff"), default)
+            self._set_style(style_id, scheme.style(name, "Diff", alternate), default)
         numbers = scheme.style("linenumbers", language)
         self._set_style(Scintilla.StylesCommon.LineNumber, numbers, default, always=True)
         self.styleSetSize(Scintilla.StylesCommon.LineNumber, int(numbers.get("size") or LINE_NUMBER_FONT_SIZE))
@@ -741,6 +760,7 @@ class CodeEditor(ScintillaEdit):
 
     _PREF_APPLIERS = {
         "editor-scheme": lambda e, p: e.apply_scheme(),
+        "editUseAlternateFaceType": lambda e, p: (e.apply_scheme(), e._apply_edge(p)),
         "editor-font-defer": _apply_font,
         "editor-font": _apply_font,
         "editor-font-size": _apply_font,

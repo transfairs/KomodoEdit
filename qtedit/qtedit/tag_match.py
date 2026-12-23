@@ -186,6 +186,62 @@ def find_matching_tag(ed, caret, constrain_to_view=False):
     return None
 
 
+_RENAME_STYLES = (STAGO, TAGNAME, TAGSPACE, ATTRNAME, OPERATOR, STAGC, STRING, ETAGO, ETAGC)
+
+
+def rename_tag(ed, message):
+    """editor.js do_cmd_rename_tag: with the caret in a start or end tag,
+    both tags' names selected (two selections), so typing renames the
+    element. `message(text)` reports why it couldn't."""
+    pos = ed.currentPos()
+    if xml_rules(ed, pos) is None:
+        message("Invalid context for renaming a tag")
+        return False
+    prev = ed.positionBefore(pos) if pos > 0 else 0
+    style, prev_style = _style(ed, pos), _style(ed, prev)
+    if prev_style not in _RENAME_STYLES and style not in _RENAME_STYLES:
+        return False
+    if prev_style in (STAGO, ETAGO):
+        name_start = pos
+    elif style in (STAGO, ETAGO):
+        name_start = pos + 1
+    else:
+        name_start = None
+        for p in range(prev - 1, -1, -1):
+            if _style(ed, p) in (STAGO, ETAGO):
+                name_start = p + 1
+                break
+            if _style(ed, p) not in _RENAME_STYLES:
+                break
+        if name_start is None:
+            message("RenameTag: not in a start- or end-tag")
+            return False
+    name_end = name_start + 1
+    while name_end < ed.length() and _style(ed, name_end) == TAGNAME:
+        name_end += 1
+    found = find_matching_tag(ed, name_start - 1)
+    if not found:
+        name = ed.textRange(name_start, name_end)
+        message(f"RenameTag: Failed to find a matching tag for {name}")
+        return False
+    _at_start, s1, _s2, e1, _e2 = found
+    s1 += 1
+    e1 += 2
+    if _style(ed, s1) != TAGNAME or _style(ed, e1) != TAGNAME:
+        message("RenameTag: Can't find the start of a tagname")
+        return False
+    sn1, en1 = s1 + 1, e1 + 1
+    length = ed.length()
+    while sn1 <= length and _style(ed, sn1) == TAGNAME:
+        sn1 += 1
+    while en1 <= length and _style(ed, en1) == TAGNAME:
+        en1 += 1
+    ed.setSelection(sn1, s1)
+    ed.addSelection(en1, e1)
+    ed.setMainSelection(0)
+    return True
+
+
 # The editor's side ----------------------------------------------------------
 
 def _setup_indicator(ed):

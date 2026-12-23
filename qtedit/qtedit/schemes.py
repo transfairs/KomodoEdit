@@ -270,10 +270,11 @@ class Scheme:
     def prefer_fixed(self):
         return self.booleans.get("preferFixed", True)
 
-    def default_style(self, language=None):
-        """The applied 'default': default_fixed (or _proportional), with
-        the language's own 'default'."""
-        fixed = self.prefer_fixed
+    def default_style(self, language=None, alternate=False):
+        """The applied 'default': default_fixed (or _proportional, also
+        with the view's alternate face type, cmd_fontFixed), with the
+        language's own 'default'."""
+        fixed = self.prefer_fixed != bool(alternate)
         lang = self.languages.get(language, {}) if language else {}
         if "useFixed" in lang.get("default", {}):
             fixed = lang["default"]["useFixed"]
@@ -282,9 +283,9 @@ class Scheme:
         style.update(lang.get("default", {}))
         return style
 
-    def style(self, name, language=None):
+    def style(self, name, language=None, alternate=False):
         """applyScheme's style for a common style name."""
-        default = self.default_style(language)
+        default = self.default_style(language, alternate)
         common = self.common.get(name, {})
         specific = self.languages.get(language, {}).get(name, {}) if language else {}
         style = dict(default)

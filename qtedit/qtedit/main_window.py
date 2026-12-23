@@ -54,7 +54,7 @@ from qtedit.toolbox.folder_template_dialog import FolderTemplateDialog
 from qtedit import folder_templates
 from qtedit import minimap
 from qtedit import abbrev, calltips, folding, snippets
-from qtedit import file_prefs, preview
+from qtedit import file_prefs, preview, tag_match
 from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
@@ -69,7 +69,7 @@ from qtedit.editor import (FOLD_MARGIN, INDENT_GUIDES, LINE_NUMBER_MARGIN, CodeE
                            language_for_file, language_for_filename)
 from qtedit.find_bar import SEARCH_FILES, SEARCH_PROJECT, FindFrame
 from qtedit.incremental_search import IncrementalSearchBar
-from qtedit.menus import Command, MenuBuilder, add_window_shortcut, load_menus
+from qtedit.menus import EDITOR_KEY_COMMANDS, Command, MenuBuilder, add_window_shortcut, load_menus
 from qtedit import mru
 from qtedit import koextgen, project_templates
 from qtedit.console_pane import ConsolePane
@@ -475,6 +475,12 @@ class MainWindow(QMainWindow):
                            *debugger_controller.UNMENUED):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
+        # Every other command without a menu item can have keys too.
+        for command_id in self._komodo_commands():
+            if (command_id not in self._menu_builder.actions and command_id not in self._window_shortcuts
+                    and command_id not in self._editor_key_names and command_id not in EDITOR_KEY_COMMANDS):
+                self._window_shortcuts[command_id] = add_window_shortcut(
+                    self, "", self._komodo_commands()[command_id].run)
         # Editor key commands bound to a chord (Emacs' Ctrl+X Ctrl+X); their
         # single keystrokes go through the editor (run_editor_key).
         self._chord_shortcuts = {}
@@ -1064,7 +1070,52 @@ class MainWindow(QMainWindow):
         commands["cmd_minimap_fontZoomReset"] = Command(minimap_zoom, enabled=has_minimap)
         commands["cmd_minimap_hide"] = Command(minimap_hide, enabled=has_minimap)
         commands.update(self._places_commands())
+        commands.update(self._more_editor_commands())
         return commands
+
+    def _more_editor_commands(self):
+        """editor.js and koLanguageCommandHandler commands with no menu
+        item: Rename Tag, more carets, the colour picker, the internal
+        browser preview and back to its source, the breadcrumbs' menu and
+        the alternate (proportional) font."""
+        editor = self._editor
+        code_editor = lambda: isinstance(editor(), CodeEditor)  # noqa: E731
+        message = lambda text: self.notifier.send(text, "editor", priority="warning")  # noqa: E731
+
+        def local_file():
+            ed = editor()
+            return isinstance(ed, CodeEditor) and bool(ed.filepath) and not remotefiles.is_remote(ed.filepath)
+
+        def font_fixed():
+            ed = editor()
+            if isinstance(ed, CodeEditor):
+                ed.prefs.set("editUseAlternateFaceType", not ed.alternate_face())
+
+        def focus_source():
+            view = self.tabs.currentWidget()
+            source = getattr(view, "source", None)
+            if source is not None and self.tabs.indexOf(source) >= 0:
+                self.tabs.setCurrentWidget(source)
+                QWidget.setFocus(source)
+
+        return {
+            "cmd_rename_tag": Command(lambda: self._on_editor(tag_match.rename_tag, message)(),
+                                      enabled=lambda: code_editor() and tag_match.xml_rules(
+                                          editor(), editor().currentPos()) is not None),
+            "cmd_addNextSubstringToCaretSet": Command(
+                self._on_editor(editor_keys.add_next_substring_to_caret_set),
+                enabled=lambda: code_editor() and editor_keys.caret_set_allowed(editor())),
+            "cmd_wrapSelectionWithCarets": Command(self._on_editor(editor_keys.wrap_selection_with_carets),
+                                                   enabled=code_editor),
+            "cmd_launchColorPicker": Command(self._on_editor(hyperlinks.launch_color_picker), enabled=code_editor),
+            "cmd_browserPreviewInternal": Command(
+                lambda: self._browser_preview(internal=preview.OTHER_GROUP), enabled=local_file),
+            "cmd_browserPreviewInternalSameTabGroup": Command(
+                lambda: self._browser_preview(internal=preview.SAME_GROUP), enabled=local_file),
+            "cmd_focusSource": Command(focus_source),
+            "cmd_openCrumbMenu": Command(lambda: self.status_bar.breadcrumbs.open_crumb_menu()),
+            "cmd_fontFixed": Command(font_fixed, enabled=code_editor),
+        }
 
     def _places_commands(self):
         """placeController.js: the Places tools menu and the tree's
@@ -5332,10 +5383,11 @@ class MainWindow(QMainWindow):
     def _editor_display_path(self, editor):
         return editor.filepath or editor.tab_title
 
-    def _browser_preview(self, browser_type=None):
+    def _browser_preview(self, browser_type=None, internal=None):
         """views-editor.p.xml viewPreview. A browser_type (the View in
         Browser button's menu) skips the open preview and uses that
-        browser."""
+        browser. `internal` (createInternalViewPreview: OTHER_GROUP or
+        SAME_GROUP) always opens a new browser tab there."""
         editor = self._editor()
         if editor is None:
             return
@@ -5346,7 +5398,9 @@ class MainWindow(QMainWindow):
         if not self._offer_to_save([editor], "Save file before previewing?", "save_buffer_before_preview"):
             return
         existing = getattr(editor, "preview", None)
-        if browser_type is None and existing is not None and self.tabs.indexOf(existing) >= 0:
+        if internal is not None:
+            browser_type = "komodo"  # the browser setting is ignored
+        elif browser_type is None and existing is not None and self.tabs.indexOf(existing) >= 0:
             self.tabs.setCurrentWidget(existing)
             existing.reload()
             return
@@ -5355,6 +5409,8 @@ class MainWindow(QMainWindow):
         saved = preview.remembered(prefs)
         if not browser_type and saved:
             browser_type = saved.get("preview_browser")
+        if internal is not None:
+            browser_type = "komodo"
         if saved and saved.get("preview_path"):
             preview_path = saved["preview_path"]
         else:
@@ -5366,6 +5422,8 @@ class MainWindow(QMainWindow):
             if values["remember"]:
                 preview.remember(prefs, preview_path, browser_type)
         method, browser_path = preview.method_and_path(browser_type, prefs)
+        if internal is not None:
+            method = internal
         url = preview.to_url(preview_path)
         if method == preview.EXTERNAL:
             preview.open_external(url.toString(), browser_path)

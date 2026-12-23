@@ -17,6 +17,7 @@ style numbers (schemes.STYLE_COMMON_NAMES).
 import os
 import posixpath
 import re
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl
@@ -381,6 +382,21 @@ class ColorPickerHandler(RegexHandler):
         ed.replaceTarget(new_text)
         caret = link.start + _blen(new_text)
         ed.setEmptySelection(caret)
+
+
+def launch_color_picker(ed):
+    """editor.js do_cmd_launchColorPicker: the colour at the caret, picked
+    anew; elsewhere a picked colour replaces the selection."""
+    handler = next(h for h in HANDLERS if isinstance(h, ColorPickerHandler))
+    pos = ed.currentPos()
+    line_no = ed.lineFromPosition(pos)
+    line_start, line_end = ed.positionFromLine(line_no), ed.lineEndPosition(line_no)
+    link = handler.show(ed, pos, _text(ed, line_start, line_end), line_start, line_end, "command")
+    if link is not None:
+        handler.jump(ed, link)
+        ed.remove_hyperlinks("command")
+    else:
+        handler.jump(ed, SimpleNamespace(start=ed.selectionStart(), end=ed.selectionEnd()))
 
 
 # gotodefinition.js -----------------------------------------------------

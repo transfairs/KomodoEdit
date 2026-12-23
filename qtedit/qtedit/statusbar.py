@@ -401,6 +401,14 @@ class Breadcrumbs(QWidget):
             sub.aboutToShow.connect(lambda m=sub, d=crumb.menu_dir: m.isEmpty() and self._fill_menu(m, d))
         menu.exec(self._overflow.mapToGlobal(self._overflow.rect().topLeft()))
 
+    def open_crumb_menu(self):
+        """do_cmd_openCrumbMenu: the menu of the file's folder, for the
+        keyboard."""
+        if len(self._crumbs) < 2:
+            return
+        crumb = self._crumbs[-2]
+        self._show_menu(crumb if crumb.isVisible() else self._overflow, crumb.menu_dir)
+
     def _show_menu(self, button, directory):
         menu = QMenu(self)
         self._fill_menu(menu, directory)
