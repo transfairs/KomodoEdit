@@ -7,7 +7,7 @@ import os
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QStandardPaths
 from PySide6.QtWidgets import QDialog, QMessageBox
 
-from qtedit.debugger import adapters, base, breakpoints, dialogs
+from qtedit.debugger import adapters, base, breakpoints, dialogs, listener
 from qtedit.debugger.markers import EditorBreakpoints, editor_path
 from qtedit.debugger.panes import BreakpointsPane, SessionPane
 from qtedit.menus import Command
@@ -39,6 +39,11 @@ MENU = {
         {"type": "menuitem", "label": "Debugging Options...", "accesskey": "O",
          "command": "cmd_dbgOptions"},
         {"type": "separator"},
+        {"type": "menuitem", "label": "Listen for Debugging Connections", "accesskey": "L",
+         "command": "cmd_debuggerListener"},
+        {"type": "menuitem", "label": "Listener Status...", "accesskey": "t",
+         "command": "cmd_debuggerListenerStatus"},
+        {"type": "separator"},
         {"type": "menuitem", "label": "Disable/Enable Breakpoint", "accesskey": "k",
          "command": "cmd_dbgBreakpointToggle"},
         {"type": "menuitem", "label": "Add/Edit Breakpoint...", "accesskey": "A",
@@ -54,6 +59,7 @@ MENU = {
 UNMENUED = ("cmd_dbgGoSkipDialog",)
 
 _manager = None
+_listener_started = False
 
 
 def breakpoint_manager():
@@ -178,6 +184,12 @@ class PlainRunSession(base.DebugSession):
         callback(False, "not debugging")
 
 
+def _on_listener_pref_changed(name):
+    if name in listener.PREFS:
+        from qtedit.prefs import get_global_prefs
+        listener.apply_prefs(get_global_prefs())
+
+
 class DebugController(QObject):
 
     def __init__(self, window, manager=None):
@@ -196,6 +208,14 @@ class DebugController(QObject):
         self.breakpoints_pane.newRequested.connect(self.new_breakpoint)
         self.breakpoints_pane.propertiesRequested.connect(self.edit_breakpoint)
         self.breakpoints_pane.goToRequested.connect(self.go_to_breakpoint)
+        listener.register_controller(self)
+        global _listener_started
+        if not _listener_started:
+            # The listener is the application's: set up with the first window.
+            _listener_started = True
+            listener.register_prefs()
+            self._apply_listener_prefs()
+            self._global_prefs.changed.connect(_on_listener_pref_changed)
 
     # Commands ------------------------------------------------------------------
 
@@ -226,7 +246,10 @@ class DebugController(QObject):
             "cmd_dbgBreakpointAddOrEdit": Command(self.add_or_edit_breakpoint),
             "cmd_dbgBreakpointClearAllInURI": Command(self.clear_breakpoints_in_file, enabled=has_file),
             "cmd_dbgBreakpointClearAll": Command(self.manager.clear_all,
-                                                 enabled=lambda: bool(self.manager.paths())),
+                                                 enabled=lambda: bool(self.manager.all())),
+            "cmd_debuggerListener": Command(self.toggle_listener,
+                                            checked=lambda: listener.listener().is_listening()),
+            "cmd_debuggerListenerStatus": Command(self.show_listener_status),
         }
 
     def _session_command(self, pane, command_id):
@@ -432,6 +455,10 @@ class DebugController(QObject):
         self.active = pane
         self._show_pane(pane)
         self._show_frame(pane, 0)
+        if getattr(pane.session, "remote", False):
+            # Komodo comes forward when a remote program stops.
+            self.window.raise_()
+            self.window.activateWindow()
 
     def _on_state(self, pane):
         if pane.session.state != base.BREAK:
@@ -465,6 +492,50 @@ class DebugController(QObject):
         """The window closes."""
         for pane in list(self.panes):
             pane.session.shutdown()
+
+    # Listening -----------------------------------------------------------------
+
+    def _apply_listener_prefs(self):
+        current = listener.apply_prefs(self._global_prefs)
+        if self._global_prefs.get(listener.LISTEN_PREF) and not current.is_listening():
+            self.window.status_bar.showMessage(listener.describe(), 10000)
+        return current
+
+    def toggle_listener(self):
+        """Debug > Listen for Debugging Connections."""
+        on = not listener.listener().is_listening()
+        self._global_prefs.set(listener.LISTEN_PREF, on)  # applied by _on_listener_pref_changed
+        current = listener.listener()
+        if on and not current.is_listening():
+            QMessageBox.warning(self.window, "Debugging",
+                                f"Komodo could not listen for debugging connections on port "
+                                f"{listener.configured_port(self._global_prefs)}: {current.error}")
+            self._global_prefs.set(listener.LISTEN_PREF, False)
+        else:
+            self.window.status_bar.showMessage(listener.describe(), 5000)
+
+    def show_listener_status(self):
+        remote = sum(1 for p in self.panes if getattr(p.session, "remote", False) and p.session.is_running())
+        text = listener.describe()
+        if listener.listener().is_listening():
+            text += f"\n\nRemote debugging sessions in this window: {remote}."
+        text += "\n\nThe port and who may connect are set in Preferences > Debugger."
+        QMessageBox.information(self.window, "Debugger Listener Status", text)
+
+    def accept_remote(self, socket, buffer, init):
+        """A program's debugger connected to the listener."""
+        from qtedit.debugger.dbgp import DbgpSession
+        session = DbgpSession(self._global_prefs, remote=True)
+        config = session.attach_remote(socket, buffer, init, bool(
+            self._global_prefs.get(listener.BREAK_ON_FIRST_LINE_PREF)))
+        language = {"Python": "Python3"}.get(session.language, session.language)
+        session.debug_language = language
+        session.set_exception_breakpoints(self.manager.enabled_exceptions(language))
+        pane = self._pane_for(session, config)
+        pane.append_output(f"Debugging connection from {socket.peerAddress().toString()}: "
+                           f"{config.remote_uri}\n", "console")
+        session.start(config, self._wire_all())
+        return pane
 
     # Watches -------------------------------------------------------------------
 

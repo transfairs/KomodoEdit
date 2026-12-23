@@ -92,9 +92,13 @@ class DbgpSession(base.DebugSession):
     language = "PHP"
     can_pause = False
 
-    def __init__(self, prefs=None, parent=None):
+    def __init__(self, prefs=None, parent=None, remote=False):
+        """remote: a connection the listener took (attach_remote), for a
+        program qtedit didn't start."""
         super().__init__(parent)
         self._prefs = prefs
+        self.remote = remote
+        self.init_info = {}  # the init packet's attributes (remote sessions)
         self._proc = None
         self._socket = None
         self._buffer = DbgpBuffer()
@@ -106,11 +110,13 @@ class DbgpSession(base.DebugSession):
         self._exception_ids = []  # Xdebug ids of the exception breakpoints
         self._got_init = False
         self._stop_sent = False
-        self._server = QTcpServer(self)
-        # An OS-assigned port, passed to php as xdebug.client_port, so
-        # several sessions can run at once.
-        self._server.listen(QHostAddress.LocalHost, 0)
-        self._server.newConnection.connect(self._on_new_connection)
+        self._server = None
+        if not remote:
+            self._server = QTcpServer(self)
+            # An OS-assigned port, passed to php as xdebug.client_port, so
+            # several sessions can run at once.
+            self._server.listen(QHostAddress.LocalHost, 0)
+            self._server.newConnection.connect(self._on_new_connection)
 
     def _php(self, config):
         if config.interpreter:
@@ -119,9 +125,51 @@ class DbgpSession(base.DebugSession):
         found = interpreters.APP_INFOS["PHP"].find_executables(self._prefs)
         return found[0] if found else "php"
 
+    # Remote sessions ---------------------------------------------------------
+
+    def attach_remote(self, socket, buffer, init, break_on_first_line=True):
+        """Takes over a connection whose init packet the listener read;
+        start() then runs the session. Returns the LaunchConfig: the
+        init's file, mapped to a local one by the Mapped URIs."""
+        self._socket = socket
+        socket.setParent(self)
+        self._buffer = buffer
+        self._got_init = True
+        self.init_info = dict(init.attrib)
+        uri = init.get("fileuri", "")
+        self.config = base.LaunchConfig(self.local_path(uri), stop_on_entry=break_on_first_line)
+        self.config.remote_uri = uri
+        self.language = init.get("language") or "DBGP"
+        socket.readyRead.connect(self._on_ready_read)
+        socket.disconnected.connect(self._on_disconnected)
+        return self.config
+
+    def local_path(self, uri):
+        """A file URI of the debugged program as a local path (Mapped
+        URIs apply to remote sessions)."""
+        if self.remote:
+            from qtedit import mapped_uris
+            uri = mapped_uris.get_mapped_uri(uri, self._prefs)
+        return from_file_uri(uri)
+
+    def remote_uri(self, path):
+        if self.remote:
+            from qtedit import mapped_uris
+            return mapped_uris.get_unmapped_uri(path, self._prefs) or to_file_uri(path)
+        return to_file_uri(path)
+
     def start(self, config, breakpoints):
         self.config = config
         self._breakpoints = {path: list(bps) for path, bps in breakpoints.items()}
+        if self.remote:
+            self._set_state(base.RUNNING)
+            # Copy the program's output here too (Xdebug no longer does).
+            self._send("stdout", {"c": 1})
+            self._send("stderr", {"c": 1})
+            if self._readable_since_attach():
+                self._on_ready_read()
+            self._on_init()
+            return
         proc = self._proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         if self._prefs is not None:
@@ -182,6 +230,9 @@ class DbgpSession(base.DebugSession):
         socket.readyRead.connect(self._on_ready_read)
         socket.disconnected.connect(self._on_disconnected)
 
+    def _readable_since_attach(self):
+        return self._socket is not None and self._socket.bytesAvailable() > 0
+
     def _on_ready_read(self):
         if self._socket is None:
             return
@@ -193,6 +244,10 @@ class DbgpSession(base.DebugSession):
             if not self._got_init:
                 self._got_init = True
                 self._on_init()
+                continue
+            if root.tag.endswith("stream"):
+                category = "stderr" if root.get("type") == "stderr" else "stdout"
+                self.output.emit(_text(root), category)
                 continue
             tid = root.get("transaction_id")
             if tid is None:
@@ -206,6 +261,11 @@ class DbgpSession(base.DebugSession):
         pending, self._pending = self._pending, {}
         for callback in pending.values():
             callback(None)
+        if self.remote and self.state != base.DONE:
+            # The program ended, or went on without the debugger.
+            self.frames = []
+            self._set_state(base.DONE)
+            self.terminated.emit(0)
 
     def _on_init(self):
         self._send("feature_set", {"n": "max_children", "v": MAX_CHILDREN})
@@ -258,7 +318,7 @@ class DbgpSession(base.DebugSession):
         self._send("breakpoint_set", {"t": "exception", "x": name}, answered)
 
     def _set_breakpoint(self, path, bp, after, temporary=False):
-        flags = {"t": "line", "f": to_file_uri(path), "n": bp["line"]}
+        flags = {"t": "line", "f": self.remote_uri(path), "n": bp["line"]}
         if bp.get("hit_value"):
             flags["h"] = bp["hit_value"]
             flags["o"] = bp.get("hit_condition") or ">="
@@ -329,7 +389,7 @@ class DbgpSession(base.DebugSession):
             if root is not None:
                 for elem in root.findall(f"{_NS}stack"):
                     frames.append(base.Frame(elem.get("where", ""),
-                                             from_file_uri(elem.get("filename", "")),
+                                             self.local_path(elem.get("filename", "")),
                                              int(elem.get("lineno", "0")), int(elem.get("level", "0"))))
             self.frames = frames
             self._set_state(base.BREAK)
@@ -375,6 +435,11 @@ class DbgpSession(base.DebugSession):
     def _kill(self):
         if self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning:
             self._proc.kill()
+        if self.remote and self._socket is not None:
+            # Not our process: the connection goes, the program runs on.
+            self._socket.abort()
+            if self._socket is not None:
+                self._on_disconnected()
 
     def detach(self):
         if self.state == base.BREAK:
@@ -383,7 +448,12 @@ class DbgpSession(base.DebugSession):
             self._set_state(base.RUNNING)
 
     def processes(self):
-        return [self._proc]
+        return [self._proc] if self._proc is not None else []
+
+    def shutdown(self):
+        super().shutdown()
+        if self.remote and self._socket is not None:
+            self._socket.abort()
 
     def write_stdin(self, text):
         if self._proc is not None and self._proc.state() == QProcess.ProcessState.Running:
@@ -488,6 +558,8 @@ class DbgpSession(base.DebugSession):
 
     def _on_process_finished(self, exit_code, _status):
         self._server.close()
+        if self.state == base.DONE:
+            return
         if self._socket is not None:
             self._on_disconnected()
         if self.exit_code is None:

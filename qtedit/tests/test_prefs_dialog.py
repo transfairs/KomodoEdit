@@ -14,10 +14,12 @@ _app = QApplication.instance() or QApplication([])
 
 class SnapshotTestCase(unittest.TestCase):
     def test_komodo_categories(self):
-        labels = [e["label"] for e in prefs_panels.load_ui()["tree"]]
+        ours = prefs_panels.REGISTERED_URLS  # (e.g. the debugger's, once a window made it)
+        labels = [e["label"] for e in prefs_panels.load_ui()["tree"] if e["url"] not in ours]
         self.assertEqual(labels[:5], ["Appearance", "Code Intelligence", "Color Scheme", "Commando", "Editor"])
         self.assertIn("Workspace", labels)
-        self.assertEqual(len(prefs_panels.load_ui()["panels"]), 37)  # pref.xul + project.xul
+        panels = [url for url in prefs_panels.load_ui()["panels"] if url not in ours]
+        self.assertEqual(len(panels), 37)  # pref.xul + project.xul
 
     def test_defaults(self):
         prefs = PrefSet()

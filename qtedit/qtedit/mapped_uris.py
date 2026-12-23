@@ -71,6 +71,27 @@ def get_mapped_uri(uri, prefs=None):
     return path_to_uri(mapped_path + uri[len(mapped_uri):])
 
 
+def get_unmapped_uri(path, prefs=None):
+    """The reverse of get_mapped_uri for a local path: the URI of the
+    longest mapping whose local side holds it, or None."""
+    if prefs is None:
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+    best_uri, best_path = None, ""
+    local = os.path.abspath(os.path.expanduser(path))
+    for prefix, mapped in parse(prefs.get("mappedPaths", "")):
+        if "://" in mapped:
+            mapped = uri_to_local_path(mapped)
+        mapped = os.path.abspath(os.path.expanduser(mapped)) if mapped else ""
+        if mapped and (local == mapped or local.startswith(mapped.rstrip(os.sep) + os.sep)) \
+                and len(mapped) > len(best_path):
+            best_uri, best_path = prefix, mapped
+    if best_uri is None:
+        return None
+    rest = local[len(best_path):].replace(os.sep, "/")
+    return best_uri.rstrip("/") + "/" + rest.lstrip("/") if rest else best_uri
+
+
 def add_mapping(prefs, uri, path):
     """uriparse.js addMappedURI, after the dialog."""
     current = prefs.get("mappedPaths", "") or ""

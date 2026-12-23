@@ -778,6 +778,70 @@ class DebuggerWindowTestCase(unittest.TestCase):
         self.assertTrue(wait_for(lambda: pane.session.state == base.DONE, 30))
         self.assertIn("after", pane.output.toPlainText())
 
+    def test_listening_for_remote_connections(self):
+        if not _php_has_xdebug():
+            self.skipTest("no Xdebug")
+        from qtedit import mapped_uris
+        from qtedit.debugger import listener
+        from qtedit.prefs import get_global_prefs
+        prefs = get_global_prefs()
+        for name, value in ((listener.PORT_TYPE_PREF, "system"), (listener.BREAK_ON_FIRST_LINE_PREF, False)):
+            prefs.set(name, value)
+            self.addCleanup(prefs.delete, name)
+        self.addCleanup(prefs.delete, listener.LISTEN_PREF)
+        self.addCleanup(prefs.delete, "mappedPaths")
+        self.assertFalse(self.commands["cmd_debuggerListener"].checked())
+        self.commands["cmd_debuggerListener"].run()
+        self.assertTrue(self.commands["cmd_debuggerListener"].checked())
+        port = listener.listener().port()
+        self.assertGreater(port, 0)
+        self.assertIn(f"port {port} (this machine only)", listener.describe())
+        # The program runs from a "server" copy; the local one has the
+        # breakpoint, and Mapped URIs join them.
+        local_dir, server_dir = os.path.join(self.dir, "local"), os.path.join(self.dir, "server")
+        source = textwrap.dedent(PROGRAMS["PHP"][1]).replace("trim(fgets(STDIN))", '"web"')
+        for directory in (local_dir, server_dir):
+            os.makedirs(directory)
+            with open(os.path.join(directory, "index.php"), "w") as f:
+                f.write(source)
+        local = os.path.join(local_dir, "index.php")
+        mapped_uris.add_mapping(prefs, dbgp.to_file_uri(server_dir), local_dir)
+        self.assertEqual(mapped_uris.get_unmapped_uri(local, prefs), dbgp.to_file_uri(server_dir) + "/index.php")
+        self.manager.add(local, 3)
+        program = subprocess.Popen(
+            ["php", "-dxdebug.mode=debug", "-dxdebug.start_with_request=yes",
+             f"-dxdebug.client_port={port}", "-dxdebug.client_host=127.0.0.1",
+             os.path.join(server_dir, "index.php")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: program.poll() is None and program.kill())
+        self.assertTrue(wait_for(lambda: self.debugger.active is not None
+                                 and self.debugger.active.session.state == base.BREAK, 60))
+        pane = self.debugger.active
+        session = pane.session
+        self.assertTrue(session.remote)
+        self.assertEqual((session.frames[0].path, session.frames[0].line), (local, 3))
+        self.assertEqual(self.window._editor().filepath, local)
+        self.assertIn("Debugging connection from", pane.output.toPlainText())
+        self.manager.clear_all()
+        self.commands["cmd_dbgGo"].run()
+        self.assertTrue(wait_for(lambda: session.state == base.DONE, 30))
+        self.assertEqual(program.wait(30), 0)
+        self.assertIn("total 20 web", program.stdout.read().decode())
+        self.assertIn("total 20 web", pane.output.toPlainText())  # (stdout -c 1: copied here)
+        self.commands["cmd_debuggerListener"].run()
+        self.assertFalse(listener.listener().is_listening())
+        self.assertFalse(prefs.get(listener.LISTEN_PREF))
+
+    def test_debugger_preferences(self):
+        from qtedit.debugger import listener
+        from qtedit.prefs_dialog import PreferencesDialog
+        dialog = PreferencesDialog(self.window)
+        self.addCleanup(dialog.deleteLater)
+        self.assertIsNotNone(dialog.item_for("debuggerItem"))
+        dialog.show_panel("debuggerItem")
+        panel = dialog.panel(listener.PANEL_URL)
+        self.assertEqual(panel.elements[listener.PORT_PREF].text(), "9003")
+        self.assertTrue(all(binding.supported for binding in panel.bindings))
+
     def test_run_without_debugging(self):
         self.commands["cmd_dbgRun"].run()
         pane = self.debugger.active

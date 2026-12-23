@@ -214,6 +214,23 @@ def panel_url(panel):
     return f"chrome://komodo/content/pref/{name}"
 
 
+REGISTERED_URLS = set()  # register_panel's, not the snapshot's
+
+
+def register_panel(entry, node, after=None):
+    """A Preferences category of qtedit's own (Komodo IDE's, which the
+    Edit snapshot lacks): entry is a tree entry like prefs_ui.json's
+    ({"label", "id", "url"}), node the page. It goes after the top-level
+    entry with the id `after`, else last. Registering again replaces it."""
+    ui = load_ui()
+    REGISTERED_URLS.add(entry["url"])
+    tree = [e for e in ui["tree"] if e.get("id") != entry.get("id")]
+    index = next((i + 1 for i, e in enumerate(tree) if e.get("id") == after), len(tree))
+    tree.insert(index, entry)
+    ui["tree"] = tree
+    ui["panels"][entry["url"]] = node
+
+
 def add_overlay(owner, panel, node, before=None, after=None, parent=None):
     """Put `node` (a prefs_ui.json style {"tag", "attrs", "children"}
     tree) into a panel: before or after the element with that id, else

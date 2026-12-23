@@ -46,6 +46,13 @@ DEFAULT_PREFS = {
     "lint_eslint_enabled": False,
     "eslint_binary": "",
     "eslint_config": "",
+    # Komodo IDE's debugger connection (debugger/listener.py). Xdebug 3
+    # connects to 9003 by default (Komodo's 9000 was Xdebug 2's).
+    "debuggerListen": False,
+    "debuggerListenerPortType": "specific",
+    "debuggerListenerPort": 9003,
+    "debuggerListenerRemote": False,
+    "debuggerRemoteBreakOnFirstLine": True,
 }
 
 # Defaults add-ons declare (prefs.xml / install.rdf's default prefs),
