@@ -519,6 +519,9 @@ class DebugController(QObject):
                                 f"Komodo could not listen for debugging connections on port "
                                 f"{listener.configured_port(self._global_prefs)}: {current.error}")
             self._global_prefs.set(listener.LISTEN_PREF, False)
+        elif on and current.proxy_error:
+            # Listening, but the proxy won't send anything here.
+            QMessageBox.warning(self.window, "Debugger Proxy", current.proxy_error)
         else:
             self.window.status_bar.showMessage(listener.describe(), 5000)
 

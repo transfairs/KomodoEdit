@@ -15,14 +15,14 @@ import xml.etree.ElementTree as ET
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtNetwork import QHostAddress, QTcpServer
 
-from qtedit.debugger import dbgp
+from qtedit.debugger import dbgp, proxy
 
 LISTEN_PREF = "debuggerListen"  # listening, kept for the next start
 PORT_TYPE_PREF = "debuggerListenerPortType"  # "specific" or "system"
 PORT_PREF = "debuggerListenerPort"
 REMOTE_PREF = "debuggerListenerRemote"  # connections from other machines too
 BREAK_ON_FIRST_LINE_PREF = "debuggerRemoteBreakOnFirstLine"
-PREFS = (LISTEN_PREF, PORT_TYPE_PREF, PORT_PREF, REMOTE_PREF, BREAK_ON_FIRST_LINE_PREF)
+PREFS = (LISTEN_PREF, PORT_TYPE_PREF, PORT_PREF, REMOTE_PREF, BREAK_ON_FIRST_LINE_PREF) + proxy.PREFS
 INIT_TIMEOUT_MS = 30000
 
 PANEL_URL = "chrome://komodo/content/pref/pref-debugger.xul"
@@ -52,6 +52,24 @@ PANEL = {"tag": "window", "attrs": {"id": "debuggerPrefWindow", "orient": "verti
                 "label": "Accept connections from other machines (a web server, a container)"}},
             {"tag": "checkbox", "attrs": {"id": LISTEN_PREF, "pref": "true",
                                           "label": "Listen for debugging connections"}},
+        ]},
+        {"tag": "groupbox", "attrs": {"orient": "vertical"}, "children": [
+            {"tag": "caption", "attrs": {"label": "Debugger Proxy"}},
+            {"tag": "checkbox", "attrs": {"id": proxy.ENABLED_PREF, "pref": "true",
+                                          "label": "I am running a debugger proxy and Komodo should use it"}},
+            {"tag": "hbox", "attrs": {"align": "center"}, "children": [
+                {"tag": "label", "attrs": {"value": "Proxy Listener Address:"}},
+                {"tag": "textbox", "attrs": {"id": proxy.ADDRESS_PREF, "pref": "true", "size": "24",
+                                             "placeholder": proxy.DEFAULT_ADDRESS}},
+            ]},
+            {"tag": "hbox", "attrs": {"align": "center"}, "children": [
+                {"tag": "label", "attrs": {"value": "Proxy Key:"}},
+                {"tag": "textbox", "attrs": {"id": proxy.KEY_PREF, "pref": "true", "size": "24",
+                                             "placeholder": "your user name"}},
+            ]},
+            {"tag": "description", "text": (
+                "The proxy (pydbgpproxy) passes each debugging connection on to the Komodo whose "
+                "proxy key the program sends as its IDE key.")},
         ]},
         {"tag": "groupbox", "attrs": {"orient": "vertical"}, "children": [
             {"tag": "caption", "attrs": {"label": "Remote Debugging Sessions"}},
@@ -85,6 +103,9 @@ class DbgpListener(QObject):
         self._remote = False
         self.error = ""
         self._pending = {}  # socket -> DbgpBuffer
+        self._proxy = None  # (host, port, key) registered with
+        self.proxy_error = ""
+        self.proxy_address = ""  # where the proxy takes the programs' connections
 
     def is_listening(self):
         return self._server is not None and self._server.isListening()
@@ -114,7 +135,43 @@ class DbgpListener(QObject):
         self.stateChanged.emit()
         return True
 
+    def proxy(self):
+        return self._proxy
+
+    def set_proxy(self, settings):
+        """Registers this listener's port with the proxy at settings
+        ((host, port, key), None: with none)."""
+        if settings == self._proxy and settings is not None:
+            return
+        self._unregister()
+        self.proxy_error = ""
+        if settings is None or not self.is_listening():
+            self.stateChanged.emit()
+            return
+        host, port, key = settings
+        try:
+            answer = proxy.register(host, port, key, self.port())
+        except proxy.ProxyError as exc:
+            self.proxy_error = str(exc)
+        else:
+            self._proxy = settings
+            address, client_port = answer.get("address"), answer.get("port")
+            self.proxy_address = f"{address}:{client_port}" if address and client_port else ""
+        self.stateChanged.emit()
+
+    def _unregister(self):
+        if self._proxy is None:
+            return
+        host, port, key = self._proxy
+        self._proxy = None
+        self.proxy_address = ""
+        try:
+            proxy.unregister(host, port, key)
+        except proxy.ProxyError:
+            pass  # gone already: nothing left to undo
+
     def stop(self, notify=True):
+        self._unregister()
         if self._server is not None:
             self._server.close()
             self._server.deleteLater()
@@ -170,6 +227,11 @@ def listener():
     if _listener is None:
         _listener = DbgpListener()
         _listener.connectionReceived.connect(_dispatch)
+        from PySide6.QtCore import QCoreApplication
+        app = QCoreApplication.instance()
+        if app is not None:
+            # Leave the proxy's list on the way out.
+            app.aboutToQuit.connect(_listener._unregister)
     return _listener
 
 
@@ -208,12 +270,22 @@ def apply_prefs(prefs):
         if current.is_listening():
             current.stop()
         return current
+    try:
+        proxy_settings, proxy_error = proxy.settings(prefs), ""
+    except proxy.ProxyError as exc:
+        proxy_settings, proxy_error = None, str(exc)
     port = configured_port(prefs)
     remote = bool(prefs.get(REMOTE_PREF))
-    if current.is_listening() and current.accepts_remote() == remote and (
-            port == 0 or current.port() == port):
-        return current
-    current.start(port, remote)
+    if proxy_settings is not None and not proxy.is_local(proxy_settings[0]):
+        remote = True  # the proxy on another machine connects here
+    if not (current.is_listening() and current.accepts_remote() == remote and (
+            port == 0 or current.port() == port)):
+        current.start(port, remote)
+    if current.is_listening():
+        current.set_proxy(proxy_settings)
+        if proxy_error:
+            current.proxy_error = proxy_error
+            current.stateChanged.emit()
     return current
 
 
@@ -222,7 +294,15 @@ def describe(prefs=None):
     current = listener()
     if current.is_listening():
         where = "any machine" if current.accepts_remote() else "this machine only"
-        return f"Listening for debugging connections on port {current.port()} ({where})."
+        text = f"Listening for debugging connections on port {current.port()} ({where})."
+        registered = current.proxy()
+        if registered is not None:
+            host, port, key = registered
+            text += f" Registered with the debugger proxy at {host}:{port} as \"{key}\""
+            text += (f"; programs connect to {current.proxy_address}." if current.proxy_address else ".")
+        elif current.proxy_error:
+            text += f" {current.proxy_error}"
+        return text
     if current.error:
         return f"Not listening: {current.error}"
     return "Not listening for debugging connections."
