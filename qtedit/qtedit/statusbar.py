@@ -230,6 +230,36 @@ class Crumb(QAbstractButton):
         painter.end()
 
 
+class OverflowCrumb(QAbstractButton):
+    """`breadcrumbOverflowBtn`: the "..." toolbarbutton Komodo shows before
+    the crumbs once leading ones are collapsed; its menu lists them."""
+
+    WIDTH = 21  # measured in Komodo 12.10
+    TEXT_X = 2  # the first dot's ink starts 3px into the button
+
+    def __init__(self, style, parent=None):
+        super().__init__(parent)
+        self.setText("...")
+        self._style = style
+        self.setObjectName("breadcrumbOverflowBtn")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def sizeHint(self):
+        return QSize(self.WIDTH, self.fontMetrics().height() + 2 * self._style["text_pad"])
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, _event):
+        st = self._style
+        painter = QPainter(self)
+        painter.setPen(st["hover_fg"] if self.underMouse() else st["fg"])
+        painter.drawText(QRect(self.TEXT_X, 0, self.width() - self.TEXT_X, self.height()),
+                         Qt.AlignmentFlag.AlignVCenter, self.text())
+        painter.end()
+
+
 def _css_px(value, default=0):
     try:
         return int(float(str(value).replace("px", "").split()[0]))
@@ -284,11 +314,15 @@ class Breadcrumbs(QWidget):
             css.value('[anonid="breadcrumbBar"] .breadcrumb.first-child', "margin-left"), 6
         )
         self._crumbs = []
+        self._overflow = OverflowCrumb(self._style, self)
+        self._overflow.hide()
+        self._overflow.clicked.connect(self._show_overflow_menu)
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(
             _css_px(css.value('[anonid="breadcrumbBar"]', "margin", "0 0 0 4px").split()[-1]), 0, 0, 0
         )
         self._layout.setSpacing(0)
+        self._layout.addWidget(self._overflow)
         self._layout.addStretch(1)
 
     def set_path(self, path, language_name=None):
@@ -319,7 +353,9 @@ class Breadcrumbs(QWidget):
             )
             menu_dir = os.path.dirname(crumb_path) if is_file else crumb_path
             crumb.clicked.connect(lambda _checked=False, b=crumb, d=menu_dir: self._show_menu(b, d))
-            self._layout.insertWidget(len(self._crumbs), crumb)
+            crumb.crumb_path = crumb_path
+            crumb.menu_dir = menu_dir
+            self._layout.insertWidget(len(self._crumbs) + 1, crumb)
             self._crumbs.append(crumb)
         self._update_overflow()
 
@@ -327,13 +363,43 @@ class Breadcrumbs(QWidget):
         super().resizeEvent(event)
         self._update_overflow()
 
+    def _set_first_margin(self, crumb, first):
+        margin = self._first_margin if first else 0
+        if crumb._style["margin_left"] != margin:
+            crumb._style = dict(crumb._style, margin_left=margin)
+            crumb.updateGeometry()
+            crumb.update()
+
     def _update_overflow(self):
+        """breadcrumbs.js checkOverflow(): when the crumbs don't fit, show
+        the overflow button and collapse crumbs from the start until the
+        rest fits; the first one left gets the `.first-child` margin."""
         available = self.width() - self._layout.contentsMargins().left()
-        used = 0
-        # Keep the file and as many trailing folders as fit.
-        for crumb in reversed(self._crumbs):
-            used += crumb.sizeHint().width()
-            crumb.setVisible(used <= available or crumb is self._crumbs[-1])
+        widths = [c.sizeHint().width() - c._style["margin_left"] for c in self._crumbs]
+        hidden = 0
+        if sum(widths) + self._first_margin > available:
+            # Collapse from the start; the file crumb always stays.
+            width = OverflowCrumb.WIDTH + sum(widths) + self._first_margin
+            while width > available and hidden < len(self._crumbs) - 1:
+                width -= widths[hidden]
+                hidden += 1
+        for i, crumb in enumerate(self._crumbs):
+            self._set_first_margin(crumb, i == hidden)
+            crumb.setVisible(i >= hidden)
+        self._overflow.setVisible(hidden > 0)
+
+    def overflown_crumbs(self):
+        return [c for c in self._crumbs if c.isHidden()]
+
+    def _show_overflow_menu(self):
+        """drawOverflowMenu(): one submenu per collapsed crumb, listing
+        that folder."""
+        menu = QMenu(self)
+        for crumb in self.overflown_crumbs():
+            sub = menu.addMenu(self._folder_icon, crumb.text())
+            sub.setProperty("folderItem", True)
+            sub.aboutToShow.connect(lambda m=sub, d=crumb.menu_dir: m.isEmpty() and self._fill_menu(m, d))
+        menu.exec(self._overflow.mapToGlobal(self._overflow.rect().topLeft()))
 
     def _show_menu(self, button, directory):
         menu = QMenu(self)

@@ -28,6 +28,9 @@ class ToolbarTestCase(unittest.TestCase):
         self.bar = toolbar.KomodoToolbar(
             self.prefs, commands, checked={"toggleLeftPane": lambda: self.left_shown},
             menus={"tabPicker": lambda menu: self.filled.append(menu)}, parent=self.window)
+        # Wide enough that no button moves into a row's overflow menu.
+        self.window.resize(1600, 60)
+        self.bar.resize(1600, 46)
         self.window.show()
 
     def tearDown(self):
@@ -94,3 +97,46 @@ class ToolbarTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToolbarSizeTestCase(unittest.TestCase):
+    """Sizes measured against Komodo 12.10 and its toolboxrow-overflow."""
+
+    def setUp(self):
+        self.prefs = PrefSet()
+        self.window = QWidget()
+        self.bar = toolbar.KomodoToolbar(self.prefs, {}, parent=self.window)
+        self.window.resize(1600, 60)
+        self.bar.resize(1600, 46)
+        self.window.show()
+        QApplication.processEvents()
+
+    def tearDown(self):
+        self.window.deleteLater()
+
+    def test_button_sizes(self):
+        save = self.bar.buttons["saveButton"]
+        self.assertEqual((save.width(), save.height()), (toolbar.BUTTON_SIZE, toolbar.BUTTON_SIZE))
+        recent = self.bar.buttons["historyRecentLocations"]
+        self.assertEqual(recent.width(), toolbar.NARROW_WIDTHS["historyRecentLocations"])
+
+    def test_rows_overflow_into_a_menu(self):
+        self.assertEqual(self.bar.overflown_buttons(), [])
+        self.bar.resize(1000, 46)
+        QApplication.processEvents()
+        overflown = self.bar.overflown_buttons()
+        self.assertTrue(overflown)
+        self.assertTrue(all(self.bar.buttons[name].isHidden() for name in overflown
+                            if name in self.bar.buttons))
+        # The left row loses its last buttons first; its first one stays.
+        self.assertNotIn("newButton", overflown)
+        menu = QMenu()
+        for row_id, _title, _groups in toolbar.ROWS:
+            self.bar._fill_overflow_menu(menu, row_id)
+            if menu.actions():
+                break
+        self.assertTrue([a for a in menu.actions() if not a.isSeparator()])
+        self.bar.resize(1600, 46)
+        QApplication.processEvents()
+        self.assertEqual(self.bar.overflown_buttons(), [])
+        self.assertFalse(self.bar.buttons["saveButton"].isHidden())

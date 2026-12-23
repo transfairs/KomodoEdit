@@ -10,10 +10,10 @@ View > Toolbars > Customize (customize.py) edits them."""
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolBar, QToolButton, QWidget,
+    QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSpacerItem, QToolBar, QToolButton, QWidget,
 )
 
 from qtedit import icons
@@ -23,6 +23,17 @@ HIDDEN_PREF = "ui.toolbar.kohidden"  # {element id: bool}
 MODE_PREF = "ui.toolbar.mode"  # "icons", "text" or "full"
 NOTIFICATION_PREF = "ui.toolbar.notificationShowing"  # #middle-toolboxrow
 CLASSIC_PREF = "ui.classic.toolbar"
+# #main-toolboxrow, #second-toolboxrow { width: calc(50vw - 270px) } outside
+# the classic toolbar; what doesn't fit goes into the overflow menu
+# (bindings/toolbar.xml#toolboxrow-overflow).
+ROW_WIDTH_OFFSET = 270
+# Measured in Komodo 12.10 (icons mode): a button is its 16px glyph with
+# 5px padding; #historyRecentLocations is 12px wide without left padding;
+# the menu-vertical tab picker is a full button; the overflow button 23px.
+BUTTON_SIZE = 26
+NARROW_WIDTHS = {"historyRecentLocations": 18}
+OVERFLOW_WIDTH = 23
+OVERFLOW_GLYPH = ".overflow-toolbarbutton > .toolbarbutton-text:before"
 MODES = [("Icons", "icons"), ("Text", "text"), ("Icons & Text", "full")]
 
 
@@ -146,16 +157,22 @@ def mode(prefs):
     return value if value in dict((v, k) for k, v in MODES) else "icons"
 
 
+# #komodo_main #toolbox_main toolbarbutton { font-size: 16px !important }
+# ("Force 16px icons"), dropmarkers included.
+GLYPH_PX = 16
+
+
 def icon_for(button, size=16):
     """The button's IcoMoon glyph, white like the skin draws it."""
     css = komodo_stylesheet()
     if button.kind == "menu" and button.glyph is None:
         return icons.glyph(icons.css_glyph(css.value("dropmarker:before", "content")), 16,
-                           QColor("#ffffff"))
+                           QColor("#ffffff"), font_px=GLYPH_PX)
     content = css.value(button.glyph, "content")
     if not content:
         return icons.glyph(" ", size)
-    return icons.glyph(icons.css_glyph(content), size, QColor(css.value(button.glyph, "color", "#ffffff")))
+    return icons.glyph(icons.css_glyph(content), size, QColor(css.value(button.glyph, "color", "#ffffff")),
+                       font_px=GLYPH_PX)
 
 
 class NotificationBox(QFrame):
@@ -412,6 +429,14 @@ class DynamicToolButton(QToolButton):
         self.counter = None
         self.state = "info"
 
+    fixed_size = None  # Komodo's measured box; the stylesheet's min-width mustn't widen it
+
+    def event(self, event):
+        result = super().event(event)
+        if self.fixed_size is not None and event.type() in (QEvent.Type.Polish, QEvent.Type.StyleChange):
+            self.setFixedSize(self.fixed_size)
+        return result
+
     def set_counter(self, counter, state="info"):
         counter = None if counter is None else str(counter)
         if (counter, state) != (self.counter, self.state):
@@ -473,18 +498,20 @@ class KomodoToolbar(QToolBar):
         background = _css("#main-toolboxrow-wrapper", "background", "#3f8aff")
         item_background = _css("toolbar toolbaritem", "background", "#326ecd")
         hover = _css("toolbar toolbaritem > toolbarbutton:hover", "background", "#2858a4")
+        # No min-width here: a stylesheet minimum wins over setFixedSize()
+        # whenever Qt polishes a button, and the sizes are Komodo's
+        # measured boxes (_size_button, DynamicToolButton.fixed_size).
         self.setStyleSheet(
             f"QToolBar#toolbox_main {{ background: {background}; border: 0; padding: 4px; spacing: 0; }}"
             f" QWidget#main-toolboxrow-wrapper, QWidget#main-toolboxrow, QWidget#middle-toolboxrow,"
             f" QWidget#second-toolboxrow, QWidget#side-top-toolbar {{ background: transparent; }}"
             f" QFrame[koToolbaritem=\"true\"] {{ background: {item_background}; border-radius: 1px; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton {{ color: #ffffff; background: transparent;"
-            f" border: 0; border-radius: 1px; padding: 5px; min-width: 18px; }}"
+            f" border: 0; border-radius: 1px; padding: 5px; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:hover,"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:checked {{ background: {hover}; }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton:disabled {{ color: rgba(255, 255, 255, 0.4); }}"
             f" QFrame[koToolbaritem=\"true\"] QToolButton::menu-indicator {{ image: none; width: 0; }}"
-            f" QToolButton[dynamicButton=\"true\"] {{ min-width: 24px; }}"
             f" QToolButton[dynamicButton=\"true\"]::menu-button {{ border: 0; background: transparent;"
             f" width: {DynamicToolButton.MARKER_WIDTH}px; }}"
             f" QToolButton[dynamicButton=\"true\"]::menu-arrow {{ image: none; }}")
@@ -513,8 +540,13 @@ class KomodoToolbar(QToolBar):
                 side_layout.setContentsMargins(0, 0, 0, 0)
                 side_layout.setSpacing(10)
                 row_layout.addWidget(self._side)
+        self._overflown = []  # QToolButtons and group frames the overflow hid
+        self._overflow_buttons = {}  # row id -> (QFrame, QToolButton)
+        for row_id in ("main-toolboxrow", "second-toolboxrow"):
+            self._overflow_buttons[row_id] = self._build_overflow(row_id)
         self.dynamic_buttons = {}  # id -> DynamicToolButton
         self._dynamic_groups = {}  # group name -> QFrame
+        self._dynamic_wanted = {}  # id -> shown when there's room
         self._build_dynamic()
         _dynamic_listeners.append(self._build_dynamic)
         self.destroyed.connect(lambda *_a, f=self._build_dynamic: (
@@ -524,6 +556,12 @@ class KomodoToolbar(QToolBar):
         middle.setObjectName("middle-toolboxrow")
         middle_layout = QHBoxLayout(middle)
         middle_layout.setContentsMargins(12, 0, 12, 0)
+        # Pushes the box to the end where the classic toolbar packs it.
+        self._middle_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        middle_layout.addItem(self._middle_spacer)
+        # Grows up to its maximum width beside the spacer.
+        self.notification_box.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                            self.notification_box.sizePolicy().verticalPolicy())
         middle_layout.addWidget(self.notification_box)
         self._rows["middle-toolboxrow"] = middle
         self.addWidget(self._box)
@@ -541,6 +579,9 @@ class KomodoToolbar(QToolBar):
         frame = QFrame()
         frame.setObjectName(group.id)
         frame.setProperty("koToolbaritem", True)
+        # Its buttons' height, centred in a taller toolbar (the classic
+        # one); only the dynamic groups stretch, as in Komodo 12.10.
+        frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -556,9 +597,11 @@ class KomodoToolbar(QToolBar):
         tool.setText(button.label)
         tool.setIcon(icon_for(button))
         tool.setIconSize(QSize(16, 16))
-        if not button.glyph:
-            tool.setFixedWidth(12 + 10)  # #historyRecentLocations width: 12px
         tool.setAutoRaise(True)
+        if button.id in NARROW_WIDTHS:
+            # #historyRecentLocations { padding-left: 0 }: room for the
+            # 16px dropmarker glyph without scaling it down.
+            tool.setStyleSheet("QToolButton { padding-left: 0; padding-right: 2px; }")
         if button.kind == "checkbox":
             tool.setCheckable(True)
         if button.kind == "menu":
@@ -614,6 +657,11 @@ class KomodoToolbar(QToolBar):
                               else QToolButton.ToolButtonPopupMode.InstantPopup)
         if spec.command is not None:
             tool.clicked.connect(lambda _c=False, c=spec.command: self._run_dynamic(c, True))
+        # Measured in Komodo 12.10: 24px for the icon and 12px for a
+        # menu-button's dropmarker; a plain one is a 26px button.
+        split = tool.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
+        tool.fixed_size = QSize(24 + DynamicToolButton.MARKER_WIDTH if split else BUTTON_SIZE, BUTTON_SIZE)
+        tool.setFixedSize(tool.fixed_size)
         self.dynamic_buttons[spec.id] = tool
         return tool
 
@@ -662,6 +710,7 @@ class KomodoToolbar(QToolBar):
         """isEnabled hides a button (.dynamic-button[disabled] is
         display: none); a group without buttons collapses."""
         shown_groups = 0
+        refit = False
         for name, specs in dynamic_groups():
             frame = self._dynamic_groups.get(name)
             if frame is None:
@@ -676,15 +725,20 @@ class KomodoToolbar(QToolBar):
                     import logging
                     logging.getLogger(__name__).exception("dynamic button %s", spec.id)
                     enabled, state = False, None
-                tool.setVisible(enabled)
+                if self._dynamic_wanted.get(spec.id) != enabled:
+                    self._dynamic_wanted[spec.id] = enabled
+                    refit = True
+                tool.setVisible(enabled and tool not in self._overflown)
                 if state is not None:
                     tool.set_counter(*state)
                 elif spec.state is not None:
                     tool.set_counter(None)
                 any_shown = any_shown or enabled
-            frame.setVisible(any_shown)
+            frame.setVisible(any_shown and frame not in self._overflown)
             shown_groups += any_shown
         self._side.setVisible(bool(shown_groups))
+        if refit:
+            QTimer.singleShot(0, self._fit_rows)
 
     def button_added(self, group, button):
         """add_button put `button` into `group`: show it here too."""
@@ -709,6 +763,7 @@ class KomodoToolbar(QToolBar):
     def apply_prefs(self):
         """Hidden state, mode and layout from the prefs."""
         prefs = self._prefs
+        self._overflown = []  # the visibility below starts over
         style = {
             "icons": Qt.ToolButtonStyle.ToolButtonIconOnly,
             "text": Qt.ToolButtonStyle.ToolButtonTextOnly,
@@ -722,6 +777,7 @@ class KomodoToolbar(QToolBar):
                     tool.setVisible(shown)
                     # The dropmarkers have no label and keep their arrow.
                     tool.setToolButtonStyle(style if button.glyph else Qt.ToolButtonStyle.ToolButtonIconOnly)
+                    self._size_button(tool, button, style == Qt.ToolButtonStyle.ToolButtonIconOnly)
                 self.groups[group.id].setVisible(not group_hidden(prefs, group))
         # Rebuild the row order: classic.toolbar.less puts the right
         # buttons after the left ones and the notification box last.
@@ -731,27 +787,182 @@ class KomodoToolbar(QToolBar):
                                ("main-toolboxrow", "middle-toolboxrow", "second-toolboxrow"))
         notification = bool(prefs.get(NOTIFICATION_PREF, True))
         middle.setVisible(notification)
+        box_margins = sum(middle.layout().getContentsMargins()[::2])
         if prefs.get(CLASSIC_PREF):
+            # #notification-widget { min-width: 250px; max-width: 350px }
+            # holds the textbox and its 12px margins; #middle-toolboxrow
+            # flexes and packs it at the end.
             self._layout.addWidget(left)
             self._layout.addWidget(right)
-            self._layout.addStretch(1)
-            self.notification_box.setMaximumWidth(350)
-            self.notification_box.setMinimumWidth(250)
-            self.notification_box.setFixedHeight(26)
-            self._layout.addWidget(middle)
+            self.notification_box.setMaximumWidth(350 - box_margins)
+            self.notification_box.setMinimumWidth(250 - box_margins)
+            # Measured in Komodo 12.10: the classic box is 30px high,
+            # 4px inside the toolbar's padding (a 46px toolbar).
+            self.notification_box.setFixedHeight(30)
+            middle.layout().setContentsMargins(12, 4, 12, 4)
+            self._middle_spacer.changeSize(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+            # The box takes the space first, up to its maximum.
+            middle.layout().setStretch(0, 1)
+            middle.layout().setStretch(1, 1000)
+            middle.layout().invalidate()
+            self._layout.addWidget(middle, 1)
         else:
-            # The three rows flex alike: left, centred box, right.
+            # Both rows are half the window less 270px (_fit_rows); the
+            # box fills what's between.
             self._layout.addWidget(left)
-            self._layout.addStretch(1)
+            self._middle_spacer.changeSize(0, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+            middle.layout().setStretch(0, 0)
+            middle.layout().setStretch(1, 0)
+            middle.layout().invalidate()
             self.notification_box.setMaximumWidth(16777215)
-            self.notification_box.setMinimumWidth(120)
+            self.notification_box.setMinimumWidth(0)
             self.notification_box.setFixedHeight(32)
+            middle.layout().setContentsMargins(12, 0, 12, 0)
             if notification:
-                self._layout.addWidget(middle, 3)
+                self._layout.addWidget(middle, 1)
+            else:
                 self._layout.addStretch(1)
             self._layout.addWidget(right)
+        self._fit_rows()
         self.update_states()
         self.changed.emit()
+
+    @staticmethod
+    def _size_button(tool, button, icons_only):
+        """Komodo's button boxes in icons mode; with labels the label
+        decides the width."""
+        if icons_only or not button.glyph:
+            tool.setFixedSize(NARROW_WIDTHS.get(button.id, BUTTON_SIZE), BUTTON_SIZE)
+        else:
+            tool.setMinimumSize(0, BUTTON_SIZE)
+            tool.setMaximumSize(16777215, 16777215)
+
+    def _build_overflow(self, row_id):
+        """The row's overflow button (collapsed until something overflows):
+        after the left row's buttons, before the right row's (whose box
+        direction is reversed)."""
+        frame = QFrame()
+        frame.setObjectName(f"{row_id}-overflow")
+        frame.setProperty("koToolbaritem", True)
+        frame.setFixedSize(OVERFLOW_WIDTH, BUTTON_SIZE)
+        layout = QHBoxLayout(frame)
+        layout.setContentsMargins(0, 0, 0, 0)
+        tool = QToolButton()
+        tool.setObjectName("overflow-toolbarbutton")
+        tool.setIcon(icon_for(Button("overflow-toolbarbutton", None, OVERFLOW_GLYPH, "", "")))
+        tool.setIconSize(QSize(16, 16))
+        tool.setFixedSize(OVERFLOW_WIDTH, BUTTON_SIZE)
+        tool.setAutoRaise(True)
+        menu = QMenu(tool)
+        menu.aboutToShow.connect(lambda m=menu, r=row_id: self._fill_overflow_menu(m, r))
+        tool.setMenu(menu)
+        tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        layout.addWidget(tool)
+        frame.hide()
+        # The groups keep their size, the space between goes to a spacer:
+        # groups | space | overflow on the left, overflow | space | groups
+        # on the right (pack="end", reversed).
+        row = self._rows[row_id]
+        row.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        row_layout = row.layout()
+        if row_id == "second-toolboxrow":
+            row_layout.insertStretch(0, 1)
+            row_layout.insertWidget(0, frame)
+        else:
+            row_layout.addStretch(1)
+            row_layout.addWidget(frame)
+        return frame, tool
+
+    def _row_items(self, row_id):
+        """(group frame, [QToolButton]) of a row, in layout order."""
+        row = self._rows[row_id]
+        overflow_frame = self._overflow_buttons.get(row_id, (None,))[0]
+        frames = []
+        layout = row.layout()
+        for i in range(layout.count()):
+            widget = layout.itemAt(i).widget()
+            if widget is None or widget is overflow_frame:
+                continue
+            if widget is getattr(self, "_side", None):
+                side = widget.layout()
+                frames.extend(side.itemAt(j).widget() for j in range(side.count())
+                              if side.itemAt(j).widget() is not None)
+            else:
+                frames.append(widget)
+        return [(frame, frame.findChildren(QToolButton)) for frame in frames]
+
+    def _fit_rows(self):
+        """toolboxrow-overflow's _updateChildVisibility_callback: each row
+        gets half the window less 270px; buttons that don't fit are hidden
+        (the left row's from the end, the right row's from the start) and
+        listed in the overflow menu."""
+        for widget in self._overflown:
+            widget.setVisible(True)
+        self._overflown = []
+        self._update_dynamic()  # the dynamic buttons as their state wants them
+        classic = bool(self._prefs.get(CLASSIC_PREF))
+        for row_id, (overflow_frame, _tool) in self._overflow_buttons.items():
+            row = self._rows[row_id]
+            overflow_frame.hide()
+            if classic:
+                row.setMinimumWidth(0)
+                row.setMaximumWidth(16777215)
+                continue
+            width = max(0, self.width() // 2 - ROW_WIDTH_OFFSET)
+            row.setFixedWidth(width)
+            layout = row.layout()
+            items = self._row_items(row_id)
+            candidates = [(frame, tool) for frame, tools in items for tool in tools
+                          if tool.isVisibleTo(row)]
+            if row_id == "main-toolboxrow":
+                candidates.reverse()
+
+            def needed():
+                # Qt caches the groups' size hints until its next layout
+                # pass; the loop below needs them now.
+                for widget in [frame for frame, _tools in items] + [self._side]:
+                    widget.layout().invalidate()
+                    widget.updateGeometry()  # drops the row's cached hint
+                layout.invalidate()
+                return layout.sizeHint().width()
+
+            if needed() <= width:
+                continue
+            overflow_frame.show()
+            while candidates and needed() > width:
+                frame, tool = candidates.pop(0)
+                tool.setVisible(False)
+                self._overflown.append(tool)
+                if not any(t.isVisibleTo(row) for t in frame.findChildren(QToolButton)):
+                    frame.setVisible(False)
+                    self._overflown.append(frame)
+
+    def _fill_overflow_menu(self, menu, row_id):
+        """The overflown buttons with a label, a separator between groups;
+        a menu button's menu as a submenu."""
+        menu.clear()
+        last = None
+        for frame, tools in self._row_items(row_id):
+            for tool in tools:
+                if tool not in self._overflown or not tool.text():
+                    continue
+                if last is not None and last is not frame:
+                    menu.addSeparator()
+                last = frame
+                action = menu.addAction(tool.icon(), tool.text())
+                action.setEnabled(tool.isEnabled())
+                if tool.menu() is not None and tool.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup:
+                    action.setMenu(tool.menu())
+                else:
+                    action.triggered.connect(lambda _c=False, t=tool: t.click())
+
+    def overflown_buttons(self):
+        return [w.objectName() for w in self._overflown if isinstance(w, QToolButton)]
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self._prefs.get(CLASSIC_PREF):
+            self._fit_rows()
 
     def add_trailing_widget(self, widget):
         """A widget after the rows (the unified menu button)."""
