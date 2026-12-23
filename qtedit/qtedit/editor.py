@@ -1163,11 +1163,28 @@ class CodeEditor(ScintillaEdit):
             xml_indent.gt_typed(self, rules["name"], bool(rules.get("isHTMLLanguage")),
                                 bool(self._prefs.get("codeintelAutoInsertEndTag")))
             return
+        if rules["supportsSmartIndent"] == "keyword" and char not in "\r\n":
+            from qtedit import keyword_indent
+            if (char == "|" and rules["name"] == "Ruby"
+                    and (self._prefs.get("editAutoIndentStyle") or "smart").startswith("smart")
+                    and keyword_indent.ruby_do_header(self, rules)):
+                return
+            keyword_indent.key_pressed(self, rules, char, self._prefs)
         if char in rules["indent_close_chars"] or char in rules["lineup_close_chars"]:
             indentation.close_char_typed(self, rules, char)
         if self._prefs.get("editSmartSoftCharacters"):
             soft_chars.char_added(self, rules, char,
                                   bool(self._prefs.get("enableSmartSoftCharactersInsideLine")))
+
+    def after_newline(self):
+        """keyPressed for a Return, once the new line has its indent
+        (Komodo handles the added character after the command)."""
+        if not self._prefs.get("editElectricBrace") or self.selections() > 1:
+            return
+        rules = self.indent_rules(self.positionBefore(self.currentPos()))
+        if rules["supportsSmartIndent"] == "keyword":
+            from qtedit import keyword_indent
+            keyword_indent.key_pressed(self, rules, "\n", self._prefs)
 
     def _apply_editor_prefs(self):
         for apply in dict.fromkeys(self._PREF_APPLIERS.values()):

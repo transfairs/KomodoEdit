@@ -149,5 +149,73 @@ class CommentIndentationTestCase(EditorKeysTestCase):
         self.assertEqual(self.type("Perl", "  foo \\|", "\n"), "  foo \\\n  |")
 
 
+class KeywordIndentationTestCase(EditorKeysTestCase):
+    """koLanguageKeywordBase and koRubyLanguage."""
+
+    def type_at_end(self, language, text, keys):
+        """Like type() with the caret at the end; the result shows it as
+        "^" (Ruby's block parameters use "|")."""
+        self.editor.set_komodo_language(language)
+        self.editor.setText(text)
+        self.editor.gotoPos(self.editor.length())
+        for key in keys:
+            if key == "\n":
+                QTest.keyClick(self.editor, Qt.Key.Key_Return)
+            else:
+                QTest.keyClicks(self.editor, key)
+        raw = self.editor.current_text().encode("utf-8")
+        pos = self.editor.currentPos()
+        return raw[:pos].decode() + "^" + raw[pos:].decode()
+
+    def test_ruby_blocks(self):
+        self.assertEqual(self.type("Ruby", "def f|", "\n"), "def f\n    |")
+        self.assertEqual(self.type("Ruby", "def f\n    x = 1|", "\n"), "def f\n    x = 1\n    |")
+        self.assertEqual(self.type("Ruby", "class A\n    def f|", "\n"), "class A\n    def f\n        |")
+        self.assertEqual(self.type_at_end("Ruby", "x.each do |y| puts y end", "\n"), "x.each do |y| puts y end\n^")
+
+    def test_ruby_end_dedents(self):
+        self.assertEqual(self.type("Ruby", "def f\n    x\n    en|", "d"), "def f\n    x\nend|")
+        text = "class A\n    def f\n        x\n    end|"
+        self.assertEqual(self.type("Ruby", text, "\n"), text.replace("|", "") + "\n    |")
+        self.assertEqual(self.type("Ruby", "if a\n    b\n    els|", "e"), "if a\n    b\nelse|")
+
+    def test_ruby_modifiers_and_dedenters(self):
+        self.assertEqual(self.type("Ruby", "def f\n    return 1|", "\n"), "def f\n    return 1\n|")
+        self.assertEqual(self.type("Ruby", "def f\n    return 1 if a|", "\n"),
+                         "def f\n    return 1 if a\n    |")
+        self.assertEqual(self.type("Ruby", "def f\n    x = 1 unless a|", "\n"),
+                         "def f\n    x = 1 unless a\n    |")
+        self.assertEqual(self.type("Ruby", "x = if a|", "\n"), "x = if a\n    |")
+        self.assertEqual(self.type("Ruby", "while a do|", "\n"), "while a do\n    |")
+
+    def test_ruby_line_up_and_do_header(self):
+        self.assertEqual(self.type("Ruby", "foo(a,|", "\n"), "foo(a,\n    |")
+        self.assertEqual(self.type_at_end("Ruby", "x.each do |a, b", "|"), "x.each do |a, b|^\nend")
+        self.assertEqual(self.type_at_end("Ruby", "x.each do |y|", "\n"), "x.each do |y|\n    ^")
+        self.editor.set_komodo_language("Ruby")
+        self.editor.setText("x.each do |y\n    z\nend")
+        self.editor.gotoPos(len("x.each do |y"))
+        QTest.keyClicks(self.editor, "|")
+        self.assertEqual(self.editor.current_text(), "x.each do |y|\n    z\nend")
+
+    def test_lua(self):
+        self.assertEqual(self.type("Lua", "function f()|", "\n"), "function f()\n    |")
+        self.assertEqual(self.type("Lua", "if x then|", "\n"), "if x then\n    |")
+        self.assertEqual(self.type("Lua", "if x then y() end|", "\n"), "if x then y() end\n|")
+        self.assertEqual(self.type("Lua", "return function()|", "\n"), "return function()\n    |")
+        self.assertEqual(self.type("Lua", "if x then\n    y()\n    en|", "d"), "if x then\n    y()\nend|")
+
+    def test_dedent_after_the_keyword(self):
+        self.editor.prefs.set("edit.indent.keyword.dedent_on_last_char", False)
+        self.assertEqual(self.type("Lua", "if x then\n    y()\n    en|", "d"), "if x then\n    y()\n    end|")
+        self.assertEqual(self.type("Lua", "if x then\n    y()\n    end|", " "), "if x then\n    y()\nend |")
+        self.assertEqual(self.type("Lua", "if x then\n    y()\n    end|", "\n"), "if x then\n    y()\nend\n|")
+
+    def test_pascal_and_basic(self):
+        self.assertEqual(self.type("Pascal", "begin|", "\n"), "begin\n    |")
+        self.assertEqual(self.type("VisualBasic", "If x Then|", "\n"), "If x Then\n    |")
+        self.assertEqual(self.type("VisualBasic", "Private Sub F()|", "\n"), "Private Sub F()\n    |")
+
+
 if __name__ == "__main__":
     unittest.main()

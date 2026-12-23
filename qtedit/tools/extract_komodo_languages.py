@@ -32,7 +32,8 @@ COMMENT_RE = re.compile(r"^    commentDelimiterInfo\s*=\s*", re.M)
 FAMILY_RE = re.compile(r"^    lang_from_udl_family\s*=\s*", re.M)
 EXT_RE = re.compile(r"^    defaultExtension\s*=\s*(None|([\"'])(.*?)\2)", re.M)
 INDENT_ATTRS = ("supportsSmartIndent", "_indent_open_chars", "_indent_close_chars", "_lineup_open_chars",
-                "_lineup_close_chars", "_dedenting_statements", "_indenting_statements", "isHTMLLanguage")
+                "_lineup_close_chars", "_dedenting_statements", "_indenting_statements", "isHTMLLanguage",
+                "_keyword_dedenting_keywords")
 # The Scintilla lexer and whether Komodo shows its fold margin
 # (KoLexerLanguageService.supportsFolding, 0 unless set).
 # Komodo's language menus: primary languages at the top, the rest under
@@ -145,6 +146,12 @@ def scan_file(path):
             rest = body[match.end():]
             if rest.startswith("["):
                 literal = rest[:rest.index("]") + 1]
+            elif rest.startswith('"""'):
+                # koLanguageKeywordBase: """loop next wend ...""".split()
+                end = rest.index('"""', 3)
+                if rest[end + 3:].startswith(".split()"):
+                    info.setdefault(match.group(1), rest[3:end].split())
+                continue
             else:
                 literal = rest.split("\n", 1)[0].split("#", 1)[0].strip()
             try:

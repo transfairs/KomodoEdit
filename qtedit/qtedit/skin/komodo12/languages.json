@@ -1772,6 +1772,13 @@
     "do"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "done",
+    "fi",
+    "else",
+    "then",
+    "do"
+   ],
    "lineup_close_chars": "}",
    "lineup_open_chars": "{",
    "supportsSmartIndent": "keyword"
@@ -1807,6 +1814,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2088,6 +2111,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "brace"
@@ -2385,6 +2424,18 @@
     "@unless"
    ],
    "isHTMLLanguage": true,
+   "keyword_dedenting_keywords": [
+    "@endfor",
+    "@endforeach",
+    "@endwhile",
+    "@else",
+    "@elseif",
+    "@endif",
+    "@endforelse",
+    "@endunless",
+    "@endsection",
+    "@yield_section"
+   ],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "",
    "supportsSmartIndent": "keyword",
@@ -2454,6 +2505,12 @@
     "do"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "end",
+    "else",
+    "elseif",
+    "until"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2552,6 +2609,14 @@
     "otherwise"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "end",
+    "else",
+    "elseif",
+    "case",
+    "otherwise",
+    "until"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2661,6 +2726,14 @@
     "otherwise"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "end",
+    "else",
+    "elseif",
+    "case",
+    "otherwise",
+    "until"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2721,6 +2794,10 @@
     "case"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "end",
+    "until"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2766,6 +2843,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2811,6 +2904,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -2903,6 +3012,7 @@
    "indent_open_chars": "{",
    "indenting_statements": [],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [],
    "lineup_close_chars": ")]",
    "lineup_open_chars": "([",
    "supportsSmartIndent": "keyword"
@@ -3178,6 +3288,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"
@@ -3223,6 +3349,22 @@
     "else"
    ],
    "isHTMLLanguage": false,
+   "keyword_dedenting_keywords": [
+    "loop",
+    "next",
+    "wend",
+    "else",
+    "elseif",
+    "end",
+    "enddatasection",
+    "endenumeration",
+    "endif",
+    "endinterface",
+    "endprocedure",
+    "endselect",
+    "endstructure",
+    "endstructureunion"
+   ],
    "lineup_close_chars": ")]}",
    "lineup_open_chars": "([{",
    "supportsSmartIndent": "keyword"

@@ -603,6 +603,13 @@ def compute_indent(ed, rules, style, continue_comments=False):
         pos = ed.currentPos()
         width = min(indent_width_for_line(ed, ed.lineFromPosition(pos)), ed.column(pos))
         return make_indent(ed, width)
+    if kind == "keyword" and not continue_comments:
+        from qtedit import keyword_indent
+        if rules.get("name") == "Ruby":
+            return keyword_indent.ruby_indent(ed, rules)
+        indent = keyword_indent.compute_indent(ed, rules)
+        if indent is not None:
+            return indent
     if kind in ("brace", "python", "keyword"):
         indent = analysis.smart_brace_indent()
         if indent or kind == "python":
@@ -692,6 +699,8 @@ def newline(ed, rules, style=None, auto_style="smart", continue_comments=False):
             ed.newLine()
             if indent:
                 ed.addText(indent)
+        if style != "none" and hasattr(ed, "after_newline"):
+            ed.after_newline()
     finally:
         ed.endUndoAction()
         ed.chooseCaretX()
