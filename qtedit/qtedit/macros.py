@@ -170,12 +170,16 @@ class MacroRecorder(QObject):
 class KeyRecorder(QObject):
     """An editor's movement and deletion keys, recorded as commands."""
 
-    def __init__(self, recorder, parent=None):
+    def __init__(self, recorder, parent=None, scheme_command=None):
+        """scheme_command(event): the command the key runs through the
+        keybinding scheme instead (recorded when it runs), or None."""
         super().__init__(parent)
         self.recorder = recorder
+        self.scheme_command = scheme_command or (lambda _event: None)
 
     def eventFilter(self, obj, event):
-        if self.recorder.mode == RECORDING and event.type() == event.Type.KeyPress:
+        if (self.recorder.mode == RECORDING and event.type() == event.Type.KeyPress
+                and self.scheme_command(event) is None):
             self.recorder.record_key_event(event.key(), event.modifiers())
         return False
 

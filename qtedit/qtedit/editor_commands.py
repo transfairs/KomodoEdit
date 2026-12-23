@@ -998,8 +998,19 @@ def cut(ed, smart):
             eol = _SCI_EOL.get(ed.eOLMode(), "\n")
             ed.insertText(ed.length(), eol)
             next_start += _byte_len(eol)
-        text = _text(ed, start, next_start)
-        _replace(ed, start, next_start, "")
+        smart_cut(ed, start, next_start)
+    finally:
+        ed.endUndoAction()
+
+
+def smart_cut(ed, start, end):
+    """koScintillaController._doSmartCut: cut start..end; cutting again
+    where the last cut left the caret (cmd_cut without a selection,
+    cmd_killLine) adds to what the clipboard has."""
+    ed.beginUndoAction()
+    try:
+        text = _text(ed, start, end)
+        _replace(ed, start, end, "")
         if getattr(ed, "last_cut_position", None) != ed.currentPos():
             ed.cut_buffer = text  # a first cut
             ed.last_cut_position = ed.currentPos()

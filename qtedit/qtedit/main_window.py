@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from qtedit import icons
 from qtedit import windows
-from qtedit import hyperlinks, klint, notifications_pane, notify, view_history
+from qtedit import editor_keys, hyperlinks, indentation, klint, notifications_pane, notify, soft_chars, view_history
 from qtedit.notifications_pane import NotificationsWidget
 from qtedit.toolbar import KomodoToolbar
 from qtedit import toolbar as toolbar_module, side_buttons
@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
         self._autosave_timer.timeout.connect(self._autosave)
         self._autosave_timer.start(autosave.DISABLED_INTERVAL * 1000)
         self._macro_recorder = macros.MacroRecorder(self)
-        self._macro_keys = macros.KeyRecorder(self._macro_recorder, self)
+        self._macro_keys = macros.KeyRecorder(self._macro_recorder, self, self.editor_key_command)
         self._macro_recorder.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
         self._build_menu()
         self._build_places(project_dir)
@@ -473,6 +473,13 @@ class MainWindow(QMainWindow):
                            *debugger_controller.UNMENUED):
             self._window_shortcuts[command_id] = add_window_shortcut(
                 self, "", self._komodo_commands()[command_id].run)
+        # Editor key commands bound to a chord (Emacs' Ctrl+X Ctrl+X); their
+        # single keystrokes go through the editor (run_editor_key).
+        self._chord_shortcuts = {}
+        for command_id in sorted(self._editor_key_names):
+            if command_id not in self._window_shortcuts:
+                self._chord_shortcuts[command_id] = add_window_shortcut(
+                    self, "", self._komodo_commands()[command_id].run)
         self._apply_keybindings()
         self._apply_accesskeys()
         # Bound methods, so a closed window's connections go with it.
@@ -583,6 +590,9 @@ class MainWindow(QMainWindow):
         self._menu_builder.apply_keybindings()
         for command_id, action in self._window_shortcuts.items():
             action.setShortcuts([keybindings.to_qt(label) for label in scheme.active_keys(command_id)])
+        for command_id, action in getattr(self, "_chord_shortcuts", {}).items():
+            action.setShortcuts([keybindings.to_qt(label) for label in scheme.active_keys(command_id)
+                                 if len(keybindings.sequence_of(label)) > 1])
 
     def _editor_call(self, method_name, *args):
         """Command body that forwards to the current editor."""
@@ -963,6 +973,10 @@ class MainWindow(QMainWindow):
                                                                  enabled=has_selection)
         self._commands["cmd_rawKey"] = Command(self._raw_key, enabled=has_editor)
         self._commands["cmd_repeatNextCommandBy"] = Command(self._repeat_next, enabled=has_editor)
+        key_commands = self._editor_key_commands()
+        self._editor_key_names = frozenset(key_commands)
+        for command_id, command in key_commands.items():
+            self._commands.setdefault(command_id, command)
         # ko.commands.doCommand appends to a macro being recorded, and
         # runs a command N times after Repeat Next Keystroke N Times.
         for command_id, command in self._commands.items():
@@ -991,6 +1005,114 @@ class MainWindow(QMainWindow):
                 command.run = (lambda f=command.run, g=places_run:
                                g() if self._places_focused() else f())
         return self._commands
+
+    def _editor_key_commands(self):
+        """The editor commands that are keys in Komodo (editor_keys)."""
+        editor = self._editor
+        on = self._on_editor
+        message = lambda text: self.status_bar.showMessage(text, 5000)  # noqa: E731
+        note = lambda: self._history.note_curr_loc(editor())  # noqa: E731
+
+        def simple(command_id, method):
+            def run():
+                ed = editor()
+                if ed is None:
+                    return
+                if command_id in editor_keys.LOCATION_SAVING:
+                    note()
+                getattr(ed, method)()
+            return Command(run, enabled=lambda: editor() is not None)
+
+        commands = {c: simple(c, m) for c, m in editor_keys.SIMPLE.items()}
+
+        def newline(style=None):
+            def run():
+                ed = editor()
+                if ed is not None:
+                    indentation.newline(ed, ed.indent_rules(), style,
+                                        ed.prefs.get("editAutoIndentStyle") or "smart")
+                    ed.scrollCaret()
+            return run
+
+        def back_smart():
+            ed = editor()
+            if ed is not None:
+                soft_chars.before_backspace(ed)
+                indentation.back_smart(ed, bool(ed.prefs.get("editBackspaceDedents")))
+                ed.scrollCaret()
+
+        can_paste = lambda: editor() is not None and bool(editor().canPaste())  # noqa: E731
+        one_selection = lambda: editor() is not None and editor().selections() == 1  # noqa: E731
+        commands.update({
+            "cmd_home": Command(lambda: on(editor_keys.home, bool(
+                self._view_pref("editHomeKeyFavorsFirstNonSpace", True)))()),
+            "cmd_selectHomeAbsolute": Command(on(editor_keys.select_home_absolute)),
+            "cmd_selectWordUnderCursor": Command(on(editor_keys.select_word_under_cursor)),
+            "cmd_wordLeftSameLine": Command(on(editor_keys.word_left_same_line)),
+            "cmd_wordRightSameLine": Command(on(editor_keys.word_right_same_line)),
+            "cmd_selectWordLeftSameLine": Command(on(editor_keys.select_word_left_same_line)),
+            "cmd_selectWordRightSameLine": Command(on(editor_keys.select_word_right_same_line)),
+            "cmd_wordPartLeftSameLine": Command(on(editor_keys.word_part_left_same_line)),
+            "cmd_wordPartRightSameLine": Command(on(editor_keys.word_part_right_same_line)),
+            "cmd_wordPartLeftExtendSameLine": Command(on(editor_keys.word_part_left_extend_same_line)),
+            "cmd_wordPartRightExtendSameLine": Command(on(editor_keys.word_part_right_extend_same_line)),
+            "cmd_lineDelete": Command(on(editor_keys.line_delete)),
+            "cmd_pasteAndSelect": Command(on(editor_keys.paste_and_select), enabled=can_paste),
+            "cmd_tabAwarePaste": Command(on(editor_keys.tab_aware_paste), enabled=can_paste),
+            "cmd_lineDuplicateUp": Command(on(editor_keys.line_duplicate, False), enabled=one_selection),
+            "cmd_lineDuplicateDown": Command(on(editor_keys.line_duplicate, True), enabled=one_selection),
+            "cmd_inlineSelectionDuplicateLeft": Command(on(editor_keys.inline_selection_duplicate, False)),
+            "cmd_inlineSelectionDuplicateRight": Command(on(editor_keys.inline_selection_duplicate, True)),
+            "cmd_transpose": Command(on(editor_keys.transpose, message)),
+            "cmd_transposeWords": Command(on(editor_keys.transpose_words, message)),
+            "cmd_killLine": Command(on(editor_keys.kill_line)),
+            "cmd_backSmart": Command(back_smart),
+            "cmd_newline": Command(newline()),
+            "cmd_newlineExtra": Command(newline()),
+            "cmd_newlineBare": Command(newline("none")),
+            "cmd_newlineSame": Command(newline("plain")),
+            "cmd_newlinePrevious": Command(lambda: on(editor_keys.newline_previous, newline())()),
+            "cmd_openLine": Command(on(editor_keys.open_line)),
+            "cmd_splitLine": Command(on(editor_keys.split_line)),
+            "cmd_deleteBlankLines": Command(on(editor_keys.delete_blank_lines)),
+            "cmd_indent_always": Command(lambda: on(
+                editor_keys.shift_always, 1, self._indent)()),
+            "cmd_dedent_always": Command(lambda: on(
+                editor_keys.shift_always, -1, lambda: self._commands["cmd_dedent"].run(),
+                bool(self._view_pref("repositionCaretAfterTab")))()),
+            "cmd_transientMarkSet": Command(on(editor_keys.mark_set, message)),
+            "cmd_transientMarkPop": Command(on(editor_keys.mark_pop, message)),
+            "cmd_transientMarkMoveBack": Command(on(editor_keys.mark_move_back, note)),
+            "cmd_transientMarkExchangeWithPoint": Command(on(editor_keys.mark_exchange, message, note)),
+            "cmd_cutRegion": Command(on(editor_keys.cut_region)),
+            "cmd_copyRegion": Command(on(editor_keys.copy_region)),
+        })
+        return commands
+
+    def editor_key_command(self, event):
+        """The editor command a key press in an editor runs under the
+        current scheme instead of what the key does by itself, or None."""
+        label = editor_keys.key_label(event)
+        if not label:
+            return None
+        self._komodo_commands()
+        scheme = keybindings.current()
+        cache = getattr(self, "_editor_key_cache", None)
+        if cache is None or cache[0] is not scheme:
+            cache = self._editor_key_cache = (
+                scheme, editor_keys.single_keystrokes(scheme, self._editor_key_names))
+        return cache[1].get(label)
+
+    def run_editor_key(self, event):
+        """CodeEditor.keyPressEvent's first step: True when the scheme
+        bound the key to an editor command, which then ran."""
+        command_id = self.editor_key_command(event)
+        if command_id is None:
+            return False
+        command = self._komodo_commands()[command_id]
+        if command.enabled is None or command.enabled():
+            command.run()
+        return True
 
     def _raw_key(self):
         editor = self._editor()

@@ -935,6 +935,12 @@ class CodeEditor(ScintillaEdit):
             self.remove_hyperlinks("keydown")
             self._hyperlink_allowed = False
         old_pos = self.currentPos()
+        # A scheme's own binding of the key to an editor command
+        # (Emacs' Ctrl+N, Ctrl+E, ...) wins over what the key does here.
+        run_key = getattr(self.window(), "run_editor_key", None)
+        if run_key is not None and run_key(event):
+            soft_chars.caret_moved(self, old_pos)
+            return
         text = event.text()
         typed = (len(text) == 1 and text.isprintable() and not modifiers & (
             Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
