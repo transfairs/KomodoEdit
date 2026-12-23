@@ -14,7 +14,7 @@ from qtedit.menus import Command
 
 OPTIONS_PREF = "debuggerOptions"  # a file's Debugging Options
 WATCHES_PREF = "debuggerWatchedExpressions"
-LANGUAGES = ["Python3", "Go", "Ruby", "PHP"]
+LANGUAGES = ["Python3", "Go", "Ruby", "PHP", "Node.js"]
 
 # The Debug menu, between View and Project as in Komodo IDE (menus.json's
 # node format, so the keybinding scheme's keys show and work).
@@ -81,6 +81,8 @@ def language_of(editor):
     name = editor.language_name() if hasattr(editor, "language_name") else ""
     if name in adapters.PYTHON_LANGUAGES:
         return "Python3"
+    if name == "JavaScript":
+        return "Node.js"  # a .js file runs under Node.js
     return name if name in LANGUAGES else ""
 
 
@@ -110,8 +112,9 @@ class PlainRunSession(base.DebugSession):
         if self.language == "Go":
             go = self._interpreter("Go") or "go"
             return go, ["run"] + config.interpreter_args + [os.path.dirname(config.path)] + config.args
-        app = {"Python3": "Python3", "Ruby": "Ruby", "PHP": "PHP"}[self.language]
-        program = self._interpreter(app) or {"Python3": "python3", "Ruby": "ruby", "PHP": "php"}[app]
+        app = {"Python3": "Python3", "Ruby": "Ruby", "PHP": "PHP", "Node.js": "NodeJS"}[self.language]
+        program = self._interpreter(app) or {"Python3": "python3", "Ruby": "ruby", "PHP": "php",
+                                             "NodeJS": "node"}[app]
         return program, config.interpreter_args + [config.path] + config.args
 
     def start(self, config, _breakpoints):
@@ -364,7 +367,7 @@ class DebugController(QObject):
         if language not in LANGUAGES:
             QMessageBox.information(
                 self.window, "Debugging",
-                f"Komodo can debug Python, Go, Ruby and PHP; this file is {language or 'unknown'}.")
+                f"Komodo can debug Python, Go, Ruby, PHP and Node.js; this file is {language or 'unknown'}.")
             return None
         config = dialogs.options_to_config(options)
         config.stop_on_entry = stop_on_entry
@@ -386,6 +389,11 @@ class DebugController(QObject):
         else:
             adapter = adapters.adapter_for(language)
             problem = adapter.missing(prefs)
+            if language == "Node.js" and problem == "js-debug is not installed":
+                from qtedit.debugger import jsdebug
+                problem = None if jsdebug.offer(self.window) else ""
+            if problem == "":
+                return None  # not downloaded: nothing to say
             if problem:
                 QMessageBox.warning(self.window, "Debugging", f"{language}: {problem}.")
                 return None

@@ -189,6 +189,69 @@ class BreakpointManagerTestCase(unittest.TestCase):
         self.assertTrue(bp.is_conditional)
 
 
+class JsDebugInstallTestCase(unittest.TestCase):
+    """Installing the js-debug download (the archive made here, with
+    its checksum standing in for the pinned one)."""
+
+    def setUp(self):
+        from unittest import mock
+        from qtedit.debugger import jsdebug
+        self.jsdebug = jsdebug
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        patcher = mock.patch.object(jsdebug, "install_dir", lambda: os.path.join(self.dir, "data", "1.0"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        env = mock.patch.dict(os.environ, {jsdebug.ENV_OVERRIDE: ""})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def archive(self, members):
+        import io
+        import tarfile
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as archive:
+            for name, data, kind in members:
+                info = tarfile.TarInfo(name)
+                if kind == "link":
+                    info.type, info.linkname = tarfile.SYMTYPE, data
+                    archive.addfile(info)
+                else:
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+        return out.getvalue()
+
+    def install(self, data):
+        import hashlib
+        from unittest import mock
+        with mock.patch.object(self.jsdebug, "SHA256", hashlib.sha256(data).hexdigest()):
+            return self.jsdebug.install_archive(data)
+
+    def test_installed(self):
+        self.assertFalse(self.jsdebug.installed())
+        script = self.install(self.archive([("js-debug/src/dapDebugServer.js", b"//", "file")]))
+        self.assertEqual(script, self.jsdebug.server_script())
+        self.assertTrue(script.startswith(os.path.join(self.dir, "data", "1.0")))
+        # Again: replaced, and no staging directories left over.
+        self.install(self.archive([("js-debug/src/dapDebugServer.js", b"// 2", "file")]))
+        with open(self.jsdebug.server_script()) as f:
+            self.assertEqual(f.read(), "// 2")
+        self.assertEqual(os.listdir(os.path.join(self.dir, "data")), ["1.0"])
+
+    def test_refused(self):
+        good = self.archive([("js-debug/src/dapDebugServer.js", b"//", "file")])
+        with self.assertRaisesRegex(self.jsdebug.InstallError, "checksum"):
+            self.jsdebug.install_archive(good)  # not the pinned release
+        for members in ([("../outside.js", b"x", "file"), ("js-debug/src/dapDebugServer.js", b"//", "file")],
+                        [("js-debug/src/dapDebugServer.js", "/etc/passwd", "link")],
+                        [("js-debug/README.md", b"no server", "file")]):
+            with self.subTest(members=[m[0] for m in members]):
+                with self.assertRaises(self.jsdebug.InstallError):
+                    self.install(self.archive(members))
+                self.assertFalse(self.jsdebug.installed())
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "outside.js")))
+
+
 class EditorMarkersTestCase(unittest.TestCase):
     def setUp(self):
         from qtedit.debugger.markers import EditorBreakpoints
@@ -314,6 +377,21 @@ PROGRAMS = {
         $name = trim(fgets(STDIN));
         echo "total $total $name\\n";
         """, 3, "$x", "$x + 100"),
+    "Node.js": ("t.js", """\
+        function f(x) {
+          const y = x * 2;
+          return y;
+        }
+        const data = {a: [1, 2]};
+        let total = 0;
+        for (let i = 0; i < 5; i++) {
+          total += f(i);
+        }
+        process.stdin.once("data", (name) => {
+          console.log("total", total, String(name).trim());
+          process.stdin.destroy();  // (node waits for the end of its input)
+        });
+        """, 2, "x", "x + 100"),
 }
 
 
@@ -407,7 +485,7 @@ class _SessionTests:
         self.assertIn("Robin", self.stdout())
 
     def test_conditional_breakpoint(self):
-        condition = {"Python3": "x == 3", "Ruby": "x == 3", "Go": "x == 3", "PHP": "$x == 3"}[self.language]
+        condition = {"PHP": "$x == 3"}.get(self.language, "x == 3")
         session = self.start([{"line": self.bp_line, "condition": condition}])
         self.wait_break(session)
         self.assertEqual(self.value_of(session, self.var), "3")
@@ -440,7 +518,7 @@ class _SessionTests:
             self.assertEqual(self.value_of(session, y), "42")
 
     def test_children(self):
-        line = {"Python3": 6, "Ruby": 6, "Go": 12, "PHP": 7}[self.language]
+        line = {"Python3": 6, "Ruby": 6, "Go": 12, "PHP": 7, "Node.js": 6}[self.language]
         session = self.start([line])
         self.wait_break(session)
         scopes = collect(session.scopes, 0)[0]
@@ -564,6 +642,16 @@ EXCEPTION_PROGRAMS = {
         }
         echo "after\n";
         """, 3, "InvalidArgumentException"),
+    "Node.js": ("e.js", """\
+        function g() {
+          throw new TypeError("bad value");
+        }
+        try {
+          g();
+        } catch (e) {
+        }
+        console.log("after");
+        """, 2, "TypeError"),
 }
 
 
@@ -585,6 +673,12 @@ class RubySessionTestCase(_SessionTests, unittest.TestCase):
 
 class PhpSessionTestCase(_SessionTests, unittest.TestCase):
     language = "PHP"
+
+
+class NodeSessionTestCase(_SessionTests, unittest.TestCase):
+    """(js-debug: QTEDIT_JS_DEBUG names an unpacked release, else the
+    one qtedit downloaded.)"""
+    language = "Node.js"
 
 
 # -- the window ------------------------------------------------------------------
@@ -841,6 +935,28 @@ class DebuggerWindowTestCase(unittest.TestCase):
         panel = dialog.panel(listener.PANEL_URL)
         self.assertEqual(panel.elements[listener.PORT_PREF].text(), "9003")
         self.assertTrue(all(binding.supported for binding in panel.bindings))
+
+    def test_node_needs_js_debug(self):
+        from unittest import mock
+        from qtedit.debugger import jsdebug
+        if adapters._interpreter(None, "NodeJS") is None:
+            self.skipTest("no node")
+        path = os.path.join(self.dir, "n.js")
+        with open(path, "w") as f:
+            f.write("console.log(2 * 3);\n")
+        self.window.open_file(path)
+        self.assertEqual(debugger_controller.language_of(self.window._editor()), "Node.js")
+        with mock.patch.dict(os.environ, {jsdebug.ENV_OVERRIDE: ""}), \
+                mock.patch.object(jsdebug, "install_dir", lambda: os.path.join(self.dir, "none")), \
+                mock.patch.object(jsdebug, "offer", return_value=None) as offer:
+            self.assertIsNone(self.debugger.start())
+        offer.assert_called_once()
+        self.assertEqual(self.debugger.panes, [])
+        # Running it needs no debugger.
+        self.commands["cmd_dbgRun"].run()
+        pane = self.debugger.active
+        self.assertTrue(wait_for(lambda: pane.session.state == base.DONE, 30))
+        self.assertEqual(pane.output.toPlainText().strip(), "6")
 
     def test_run_without_debugging(self):
         self.commands["cmd_dbgRun"].run()

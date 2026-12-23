@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 
+import shiboken6
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtNetwork import QLocalSocket, QTcpSocket
 
@@ -45,6 +46,14 @@ class DapSession(base.DebugSession):
         self._stopping = False
         self._finished = set()  # which of "adapter", "program" ended
         self._ignored_exceptions = set()  # names already reported as ignored
+        self._address = None  # a TCP adapter's (host, port)
+        self._root_conn = None  # the first connection (launch, runInTerminal)
+        self._child_conns = []  # startDebugging's; the last is self._conn
+        self._configured = []  # connections whose "initialized" was answered
+        self._breakpoint_requests = 0  # setBreakpoints not answered yet
+        self._after_breakpoints = []  # thread commands waiting for them
+        self._scope_frames = {}  # scope ref -> (frame index, scope name), this stop
+        self._values_changed = False  # set or assigned since the stop
 
     # Starting ------------------------------------------------------------------
 
@@ -103,21 +112,57 @@ class DapSession(base.DebugSession):
         QTimer.singleShot(100, self._connect_unix)
 
     def _connect_tcp(self, host, port):
+        self._address = (host or "127.0.0.1", port)
         socket = self._socket = QTcpSocket(self)
         socket.connected.connect(lambda: self._attach(socket))
         socket.disconnected.connect(self._on_socket_closed)
         socket.connectToHost(host or "127.0.0.1", port)
 
-    def _attach(self, device):
-        self._conn = dap.DapConnection(device, self)
-        self._conn.eventReceived.connect(self._on_event)
-        self._conn.request_handlers["runInTerminal"] = self._run_in_terminal
-        self._conn.request("initialize", {
+    def _connection(self, device):
+        conn = dap.DapConnection(device, self)
+        conn.eventReceived.connect(lambda event, body, c=conn: self._on_event(event, body, c))
+        conn.request_handlers["runInTerminal"] = lambda request, c=conn: self._run_in_terminal(request, c)
+        if self.adapter.child_sessions:
+            conn.request_handlers["startDebugging"] = self._start_debugging
+        return conn
+
+    def _initialize(self, conn, answered):
+        conn.request("initialize", {
             "clientID": "qtedit", "clientName": "Komodo (qtedit)",
             "adapterID": self.adapter.adapter_id,
             "linesStartAt1": True, "columnsStartAt1": True, "pathFormat": "path",
             "supportsVariableType": True, "supportsRunInTerminalRequest": self.adapter.run_in_terminal,
-        }, self._on_initialized_response)
+            "supportsStartDebuggingRequest": self.adapter.child_sessions,
+            "supportsInvalidatedEvent": True,
+        }, answered)
+
+    def _attach(self, device):
+        self._conn = self._root_conn = self._connection(device)
+        self._initialize(self._conn, self._on_initialized_response)
+
+    def _start_debugging(self, request):
+        """The adapter's reverse request for the actual debugging (js-debug:
+        the program's process): a second connection to the server, which
+        the session's requests then go to."""
+        arguments = request.get("arguments") or {}
+        self._root_conn.respond(request, body={})
+        if self._address is None or self.state == base.DONE:
+            return
+        socket = QTcpSocket(self)
+
+        def connected():
+            conn = self._conn = self._connection(socket)
+            self._child_conns.append(conn)
+
+            def answered(ok, body, message):
+                if not ok:
+                    self.output.emit(f"{message or 'the debugging did not start'}\n", "stderr")
+                    return
+                self._capabilities = body
+                conn.request(arguments.get("request") or "launch", arguments.get("configuration") or {})
+            self._initialize(conn, answered)
+        socket.connected.connect(connected)
+        socket.connectToHost(*self._address)
 
     def _on_initialized_response(self, ok, body, message):
         if not ok:
@@ -132,13 +177,14 @@ class DapSession(base.DebugSession):
         if not ok:
             self._fail(message or "the program could not be started")
 
-    def _run_in_terminal(self, request):
+    def _run_in_terminal(self, request, conn=None):
         """Starts the program the way the adapter asks, with qtedit
         owning its stdin, stdout and stderr."""
+        conn = conn or self._conn
         arguments = request.get("arguments") or {}
         argv = arguments.get("args") or []
         if not argv:
-            self._conn.respond(request, success=False, message="no command")
+            conn.respond(request, success=False, message="no command")
             return
         proc = self._program = QProcess(self)
         env = self._environment({})
@@ -154,19 +200,22 @@ class DapSession(base.DebugSession):
         proc.setArguments(argv[1:])
         proc.readyReadStandardOutput.connect(
             lambda: self._emit_output(proc.readAllStandardOutput(), "stdout"))
-        proc.readyReadStandardError.connect(
-            lambda: self._emit_output(proc.readAllStandardError(), "stderr"))
+        proc.readyReadStandardError.connect(lambda: self._emit_program_stderr(proc.readAllStandardError()))
         proc.finished.connect(lambda code, _s: self._on_program_finished(code))
         proc.start()
         if not proc.waitForStarted(10000):
-            self._conn.respond(request, success=False, message=proc.errorString())
+            conn.respond(request, success=False, message=proc.errorString())
             return
-        self._conn.respond(request, body={"processId": proc.processId()})
+        conn.respond(request, body={"processId": proc.processId()})
 
     # Events --------------------------------------------------------------------
 
-    def _on_event(self, event, body):
+    def _on_event(self, event, body, conn=None):
         if event == "initialized":
+            if conn is not None and conn in self._configured:
+                return  # (js-debug's child says it twice)
+            if conn is not None:
+                self._configured.append(conn)
             self._send_all_breakpoints()
         elif event == "stopped":
             self._on_stopped(body)
@@ -174,7 +223,7 @@ class DapSession(base.DebugSession):
             self._set_state(base.RUNNING)
         elif event == "output":
             category = body.get("category", "console")
-            if category == "telemetry":
+            if category == "telemetry" or category in self.adapter.drop_output_events:
                 return
             if category not in ("stdout", "stderr"):
                 category = "console"
@@ -219,7 +268,10 @@ class DapSession(base.DebugSession):
                 after()
             return
 
+        self._breakpoint_requests += 1
+
         def answered(ok, _body, message):
+            self._breakpoints_answered()
             if not ok:
                 for name in names:
                     self.breakpointFailed.emit("", 0, f"{_exception_label(name)}: {message}")
@@ -249,8 +301,10 @@ class DapSession(base.DebugSession):
 
     def _send_breakpoints(self, path, after=None):
         wire = self._wire(path)
+        self._breakpoint_requests += 1
 
         def answered(ok, body, message):
+            self._breakpoints_answered()
             if not ok:
                 for entry in wire:
                     self.breakpointFailed.emit(path, entry["line"], message)
@@ -264,7 +318,17 @@ class DapSession(base.DebugSession):
                                                          "name": os.path.basename(path)},
                                               "breakpoints": wire}, answered)
 
+    def _breakpoints_answered(self):
+        self._breakpoint_requests -= 1
+        if self._breakpoint_requests <= 0:
+            self._breakpoint_requests = 0
+            waiting, self._after_breakpoints = self._after_breakpoints, []
+            for run in waiting:
+                run()
+
     def _on_stopped(self, body):
+        self._scope_frames = {}
+        self._values_changed = False
         if body.get("threadId") is not None:
             self._thread_id = body["threadId"]
         reason = body.get("reason", "")
@@ -309,6 +373,17 @@ class DapSession(base.DebugSession):
         text = bytes(data).decode("utf-8", errors="replace")
         if text:
             self.output.emit(text, category)
+
+    def _emit_program_stderr(self, data):
+        """The program's stderr, but the runtime's own lines about the
+        debugger (node's "Debugger attached.") as console output."""
+        if not self.adapter.console_lines:
+            self._emit_output(data, "stderr")
+            return
+        text = bytes(data).decode("utf-8", errors="replace")
+        for line in text.splitlines(keepends=True):
+            own = line.strip() and any(line.startswith(prefix) for prefix in self.adapter.console_lines)
+            self.output.emit(line, "console" if own else "stderr")
 
     def _on_adapter_stdout(self):
         data = bytes(self._proc.readAllStandardOutput())
@@ -364,10 +439,17 @@ class DapSession(base.DebugSession):
         self._on_process_finished("program")
 
     def _on_process_finished(self, which):
+        if not all(shiboken6.isValid(p) for p in (self, self._proc, self._program) if p is not None):
+            return  # (the session went with its window)
         self._finished.add(which)
         if which == "adapter" and self._program is not None \
                 and self._program.state() != QProcess.ProcessState.NotRunning:
             return  # detached: the program runs on
+        if which == "program" and self._proc is not None and self.adapter.server \
+                and self._proc.state() != QProcess.ProcessState.NotRunning:
+            # A debug server doesn't end with the program.
+            self._proc.kill()
+            return
         if which == "program" and self._proc is not None \
                 and self._proc.state() != QProcess.ProcessState.NotRunning:
             # The adapter ends after the disconnect.
@@ -382,8 +464,9 @@ class DapSession(base.DebugSession):
         if self._exit_reported:
             return
         self._exit_reported = True
-        if self._conn is not None:
-            self._conn.fail_pending()
+        for conn in {id(c): c for c in [self._root_conn, self._conn] + self._child_conns
+                     if c is not None}.values():
+            conn.fail_pending()
         if self.exit_code is None and self._proc is not None:
             self.exit_code = self._proc.exitCode()
         if getattr(self.adapter, "socket_dir", None):
@@ -411,7 +494,17 @@ class DapSession(base.DebugSession):
         if self._conn is None or self._thread_id is None:
             return
         self._set_state(base.RUNNING)
-        self._conn.request(command, {"threadId": self._thread_id})
+        thread_id = self._thread_id
+
+        def send():
+            if self._conn is not None:
+                self._conn.request(command, {"threadId": thread_id})
+        if self._breakpoint_requests:
+            # (js-debug answers requests out of order: a breakpoint just
+            # removed would still stop the program)
+            self._after_breakpoints.append(send)
+        else:
+            send()
 
     def continue_(self):
         self._thread_command("continue")
@@ -488,8 +581,11 @@ class DapSession(base.DebugSession):
             return
 
         def answered(ok, body, _message):
-            callback([base.Scope(s.get("name", ""), s.get("variablesReference"))
-                      for s in body.get("scopes", [])] if ok else [])
+            scopes = [base.Scope(s.get("name", ""), s.get("variablesReference"))
+                      for s in body.get("scopes", [])] if ok else []
+            for scope in scopes:
+                self._scope_frames[scope.ref] = (frame_index, scope.name)
+            callback(scopes)
         self._conn.request("scopes", {"frameId": frame_id}, answered)
 
     def variables(self, ref, callback):
@@ -498,8 +594,35 @@ class DapSession(base.DebugSession):
             return
 
         def answered(ok, body, _message):
-            callback([_variable(v) for v in body.get("variables", [])] if ok else [])
+            variables = [_variable(v) for v in body.get("variables", [])] if ok else []
+            scope = self._scope_frames.get(ref)
+            if self.adapter.stale_scopes and self._values_changed and scope is not None \
+                    and not scope[1].startswith("Global"):
+                self._fresh_values(variables, scope[0], callback)
+            else:
+                callback(variables)
         self._conn.request("variables", {"variablesReference": ref}, answered)
+
+    STALE_LIMIT = 100
+
+    def _fresh_values(self, variables, frame_index, callback):
+        """js-debug's scopes are what they were at the stop: after a
+        change, their plain values are evaluated again."""
+        leaves = [v for v in variables if v.ref is None and v.evaluate_name and v.name != "this"]
+        if not leaves or len(leaves) > self.STALE_LIMIT:
+            callback(variables)
+            return
+        pending = [len(leaves)]
+
+        def got(variable, ok, text):
+            if ok:
+                variable.value = text
+            pending[0] -= 1
+            if not pending[0]:
+                callback(variables)
+        for variable in leaves:
+            self.evaluate(variable.evaluate_name, frame_index,
+                          lambda ok, text, _v, variable=variable: got(variable, ok, text))
 
     def evaluate(self, expression, frame_index, callback, context="watch"):
         if self._conn is None:
@@ -516,6 +639,8 @@ class DapSession(base.DebugSession):
                 return
             variable = base.Variable(expression, body.get("result", ""), body.get("type") or "",
                                      body.get("variablesReference") or None, expression)
+            if context == "repl":
+                self._values_changed = True  # a statement may have changed something
             callback(True, variable.value, variable)
         self._conn.request("evaluate", args, answered)
 
@@ -525,6 +650,8 @@ class DapSession(base.DebugSession):
             return
 
         def answered(ok, body, message):
+            if ok:
+                self._values_changed = True
             callback(ok, body.get("value", value) if ok else (message or "error"))
         if parent_ref and self._capabilities.get("supportsSetVariable"):
             self._conn.request("setVariable", {"variablesReference": parent_ref,
