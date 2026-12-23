@@ -58,8 +58,19 @@ def load_menus(path=MENUS_PATH):
 
 
 def load_context_menu(popup_id, path=MENUS_PATH):
+    """A context menu's items, or a menubar popup's (the toolbar's
+    context menu is a copy of View > Toolbars)."""
     with open(path, encoding="utf-8") as f:
-        return json.load(f)["context_menus"][popup_id]
+        data = json.load(f)
+    if popup_id in data["context_menus"]:
+        return data["context_menus"][popup_id]
+    pending = list(data["menus"])
+    while pending:
+        node = pending.pop()
+        if node.get("popup_id") == popup_id:
+            return node["children"]
+        pending.extend(node.get("children") or [])
+    raise KeyError(popup_id)
 
 
 def load_bindings(path=MENUS_PATH):

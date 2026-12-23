@@ -96,6 +96,7 @@ from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
 from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
 from qtedit.workspace import LAYOUT_PREFS, TYPE_HORIZONTAL, TYPE_ICONS, FloatingPane, KoPane, make_splitter
 from qtedit.toolbox import model as toolbox_model
+from qtedit.toolbox import custom_menus
 from qtedit.toolbox.item_dialog import ToolboxItemDialog
 from qtedit.toolbox.macro_dialog import MacroPropertiesDialog
 from qtedit.toolbox import operations as toolbox_ops
@@ -526,6 +527,7 @@ class MainWindow(QMainWindow):
         self._workspace_splitter.setSizes([left, max(100, self.width() - left - right), right])
         self._editor_splitter.setSizes([max(100, self.height() - bottom), bottom])
         self._toolbar.setVisible(not merged["toolbar"]["collapsed"])
+        self._apply_custom_toolbar_visibility()
 
     def _save_workspace(self):
         sizes = self._workspace_splitter.sizes()
@@ -536,7 +538,7 @@ class MainWindow(QMainWindow):
                 "collapsed": not self.bottom_pane.isVisible(),
                 "size": self._editor_splitter.sizes()[1],
             },
-            "toolbar": {"collapsed": not self._toolbar.isVisible()},
+            "toolbar": {"collapsed": self._toolbar.isHidden()},
         }
         # Collapsed panes report size 0; keep their last real size instead.
         previous = get_global_prefs().get(WORKSPACE_PREF) or {}
@@ -577,6 +579,9 @@ class MainWindow(QMainWindow):
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
             templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
+        toolbars_menu = self.menuBar().findChild(QMenu, "menu_toolbars")
+        if toolbars_menu is not None:
+            toolbars_menu.aboutToShow.connect(lambda: self._fill_toolbars_menu_custom(toolbars_menu))
         # Keybindings of commands that have no menu item.
         self._window_shortcuts = {}
         for command_id in ("cmd_findPrevious", "cmd_viewBottomPane", "cmd_focusEditor",
@@ -971,7 +976,7 @@ class MainWindow(QMainWindow):
             **{f"cmd_{scope_id}": Command(lambda scope_id=scope_id: self.commando().toggle(scope_id))
                for scope_id in COMMANDO_SCOPES},
             "cmd_toggleToolbars": Command(
-                lambda: self._toolbar.setVisible(not self._toolbar.isVisible()),
+                self._toggle_toolbars,
                 checked=lambda: self._toolbar.isVisible()),
             "cmd_toggleTabBar": Command(self._toggle_tab_bar,
                                         checked=lambda: self.tabs.tabBar().isVisible()),
@@ -4028,6 +4033,98 @@ class MainWindow(QMainWindow):
             reopen(QModelIndex())
         self._abbreviations.invalidate()
         self._trigger_trees = None  # call_hooked_macros scans again
+        self._rebuild_custom_menus()
+
+    def _toolbox_trees(self):
+        """The loaded toolboxes: the global one and the open projects'."""
+        trees = [toolbox_model.scan_toolbox(self._toolbox_root)]
+        projects = self._projects if len(self._projects) > 1 else [p for p in (self._project,) if p]
+        for project in projects:
+            trees.append(toolbox_model.scan_toolbox(os.path.join(project.base_dir, ".komodotools")))
+        return trees
+
+    def _rebuild_custom_menus(self):
+        """peMenu onToolboxLoaded: the toolboxes' custom menus after the
+        menubar's own, their custom toolbars in a second toolbar row,
+        each by priority; toolbars the user hid stay hidden
+        (hidden_toolbars)."""
+        bar = self.menuBar()
+        for menu in getattr(self, "_custom_menus", []):
+            bar.removeAction(menu.menuAction())
+            menu.deleteLater()
+        old_toolbars = getattr(self, "_custom_toolbars", [])
+        if old_toolbars:
+            self.removeToolBarBreak(old_toolbars[0])
+        for toolbar in old_toolbars:
+            self.removeToolBar(toolbar)
+            toolbar.setParent(None)
+            toolbar.deleteLater()
+        trees = self._toolbox_trees()
+        self._custom_menus = []
+        for folder in custom_menus.containers(trees, toolbox_ops.MENU):
+            menu = custom_menus.build_menu(folder, lambda item: self.invoke_tool(item), bar)
+            bar.addMenu(menu)
+            self._custom_menus.append(menu)
+        self._custom_toolbars = []
+        for folder in custom_menus.containers(trees, toolbox_ops.TOOLBAR):
+            toolbar = custom_menus.build_toolbar(folder, lambda item: self.invoke_tool(item), self)
+            if not self._custom_toolbars:
+                self.addToolBarBreak()
+            self.addToolBar(toolbar)
+            self._custom_toolbars.append(toolbar)
+        self._apply_custom_toolbar_visibility()
+
+    def _toolbars_shown(self):
+        toolbar = getattr(self, "_toolbar", None)
+        return toolbar is None or not toolbar.isHidden()
+
+    def _apply_custom_toolbar_visibility(self):
+        hidden = custom_menus.hidden_ids(get_global_prefs())
+        shown = self._toolbars_shown()
+        for toolbar in getattr(self, "_custom_toolbars", []):
+            toolbar.setVisible(shown and toolbar.objectName() not in hidden)
+
+    def _toggle_toolbars(self):
+        """cmd_toggleToolbars: the whole toolbox, the custom toolbars too."""
+        self._toolbar.setVisible(not self._toolbar.isVisible())
+        self._apply_custom_toolbar_visibility()
+
+    def _toggle_custom_toolbar(self, toolbar_id):
+        """A custom toolbar's View > Toolbars item
+        (toggleToolbarVisibility, toggleToolbarHiddenStateInPref)."""
+        prefs = get_global_prefs()
+        custom_menus.set_hidden(prefs, toolbar_id, toolbar_id not in custom_menus.hidden_ids(prefs))
+        self._apply_custom_toolbar_visibility()
+
+    def _fill_toolbars_menu_custom(self, menu):
+        """#popup_toolbars: the custom toolbars' items after the
+        popup_toolbars_custom_separator, which shows only with them."""
+        for action in menu.actions():
+            if action.property("koCustomToolbar"):
+                menu.removeAction(action)
+                action.deleteLater()
+        actions = menu.actions()
+        customize = next((a for a in actions if a.data() == "cmd_CustomizeToolbars"), None)
+        at = actions.index(customize) if customize is not None else len(actions)
+        separator = actions[at - 1] if at and actions[at - 1].isSeparator() else None
+        toolbars = getattr(self, "_custom_toolbars", [])
+        if separator is not None:
+            separator.setVisible(bool(toolbars))
+        hidden = custom_menus.hidden_ids(get_global_prefs())
+        for toolbar in toolbars:
+            action = QAction(toolbar.windowTitle(), menu)
+            action.setProperty("koCustomToolbar", True)
+            action.setCheckable(True)
+            action.setChecked(toolbar.objectName() not in hidden)
+            action.triggered.connect(lambda _c=False, t=toolbar.objectName(): self._toggle_custom_toolbar(t))
+            menu.insertAction(customize, action)
+
+    def createPopupMenu(self):
+        """#context-toolbox-menu: a copy of View > Toolbars
+        (updateToolboxContextMenu)."""
+        menu = self._menu_builder.context_menu("popup_toolbars", self)
+        self._fill_toolbars_menu_custom(menu)
+        return menu
 
     def _abbreviation_trees(self):
         trees = [toolbox_model.scan_toolbox(self._toolbox_root)]
@@ -4454,7 +4551,6 @@ class MainWindow(QMainWindow):
         if kind in toolbox_ops.CONTAINER_TYPES:
             path = toolbox_ops.create_container(folder, name, kind)
             self._refresh_toolbox()
-            self._refresh_custom_menus()
             return path
         path = toolbox_model.write_data(folder, toolbox_model._item_data(name, kind, "", ""))
         self._refresh_toolbox()
@@ -4510,7 +4606,6 @@ class MainWindow(QMainWindow):
         if not copying:
             QApplication.clipboard().clear()
         self._refresh_toolbox()
-        self._refresh_custom_menus()
         return done
 
     def _close_moved_macros(self, paths):
@@ -4540,7 +4635,6 @@ class MainWindow(QMainWindow):
             alert(get_global_prefs(), str(exc), title="Error trying to rename tool", parent=self)
             return None
         self._refresh_toolbox()
-        self._refresh_custom_menus()
         return new_path
 
     def toolbox_delete(self, paths, ask=None):
@@ -4564,7 +4658,6 @@ class MainWindow(QMainWindow):
             except OSError as exc:
                 QMessageBox.warning(self, "Delete", f"Could not delete {path}:\n{exc}")
         self._refresh_toolbox()
-        self._refresh_custom_menus()
         return True
 
     def toolbox_save_as(self, paths, ask_file=None, ask_folder=None, choose=None):
@@ -4650,7 +4743,6 @@ class MainWindow(QMainWindow):
             alert(get_global_prefs(), f"Import failed: {exc}", parent=self)
             return False
         self._refresh_toolbox()
-        self._refresh_custom_menus()
         return True
 
     _web_package_url = ""
@@ -4691,14 +4783,7 @@ class MainWindow(QMainWindow):
         if new_name and new_name != name:
             toolbox_ops.rename(path, new_name)
         self._refresh_toolbox()
-        self._refresh_custom_menus()
         return True
-
-    def _refresh_custom_menus(self):
-        """Custom menus and toolbars follow the toolbox."""
-        refresh = getattr(self, "_rebuild_custom_menus", None)
-        if refresh is not None:
-            refresh()
 
     def _create_toolbox_item(self, folder_path, item_type):
         dialog = ToolboxItemDialog(item_type, editing_name=True, parent=self)
