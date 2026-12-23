@@ -638,6 +638,17 @@ class DebuggerWindowTestCase(unittest.TestCase):
         self.assertEqual(self.manager.paths(), [])
         self.assertEqual(pane.tree.topLevelItemCount(), 0)
 
+    def test_toolbar_buttons(self):
+        bar = self.window._toolbar
+        bar.show()  # (the window starts without the toolbar)
+        _app.processEvents()
+        self.assertTrue(bar.groups["debug-toolbaritem1"].isVisible())
+        bar.update_states()
+        self.assertTrue(bar.buttons["debugGoButton"].isEnabled())  # a saved file
+        self.assertTrue(bar.buttons["debugStepInButton"].isEnabled())
+        for button_id in ("debugBreakButton", "debugStopButton", "debugStepOutButton"):
+            self.assertFalse(bar.buttons[button_id].isEnabled(), button_id)
+
     def test_exception_breakpoint_dialog_and_pane(self):
         from qtedit.debugger.dialogs import BreakpointDialog
         dialog = BreakpointDialog(languages=debugger_controller.LANGUAGES, kind="exception")

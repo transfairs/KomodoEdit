@@ -74,6 +74,19 @@ LEFT = [
         Button("printButton", "cmd_print", ".native-print-icon:before", "Print", "Print", hidden=True),
         Button("helpButton", "cmd_helpHelp", ".help-icon:before", "Help", "Help", hidden=True),
     ]),
+    # Komodo IDE's debugging buttons (the .debug-*-icon classes).
+    Group("debug-toolbaritem1", [
+        Button("debugGoButton", "cmd_dbgGo", ".debug-continue-icon:before", "Go/Continue",
+               "Start or continue debugging"),
+        Button("debugBreakButton", "cmd_dbgBreakNow", ".debug-break-icon:before", "Break Now",
+               "Break now"),
+        Button("debugStopButton", "cmd_dbgStop", ".debug-stop-icon:before", "Stop", "Stop debugging"),
+        Button("debugStepInButton", "cmd_dbgStepIn", ".debug-stepin-icon:before", "Step In", "Step in"),
+        Button("debugStepOverButton", "cmd_dbgStepOver", ".debug-stepover-icon:before", "Step Over",
+               "Step over"),
+        Button("debugStepOutButton", "cmd_dbgStepOut", ".debug-stepout-icon:before", "Step Out",
+               "Step out"),
+    ]),
 ]
 RIGHT = [
     Group("macro-toolbaritem1", [
