@@ -142,8 +142,9 @@ class DebugSession(QObject):
         """callback([Variable])."""
         raise NotImplementedError
 
-    def evaluate(self, expression, frame_index, callback):
-        """callback(ok, text, Variable or None)."""
+    def evaluate(self, expression, frame_index, callback, context="watch"):
+        """callback(ok, text, Variable or None). context "repl": typed in
+        Inspect's interactive shell, so statements are fine too."""
         raise NotImplementedError
 
     def set_variable(self, variable, parent_ref, value, frame_index, callback):

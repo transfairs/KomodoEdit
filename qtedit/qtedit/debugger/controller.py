@@ -26,6 +26,7 @@ MENU = {
         {"type": "menuitem", "label": "Break Now", "accesskey": "B", "command": "cmd_dbgBreakNow"},
         {"type": "menuitem", "label": "Stop", "accesskey": "S", "command": "cmd_dbgStop"},
         {"type": "menuitem", "label": "Detach", "accesskey": "h", "command": "cmd_dbgDetach"},
+        {"type": "menuitem", "label": "Inspect", "accesskey": "p", "command": "cmd_dbgInspect"},
         {"type": "separator"},
         {"type": "menuitem", "label": "Step In", "accesskey": "I", "command": "cmd_dbgStepIn"},
         {"type": "menuitem", "label": "Step Over", "accesskey": "v", "command": "cmd_dbgStepOver"},
@@ -170,7 +171,7 @@ class PlainRunSession(base.DebugSession):
     def variables(self, ref, callback):
         callback([])
 
-    def evaluate(self, expression, frame_index, callback):
+    def evaluate(self, expression, frame_index, callback, context="watch"):
         callback(False, "not debugging", None)
 
     def set_variable(self, variable, parent_ref, value, frame_index, callback):
@@ -216,6 +217,9 @@ class DebugController(QObject):
             "cmd_dbgStepOut": Command(self.step_out, enabled=stopped),
             "cmd_dbgStepCursor": Command(self.run_to_cursor, enabled=stopped),
             "cmd_dbgShowCurrentStatement": Command(self.show_current_statement, enabled=stopped),
+            "cmd_dbgInspect": Command(self.inspect, enabled=lambda: stopped() and not getattr(
+                self.active.session, "plain_run", False),
+                checked=lambda: self.active is not None and self.active.interactive),
             "cmd_dbgNewSession": Command(lambda: self.start(new_session=True), enabled=has_file),
             "cmd_dbgOptions": Command(self.edit_options, enabled=has_file),
             "cmd_dbgBreakpointToggle": Command(self.toggle_breakpoint, enabled=has_file),
@@ -229,7 +233,7 @@ class DebugController(QObject):
         """A session tab's toolbar button: acts on that session."""
         self.active = pane
         {"cmd_dbgGo": self.go, "cmd_dbgBreakNow": self.break_now, "cmd_dbgStop": self.stop,
-         "cmd_dbgDetach": self.detach, "cmd_dbgStepIn": self.step_in,
+         "cmd_dbgDetach": self.detach, "cmd_dbgStepIn": self.step_in, "cmd_dbgInspect": self.inspect,
          "cmd_dbgStepOver": self.step_over, "cmd_dbgStepOut": self.step_out}[command_id]()
 
     def _stopped_session(self):
@@ -281,6 +285,12 @@ class DebugController(QObject):
     def detach(self):
         if self.active is not None:
             self.active.session.detach()
+
+    def inspect(self):
+        """Inspect: the active session's interactive shell, on or off."""
+        if self.active is not None:
+            self.active.set_interactive(not self.active.interactive)
+            self._show_pane(self.active)
 
     def show_current_statement(self):
         session = self._stopped_session()

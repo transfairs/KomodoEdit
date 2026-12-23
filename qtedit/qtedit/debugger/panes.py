@@ -32,6 +32,7 @@ TOOLBAR = [
     ("continue", "play", "Go/Continue", "cmd_dbgGo"),
     ("break", "pause2", "Break Now", "cmd_dbgBreakNow"),
     ("stop", "stop2", "Stop", "cmd_dbgStop"),
+    ("inspect", "terminal2", "Inspect (interactive shell)", "cmd_dbgInspect"),
     ("detach", "forward", "Detach", "cmd_dbgDetach"),
     None,
     ("stepin", "step-into", "Step In", "cmd_dbgStepIn"),
@@ -45,6 +46,10 @@ STATE_LABELS = {
     base.BREAK: "Break",
     base.DONE: "Stopped",
 }
+INTERACTIVE_LABEL = "Interactive"
+STDIN_PLACEHOLDER = "Input for the program (Enter sends a line)"
+INSPECT_PLACEHOLDER = "Expression or statement, run in the selected frame (Up/Down: history)"
+PROMPT = ">>> "
 
 PLACEHOLDER = "…"  # the child row of an unexpanded variable
 
@@ -56,6 +61,30 @@ def tool_button(glyph_name, tooltip, slot):
     button.setToolTip(tooltip)
     button.clicked.connect(lambda _c=False: slot())
     return button
+
+
+class HistoryLineEdit(QLineEdit):
+    """The line under a session's output: Up and Down go through what
+    was entered before."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.history = []
+        self._index = 0
+
+    def remember(self, text):
+        if text and (not self.history or self.history[-1] != text):
+            self.history.append(text)
+        self._index = len(self.history)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key.Key_Up, Qt.Key.Key_Down) and self.history:
+            step = -1 if key == Qt.Key.Key_Up else 1
+            self._index = max(0, min(len(self.history), self._index + step))
+            self.setText(self.history[self._index] if self._index < len(self.history) else "")
+            return
+        super().keyPressEvent(event)
 
 
 class VariablesView(QTreeWidget):
@@ -169,6 +198,7 @@ class SessionPane(QWidget):
         self.controller = controller
         self.session = session
         self.frame_index = 0
+        self.interactive = False  # Inspect: the line below the output evaluates
         self._shown_scopes = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -188,6 +218,8 @@ class SessionPane(QWidget):
                 continue
             key, glyph, tooltip, command_id = entry
             button = tool_button(glyph, tooltip, lambda c=command_id: self.command.emit(c))
+            if key == "inspect":
+                button.setCheckable(True)
             self.buttons[key] = button
             row.addWidget(button)
         self.status = QLabel()
@@ -232,11 +264,19 @@ class SessionPane(QWidget):
         self.output.setReadOnly(True)
         self.output.setMaximumBlockCount(100000)
         output_layout.addWidget(self.output, 1)
-        self.stdin = QLineEdit()
+        input_row = QHBoxLayout()
+        input_row.setContentsMargins(0, 0, 0, 0)
+        input_row.setSpacing(0)
+        self.prompt = QLabel(PROMPT)
+        self.prompt.setObjectName("debugsession-prompt")
+        self.prompt.hide()
+        input_row.addWidget(self.prompt)
+        self.stdin = HistoryLineEdit()
         self.stdin.setObjectName("debugsession-stdin")
-        self.stdin.setPlaceholderText("Input for the program (Enter sends a line)")
-        self.stdin.returnPressed.connect(self._send_stdin)
-        output_layout.addWidget(self.stdin)
+        self.stdin.setPlaceholderText(STDIN_PLACEHOLDER)
+        self.stdin.returnPressed.connect(self._on_return)
+        input_row.addWidget(self.stdin, 1)
+        output_layout.addLayout(input_row)
         self.side_tabs.addTab(output_box, "Output")
         self.stack = QTreeWidget()
         self.stack.setObjectName("debugsession-callstack")
@@ -262,14 +302,18 @@ class SessionPane(QWidget):
         running = state in (base.STARTING, base.RUNNING)
         alive = state != base.DONE
         plain = getattr(self.session, "plain_run", False)
+        if self.interactive and not stopped:
+            self.set_interactive(False)
         self.buttons["continue"].setEnabled(stopped)
         self.buttons["break"].setEnabled(running and self.session.can_pause and not plain)
         self.buttons["stop"].setEnabled(alive)
+        self.buttons["inspect"].setEnabled(stopped and not plain)
+        self.buttons["inspect"].setChecked(self.interactive)
         self.buttons["detach"].setEnabled(alive and not plain)
         for key in ("stepin", "stepover", "stepout"):
             self.buttons[key].setEnabled(stopped)
         self.stdin.setEnabled(alive)
-        text = STATE_LABELS.get(state, state)
+        text = INTERACTIVE_LABEL if self.interactive else STATE_LABELS.get(state, state)
         if state == base.DONE and self.session.exit_code is not None:
             text += f" (exit code {self.session.exit_code})"
         elif stopped and self.session.frames:
@@ -294,7 +338,7 @@ class SessionPane(QWidget):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         fmt = cursor.charFormat()
         palette = self.output.palette()
-        if category == "stderr":
+        if category in ("stderr", "error"):
             fmt.setForeground(Qt.GlobalColor.red)
         elif category == "console":
             fmt.setForeground(palette.placeholderText())
@@ -304,11 +348,52 @@ class SessionPane(QWidget):
         self.output.setTextCursor(cursor)
         self.output.ensureCursorVisible()
 
+    def _on_return(self):
+        if self.interactive:
+            self._inspect_line()
+        else:
+            self._send_stdin()
+
     def _send_stdin(self):
         text = self.stdin.text()
         self.stdin.clear()
         self.append_output(text + "\n", "stdin")
         self.session.write_stdin(text + "\n")
+
+    # Inspect -------------------------------------------------------------------
+
+    def set_interactive(self, on):
+        """Komodo's Inspect: the session's interactive shell, which
+        evaluates in the selected frame while the program is stopped."""
+        on = bool(on) and self.session.state == base.BREAK and not getattr(self.session, "plain_run", False)
+        if on == self.interactive:
+            self.buttons["inspect"].setChecked(on)
+            return
+        self.interactive = on
+        self.prompt.setVisible(on)
+        self.stdin.setPlaceholderText(INSPECT_PLACEHOLDER if on else STDIN_PLACEHOLDER)
+        if on:
+            self.side_tabs.setCurrentIndex(0)
+            self.stdin.setFocus()
+        self.update_state()
+
+    def _inspect_line(self):
+        text = self.stdin.text()
+        if not text.strip():
+            return
+        self.stdin.clear()
+        self.stdin.remember(text)
+        self.append_output(PROMPT + text + "\n", "stdin")
+        session = self.session
+
+        def answered(ok, result, _variable):
+            if not ok:
+                self.append_output(f"{result}\n", "error")
+            elif result:
+                self.append_output(f"{result}\n", "stdout")
+            if session.state == base.BREAK:
+                self.refresh_variables()  # a statement may have changed them
+        session.evaluate(text, self.frame_index, answered, context="repl")
 
     # Stopping ------------------------------------------------------------------
 

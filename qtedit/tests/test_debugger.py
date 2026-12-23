@@ -458,6 +458,23 @@ class _SessionTests:
         children = collect(session.variables, found.ref)[0]
         self.assertTrue(any("a" in c.name for c in children), [(c.name, c.value) for c in children])
 
+    def test_inspect_statements(self):
+        """Inspect's interactive shell runs statements in the frame."""
+        session = self.start([self.bp_line])
+        self.wait_break(session)
+        statement = {"PHP": "$x = 7", "Go": None}.get(self.language, "x = 7")
+
+        def repl(expression, frame, callback):
+            session.evaluate(expression, frame, callback, context="repl")
+        if statement is None:
+            # delve's REPL evaluates expressions (and dlv commands) only.
+            ok, text, _variable = collect(repl, "x + 41", 0)
+            self.assertEqual((ok, text), (True, "41"))
+            return
+        ok, _text, _variable = collect(repl, statement, 0)
+        self.assertTrue(ok, _text)
+        self.assertEqual(self.value_of(session, self.var), "7")
+
     def test_stop_while_stopped(self):
         session = self.start([self.bp_line])
         self.wait_break(session)
@@ -701,6 +718,44 @@ class DebuggerWindowTestCase(unittest.TestCase):
         self.assertEqual(self.editor.markerNext(0, 1 << MARKER_CURRENT_LINE), -1)
         self.assertIn("6", pane.output.toPlainText())
         self.assertTrue(pane.status.text().startswith("Stopped"))
+
+    def test_inspect(self):
+        if not available("Python3"):
+            self.skipTest("no debugpy")
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.manager.add(self.path, 2)
+        self.assertFalse(self.commands["cmd_dbgInspect"].enabled())
+        self.commands["cmd_dbgGoSkipDialog"].run()
+        pane = self.debugger.active
+        self.assertTrue(wait_for(lambda: pane.session.state == base.BREAK, 60))
+        self.assertTrue(self.commands["cmd_dbgInspect"].enabled())
+        self.commands["cmd_dbgInspect"].run()
+        self.assertTrue(pane.interactive)
+        self.assertTrue(self.commands["cmd_dbgInspect"].checked())
+        self.assertTrue(pane.buttons["inspect"].isChecked())
+        self.assertTrue(pane.status.text().startswith("Interactive"))
+        for line in ("x + 41", "x = 7", "nonsense_name"):
+            pane.stdin.setText(line)
+            QTest.keyClick(pane.stdin, Qt.Key.Key_Return)
+            self.assertTrue(wait_for(lambda: pane.output.toPlainText().rstrip().endswith(
+                ("42", ">>> x = 7", "not defined")), 30), pane.output.toPlainText())
+        self.assertTrue(wait_for(lambda: pane.scope_views[0].topLevelItemCount() and {
+            pane.scope_views[0].topLevelItem(i).text(0): pane.scope_views[0].topLevelItem(i).text(2)
+            for i in range(pane.scope_views[0].topLevelItemCount())}.get("x") == "7", 10))
+        QTest.keyClick(pane.stdin, Qt.Key.Key_Up)
+        self.assertEqual(pane.stdin.text(), "nonsense_name")
+        QTest.keyClick(pane.stdin, Qt.Key.Key_Up)
+        self.assertEqual(pane.stdin.text(), "x = 7")
+        QTest.keyClick(pane.stdin, Qt.Key.Key_Down)
+        QTest.keyClick(pane.stdin, Qt.Key.Key_Down)
+        self.assertEqual(pane.stdin.text(), "")
+        # Running again ends the interactive shell.
+        self.manager.clear_all()
+        self.commands["cmd_dbgGo"].run()
+        self.assertFalse(pane.interactive)
+        self.assertTrue(wait_for(lambda: pane.session.state == base.DONE, 30))
+        self.assertIn("18", pane.output.toPlainText())  # f(1) with x = 7 is 14, plus f(2)
 
     def test_an_exception_breakpoint_session(self):
         if not available("Python3"):

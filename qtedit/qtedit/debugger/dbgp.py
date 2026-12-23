@@ -448,7 +448,7 @@ class DbgpSession(base.DebugSession):
         ref = ("prop", depth, ctx, fullname) if children else None
         return base.Variable(name, value, prop.get("classname") or var_type, ref, fullname)
 
-    def evaluate(self, expression, frame_index, callback):
+    def evaluate(self, expression, frame_index, callback, context="watch"):
         # Xdebug's eval ignores -d: it evaluates in the current frame.
         def answered(root):
             if root is None:
