@@ -96,6 +96,31 @@ class KoPaneTestCase(unittest.TestCase):
         self.left.set_type("bogus")
         self.assertEqual(self.left.pane_type(), TYPE_ICONS)
 
+    def test_labelled_tabs_and_close_button(self):
+        """Bottom pane tabs: padding, glyph, 4px, label, 4px, padding; the
+        strip ends in panel-close-button, which the side panes hide."""
+        from qtedit import workspace
+        tabs = self.bottom._tabs
+        text = tabs.fontMetrics().horizontalAdvance("Command Output")
+        expected = (2 * workspace.TAB_PADDING + tabs._glyph_advance(0) + workspace.TAB_TEXT_GAP
+                    + text + workspace.TAB_TEXT_RIGHT)
+        self.assertEqual(tabs.tabSizeHint(0).width(), expected)
+        self.bottom.resize(600, 200)
+        self.left.resize(200, 400)
+        self.bottom.show()
+        self.left.show()
+        QApplication.processEvents()
+        close = self.bottom._close_button
+        self.assertTrue(close.isVisible())
+        self.assertEqual(close.geometry().right(), self.bottom.width() - 1)
+        self.assertFalse(self.left._close_button.isVisible())
+        close.click()
+        self.assertFalse(self.bottom.isVisible())
+        self.bottom.show()
+        self.bottom.set_type(TYPE_VERTICAL)
+        QApplication.processEvents()
+        self.assertFalse(self.bottom._close_button.isVisible())
+
 
 if __name__ == "__main__":
     unittest.main()

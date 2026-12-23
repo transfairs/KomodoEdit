@@ -18,7 +18,8 @@ import zipfile
 from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPainter, QPen, QRawFont
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSplitter,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QHBoxLayout, QLabel, QMenu,
+                               QSizePolicy, QSplitter,
                                QStackedWidget, QStyle, QStyleOptionTab, QStylePainter, QTabBar,
                                QToolButton, QWidget)
 
@@ -47,6 +48,12 @@ ICON_GLYPH_PX = 14  # tab[widget="..."] { font-size: 14px }
 WIDGET_MIME = "application/x-komodo-widget"
 ICONS_JAR = os.path.join(icons.KOMODO_ROOT, "src", "modules", "icomoon", "content", "icons.jar")
 UNDERLINE = 2  # tab border-bottom, reserved on every tab
+# A labelled tab (the bottom pane): `tab { padding: 2px 6px }`, the glyph,
+# `tab[widget] .tab-text { margin-left: 4px }`, the label and its right
+# margin, measured against Komodo 12.10.
+TAB_PADDING = 6
+TAB_TEXT_GAP = 4
+TAB_TEXT_RIGHT = 4
 
 
 def _widget_glyph_px(widget_id):
@@ -137,8 +144,31 @@ class KoPaneTabBar(QTabBar):
             probe.deleteLater()
         return self._strip_height
 
+    def _labelled(self, index):
+        """A tab with both glyph and label, which Qt would centre and space
+        its own way."""
+        return not self._icons and bool(self.tabText(index)) and not self.tabIcon(index).isNull()
+
+    def _glyph_px(self, index):
+        glyph = self._glyphs[index][0] if index < len(self._glyphs) else None
+        return glyph[1] if glyph else ICON_GLYPH_PX
+
+    def _glyph_advance(self, index):
+        """The `tab:before` box: the glyph's own advance (IcoMoon glyphs
+        differ), or the icon size for a fallback icon."""
+        glyph = self._glyphs[index][0] if index < len(self._glyphs) else None
+        if glyph is None:
+            return ICON_GLYPH_PX
+        font = QFont(icons.font_family())
+        font.setPixelSize(glyph[1])
+        return int(QFontMetricsF(font).horizontalAdvance(glyph[0]))
+
     def tabSizeHint(self, index):
         hint = super().tabSizeHint(index)
+        if self._labelled(index):
+            hint.setWidth(TAB_PADDING + self._glyph_advance(index) + TAB_TEXT_GAP
+                          + self.fontMetrics().horizontalAdvance(self.tabText(index))
+                          + TAB_TEXT_RIGHT + TAB_PADDING)
         if self._icons:
             hint.setHeight(self._file_tab_height())
             visible = [i for i in range(self.count()) if self.isTabVisible(i)]
@@ -163,10 +193,11 @@ class KoPaneTabBar(QTabBar):
         return hint
 
     def paintEvent(self, event):
-        if not self._icons:
+        if not self._icons and not any(self._labelled(i) for i in range(self.count())):
             return super().paintEvent(event)
         painter = QStylePainter(self)
         color = QColor(komodo_stylesheet().value('tab[widget="placesViewbox"]:before', "color", "#ffffff"))
+        text_color = QColor(komodo_stylesheet().value("tab", "color", "#ffffff"))
         for index in range(self.count()):
             if not self.isTabVisible(index):
                 continue
@@ -175,6 +206,9 @@ class KoPaneTabBar(QTabBar):
             painter.drawControl(QStyle.ControlElement.CE_TabBarTabShape, option)
             glyph, fallback = self._glyphs[index] if index < len(self._glyphs) else (None, None)
             rect = option.rect.adjusted(0, 0, 0, -UNDERLINE)
+            if self._labelled(index):
+                self._paint_labelled(painter, index, rect, glyph, color, text_color)
+                continue
             if glyph is not None:
                 self._paint_glyph(painter, rect, *glyph, color)
                 continue
@@ -183,6 +217,32 @@ class KoPaneTabBar(QTabBar):
             box = QRect(rect.left() + (rect.width() - px + 1) // 2,
                         rect.top() + (rect.height() - px) // 2, px, px)
             icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter)
+
+    def _paint_labelled(self, painter, index, rect, glyph, color, text_color):
+        """Glyph, then the label, from the tab's left padding."""
+        px = self._glyph_px(index)
+        glyph_rect = QRect(rect.left() + TAB_PADDING, rect.top(), px, rect.height())
+        if glyph is not None:
+            codepoint = glyph[0]
+            font = QFont(icons.font_family())
+            font.setPixelSize(px)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setFont(font)
+            painter.setPen(color)
+            painter.drawText(QPointF(glyph_rect.left(), gecko_baseline(rect.top(), rect.height(), font)),
+                             codepoint)
+            painter.restore()
+        else:
+            box = QRect(glyph_rect.left(), rect.top() + (rect.height() - px) // 2, px, px)
+            self.tabIcon(index).paint(painter, box, Qt.AlignmentFlag.AlignCenter)
+        painter.save()
+        painter.setFont(self.font())
+        painter.setPen(text_color)
+        x = glyph_rect.left() + self._glyph_advance(index) + TAB_TEXT_GAP
+        painter.drawText(QPointF(x, gecko_baseline(rect.top(), rect.height(), self.font())),
+                         self.tabText(index))
+        painter.restore()
 
     @staticmethod
     def _paint_glyph(painter, rect, codepoint, px, color):
@@ -347,6 +407,36 @@ class SidebarHeader(QWidget):
             action.triggered.connect(lambda _checked=False, w=widget_id: self.pane.show_widget(w))
 
 
+class PaneCloseButton(QAbstractButton):
+    """tabs' `panel-close-button` (.tabs-closebutton): the close glyph at
+    16px at the end of the bottom pane's tab strip; it collapses the pane.
+    The side panes hide it (#workspace_left_area .tabs-closebutton)."""
+
+    PX = 16
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("panel-close-button")
+        css = komodo_stylesheet()
+        self._glyph = icons.css_glyph(css.value(".tabs-closebutton:before", "content") or '"\\ed6e"')
+        self._color = QColor(css.value(".tabs-closebutton:before", "color", "#ffffff"))
+        self.setToolTip("Close Pane")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def sizeHint(self):
+        return QSize(self.PX, self.PX)
+
+    def paintEvent(self, _event):
+        font = QFont(icons.font_family())
+        font.setPixelSize(self.PX)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(font)
+        painter.setPen(self._color)
+        painter.drawText(QPointF(0, gecko_baseline(0, self.height(), font)), self._glyph)
+        painter.end()
+
+
 class KoPane(QWidget):
     # A widget dragged onto this pane while customizing: its id.
     widget_dropped = Signal(str)
@@ -377,6 +467,9 @@ class KoPane(QWidget):
         # KoPaneTabBar sizes icon tabs to their exact share itself.
         self._tabs.setExpanding(False)
         self._tabs.currentChanged.connect(self._on_tab_changed)
+
+        self._close_button = PaneCloseButton(self)
+        self._close_button.clicked.connect(self.hide)
 
         self._stack = QStackedWidget()
         self._sidebar = SidebarHeader(self)
@@ -435,6 +528,7 @@ class KoPane(QWidget):
         tabs.style().polish(tabs)
         tabs.updateGeometry()
         self._sidebar.update_label()
+        self._place_close_button()
 
     def _style_tab(self, index, label):
         """The tab's text and icon for the pane type: icon panes only the
@@ -513,6 +607,21 @@ class KoPane(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._place_drop_target()
+        self._place_close_button()
+
+    def _place_close_button(self):
+        """At the strip's end, flush with the pane's edge, centred in the
+        strip (min-height 32px, the inset underline included)."""
+        button = self._close_button
+        shown = (self._position == "bottom" and self._type != TYPE_VERTICAL
+                 and not self._tabs.isHidden())
+        button.setVisible(shown)
+        if not shown:
+            return
+        strip = self._tabs.geometry()
+        size = PaneCloseButton.PX
+        button.setGeometry(self.width() - size, strip.top() + (strip.height() - size) // 2, size, size)
+        button.raise_()
 
     def _set_drag_status(self, status):
         self.drag_status = status

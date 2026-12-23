@@ -225,10 +225,26 @@ class ConsoleInput(QPlainTextEdit):
         self.suggesting = lambda: False
         self._fit()
 
+    line_px = 0  # console.less #input { line-height: 1.5rem }; 0: the font's
+
+    def set_line_height(self, px):
+        """Lines `px` high: the text centred in the first line's box, as
+        CSS line-height does (QPlainTextEdit only has the font's spacing,
+        which the further lines keep)."""
+        self.line_px = px
+        self.document().setDocumentMargin(0)
+        self._fit()
+
     def _fit(self):
         lines = min(max(self.document().blockCount(), 1), self.LINES)
         line_height = self.fontMetrics().lineSpacing()
         margins = self.contentsMargins()
+        if self.line_px:
+            half_leading = max(0, (self.line_px - line_height + 1) // 2)
+            self.setViewportMargins(0, half_leading, 0, 0)
+            self.setFixedHeight(self.line_px + (lines - 1) * line_height
+                                + margins.top() + margins.bottom())
+            return
         self.setFixedHeight(lines * line_height + 2 * int(self.document().documentMargin())
                             + margins.top() + margins.bottom())
 
@@ -274,7 +290,7 @@ class ConsolePane(QWidget):
 
     def __init__(self, window, prefs, parent=None):
         super().__init__(parent)
-        from qtedit.skin.css import load_colors
+        from qtedit.skin.css import komodo_stylesheet, load_colors
         self.setObjectName("console-widget")
         self.window = window
         self.target = window  # /windows picks another
@@ -290,6 +306,11 @@ class ConsolePane(QWidget):
         self._colors = {name: QColor(colors.get(name, "#cccccc"))
                         for name in ("state-ok", "state-info", "state-warning", "state-error")}
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        # console.less: font-size 0.9rem, line-height 1.5rem.
+        rem = self.font().pointSizeF() * self.logicalDpiY() / 72
+        mono.setPixelSize(round(0.9 * rem))
+        line_px = round(1.5 * rem)
+        css = komodo_stylesheet()
 
         self.output = QTreeWidget()
         self.output.setObjectName("console-output")
@@ -299,6 +320,10 @@ class ConsolePane(QWidget):
         self.output.setUniformRowHeights(False)
         self.output.setWordWrap(True)
         self.output.setFont(mono)
+        # #console is an .editor-field.
+        self.output.setStyleSheet(
+            f"QTreeWidget#console-output {{ border: 0;"
+            f" background: {css.value('.editor-field', 'background', '#2c2c33')}; }}")
         self.output.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         header = self.output.header()
         header.setStretchLastSection(False)
@@ -307,31 +332,46 @@ class ConsolePane(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.output.itemExpanded.connect(self._expand)
 
-        prompt = QLabel(">")
+        # #input-wrapper:before: "> " in the body's (UI) font, bold,
+        # 0.9rem, on a 1.5rem line.
+        prompt = QLabel("> ")
         prompt.setObjectName("console-prompt")
-        bold = QFont(mono)
+        bold = QFont(self.font())
+        bold.setPixelSize(round(0.9 * rem))
         bold.setBold(True)
         prompt.setFont(bold)
         prompt.setStyleSheet(f"color: {self._colors['state-ok'].name()};")
-        prompt.setAlignment(Qt.AlignmentFlag.AlignTop)
+        prompt.setFixedHeight(line_px)
+        prompt.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.input = ConsoleInput()
         self.input.setFont(mono)
+        self.input.set_line_height(line_px)
+        self.input.setStyleSheet("QPlainTextEdit#console-input { background: transparent; border: 0; }")
         self.input.submitted.connect(self.execute)
         self.input.navigate.connect(self._history)
         self.input.textChanged.connect(self._schedule_suggestions)
         self.input.completion_key.connect(self._completion_key)
         self.input.suggesting = lambda: self.suggestions.isVisible()
-        bar = QHBoxLayout()
-        bar.setContentsMargins(8, 4, 4, 4)
-        bar.setSpacing(4)
-        bar.addWidget(prompt)
+        # form.widgetToolbarWrap { padding: 0 4px } around #input-wrapper
+        # { margin: 4px; padding-left: 1rem }, the prompt pulled back by
+        # its margin-left: -0.8rem: 11px in. The bar is 31px high in
+        # Komodo, 1px more than the margins and line add up to.
+        bar_widget = QWidget()
+        bar_widget.setObjectName("console-bar")
+        bar_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        bar_widget.setStyleSheet(
+            f"QWidget#console-bar {{ background: {css.value('.widgetToolbarWrap', 'background', '#202024')}; }}")
+        bar = QHBoxLayout(bar_widget)
+        bar.setContentsMargins(8 + round(0.2 * rem), 4, 8, 5)
+        bar.setSpacing(0)
+        bar.addWidget(prompt, 0, Qt.AlignmentFlag.AlignTop)
         bar.addWidget(self.input, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.output, 1)
-        layout.addLayout(bar)
+        layout.addWidget(bar_widget)
 
         self.suggestions = QListWidget(self)
         self.suggestions.setObjectName("console-suggestions")

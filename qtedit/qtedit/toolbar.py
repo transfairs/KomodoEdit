@@ -974,7 +974,9 @@ class KomodoToolbar(QToolBar):
             for group in groups:
                 for button in group.buttons:
                     tool = self.buttons[button.id]
-                    if not tool.isVisibleTo(self):
+                    # Overflown buttons keep their state for the overflow
+                    # menu and for when they come back.
+                    if not tool.isVisibleTo(self) and tool not in self._overflown:
                         continue
                     command = self._commands.get(button.command) if button.command else None
                     if command is not None and command.enabled is not None:
