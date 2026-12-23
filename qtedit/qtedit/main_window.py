@@ -3546,9 +3546,9 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
 
     def _edit_toolbox_item(self, item):
-        # Matches legacy Komodo: snippets (and macros, not implemented here)
-        # open in the main editor via a virtual URL scheme so the full
-        # editor is available; commands stay on a small properties-style
+        # Matches legacy Komodo: snippets, macros and templates open in
+        # the main editor via a virtual URL scheme so the full editor is
+        # available; commands stay on a small properties-style
         # dialog (legacy has no in-editor command-edit path at all, only
         # "Edit Properties").
         if item.type in (toolbox_model.SNIPPET, toolbox_model.MACRO, toolbox_model.TEMPLATE):

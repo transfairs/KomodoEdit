@@ -43,20 +43,28 @@ Edit 12.10. Beyond that:
 - **Debugger** (Debug menu and toolbar): Python, Go, Ruby, PHP and Node.js
   with breakpoints, conditions, hit counts, exception breakpoints, watched
   variables, call stack, the Inspect shell and Listen for Debugging
-  Connections.
+  Connections, also through a DBGP proxy (pydbgpproxy).
 - **Source Control** (File menu, after Refresh Status, where Komodo IDE
   has it, and in the editor's context menu): diff, blame in the editor
   margin, a branch manager (check out, create, rename, delete, merge) and
-  a window that resolves merge conflicts block by block.
+  a window that resolves merge conflicts block by block. The Git pane
+  and the blame follow commits and checkouts made outside qtedit.
 - **Remote files** over SFTP, SCP and FTP. Server passwords live in the
   system keyring; passwords from an older `servers.json` move there on the
-  first start.
+  first start. With "Detect when networked files are changed outside
+  the environment" on, remote files are checked in the background.
 - **Add-ons** in Python, modeled on Komodo's add-on SDK: see
   [docs/addons.md](docs/addons.md).
 
-Not there yet: Komodo IDE's debugger spawnpoints and DBGP proxy, a file
-watcher for the Source Control pane (it refreshes on save and on Refresh
-Status), and syntax colors in the diff window.
+Left out on purpose:
+
+- Macros other than recorded ones (and the calls add-ons register):
+  hand-written Komodo macros use its JavaScript API (`ko.*`) or XPCOM,
+  which qtedit doesn't have.
+- Debugger spawnpoints: Komodo IDE had them for Tcl only, and qtedit has
+  no Tcl debugger.
+- Preferences tied to Mozilla or Python 2 (`ui.classic.mode`, the
+  SpiderMonkey and Mozilla CSS lint options, pychecker).
 
 ## Tests
 
