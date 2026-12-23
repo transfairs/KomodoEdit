@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from qtedit import blame, conflicts, scc, scc_dialogs, vcs  # noqa: E402
-from qtedit.vcs_dock import VCSPanel  # noqa: E402
+from qtedit.vcs_dock import PATH_ROLE, VCSPanel  # noqa: E402
 from test_vcs import GIT, GitEnv  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
@@ -314,6 +314,43 @@ class WindowTestCase(GitEnv, unittest.TestCase):
         self.assertTrue(dialog.checkout("other"))
         self.assertTrue(wait_for(lambda: "c = 3" in self.window._editor().current_text(), 10))
         dialog.close()
+
+    def test_panel_follows_outside_changes(self):
+        from qtedit.projects import model as project_model
+        project = project_model.create_project(os.path.join(self.root, "p.komodoproject"), "p")
+        project_model.save_project(project)
+        self.git("add", "p.komodoproject")
+        self.git("commit", "-q", "-m", "project")
+        self.assertTrue(self.window.open_project_path(project.path, skip_recent_open=True))
+        panel = self.window._vcs_panel
+        self.assertIsNotNone(panel)
+        watcher = self.window._repo_watcher
+        self.assertEqual(watcher.root, self.root)
+        self.assertTrue(watcher.watched())
+
+        def paths():
+            return [panel._tree.topLevelItem(i).data(0, PATH_ROLE)
+                    for i in range(panel._tree.topLevelItemCount())]
+        self.assertEqual(paths(), [])
+        self.write("new.txt", "x\n")
+        self.git("add", "new.txt")  # outside qtedit
+        self.assertTrue(wait_for(lambda: paths() == ["new.txt"], 10))
+        panel._tree.topLevelItem(0).setSelected(True)
+        blames = []
+        self.scc.refresh_blames = lambda: blames.append(1)
+        self.git("commit", "-q", "-m", "outside")
+        self.assertTrue(wait_for(lambda: paths() == [] and blames, 10))
+        self.write("new.txt", "y\n")
+        watcher.check()  # what coming back to the window does
+        self.assertEqual(paths(), ["new.txt"])
+
+    def test_watcher_stops_without_a_repository(self):
+        watcher = self.window._repo_watcher
+        watcher.watch(self.root)
+        self.assertTrue(watcher.watched())
+        watcher.watch(None)
+        self.assertEqual(watcher.watched(), [])
+        self.assertIsNone(watcher.root)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
+from qtedit.repo_watch import RepoWatcher
 from qtedit import keybindings
 from qtedit import mapped_uris
 from qtedit import editor_commands, file_associations, large_document
@@ -1763,6 +1764,9 @@ class MainWindow(QMainWindow):
         # a side-pane widget, so it lives in the left pane here.
         self._vcs_panel = None
         self.left_pane.add_widget("scc-widget", "Git", QWidget(), "code-fork", visible=False)
+        # Commits, checkouts and stages made outside qtedit show up too.
+        self._repo_watcher = RepoWatcher(self)
+        self._repo_watcher.changed.connect(self._on_repo_changed)
 
     def _refresh_vcs(self):
         if self._project is not None and vcs.is_git_repo(self._project.base_dir):
@@ -1778,9 +1782,19 @@ class MainWindow(QMainWindow):
                 self.pane_with("scc-widget").set_widget("scc-widget", self._vcs_panel)
             else:
                 self._vcs_panel.refresh()
+            self._repo_watcher.watch(vcs.repo_root(self._project.base_dir))
             self.pane_with("scc-widget").set_widget_visible("scc-widget", True)
         else:
+            self._repo_watcher.watch(None)
             self.pane_with("scc-widget").set_widget_visible("scc-widget", False)
+
+    def _on_repo_changed(self, head_moved):
+        if self._vcs_panel is not None:
+            self._vcs_panel.refresh()
+        if head_moved:
+            # A checkout or a merge may have changed open files too.
+            self.check_disk_files()
+            self.source_control().refresh_blames()
 
     def _show_diff(self, path, staged):
         """The file's git diff in the diff window (as Komodo IDE's SCC
@@ -4362,6 +4376,7 @@ class MainWindow(QMainWindow):
     def _on_application_state(self, state):
         if state == Qt.ApplicationState.ApplicationActive:
             self.check_disk_files()
+            self._repo_watcher.check()
 
     def check_disk_files(self):
         """view_checkDiskFiles: deferred, and not re-entered while its

@@ -3,7 +3,7 @@ in vcs.py. No filesystem watcher: refreshes on open and on explicit user
 action (Refresh button, after stage/unstage/commit), matching the "manual
 refresh is enough for v1" call in the plan doc.
 """
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -82,6 +82,11 @@ class VCSPanel(QWidget):
         self.refresh()
 
     def refresh(self):
+        # Refreshes come on their own now (repo_watch.py): keep the
+        # selection.
+        selected = set(self._selected_paths())
+        current = self._tree.currentItem()
+        current_path = current.data(0, PATH_ROLE) if current is not None else None
         self._tree.clear()
         self.branch_button.setText(f"Branch: {vcs.current_branch(self.base_dir) or '(none)'}")
         conflicted = 0
@@ -96,6 +101,10 @@ class VCSPanel(QWidget):
                 conflicted += 1
                 item.setToolTip(0, f"Unmerged ({code}): double-click to resolve")
             self._tree.addTopLevelItem(item)
+            if status.path in selected:
+                item.setSelected(True)
+            if status.path == current_path:
+                self._tree.setCurrentItem(item, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
         merging = vcs.merge_in_progress(self.base_dir)
         self._merge_row.setVisible(merging)
         if merging:
