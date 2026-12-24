@@ -5,8 +5,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtGui import QTextOption  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMenu, QPlainTextEdit, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu, QWidget  # noqa: E402
 
 from qtedit import run  # noqa: E402
 from qtedit.editor import CodeEditor  # noqa: E402
@@ -135,26 +134,37 @@ class RunnerTestCase(unittest.TestCase):
 
     def test_output_context_menu(self):
         view = self.pane.view
-        view.setPlainText("a\tb\nc")
+        self.pane.append("a\tb\n")
+        self.pane.append("oops\n", stderr=True)
+        self.assertEqual(view.output_text(), "a\tb\noops\n")
+        self.assertEqual(view.styleAt(0), 0)
+        self.assertEqual(view.styleAt(len("a\tb\n")), run.STDERR_STYLE)
+        self.assertTrue(view.readOnly())
         menu = self._menu = self.pane.build_context_menu()
         items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
-        self.assertEqual(list(items), ["Copy", "Paste", "Select All", "View Whitespace", "View EOL Markers",
-                                       "Word Wrap"])
+        self.assertEqual(list(items), ["Copy", "Paste", "Select All", "View Whitespace", "View Indentation Guides",
+                                       "View Line Numbers", "View EOL Markers", "Word Wrap",
+                                       "Go to corresponding line"])
         self.assertFalse(items["Copy"].isEnabled())
         self.assertFalse(items["Paste"].isEnabled())
+        self.assertFalse(items["Go to corresponding line"].isEnabled())
         items["Select All"].trigger()
-        self.assertTrue(view.textCursor().hasSelection())
-        items["View Whitespace"].trigger()
-        self.assertTrue(view.document().defaultTextOption().flags() & QTextOption.Flag.ShowTabsAndSpaces)
-        wrap = items["Word Wrap"]
-        self.assertTrue(wrap.isChecked())
-        wrap.trigger()
-        self.assertEqual(view.lineWrapMode(), QPlainTextEdit.LineWrapMode.NoWrap)
+        self.assertNotEqual(view.selectionStart(), view.selectionEnd())
+        self.assertTrue(items["Word Wrap"].isChecked())
+        self.assertFalse(items["View Line Numbers"].isChecked())
+        states = {"View Whitespace": view.viewWS, "View Indentation Guides": view.indentationGuides,
+                  "View Line Numbers": lambda: view.marginWidthN(1), "View EOL Markers": view.viewEOL,
+                  "Word Wrap": view.wrapMode}
+        for label, state in states.items():
+            before = items[label].isChecked()
+            self.assertEqual(bool(state()), before, label)
+            items[label].trigger()
+            self.assertEqual(bool(state()), not before, label)
         menu = self._menu = self.pane.build_context_menu()
         items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
         self.assertTrue(items["Copy"].isEnabled())
-        self.assertTrue(items["View Whitespace"].isChecked())
-        self.assertFalse(items["Word Wrap"].isChecked())
+        self.pane.clear_output()
+        self.assertEqual(view.output_text(), "")
 
     def test_output_pane(self):
         self.editor.filepath = "/tmp/some file.txt"
@@ -164,7 +174,7 @@ class RunnerTestCase(unittest.TestCase):
         self.assertFalse(self.runner.command("echo again"))
         self.assertIn("previous command", self.alerts[0])
         _wait(self.runner.finished)
-        self.assertEqual(self.pane.view.toPlainText(), "some file.txt\noops\n")
+        self.assertEqual(self.pane.view.output_text(), "some file.txt\noops\n")
         self.assertEqual(self.pane.desc.text(), "Returned 3 ")
         self.assertFalse(self.pane.close_button.isEnabled())
         self.assertEqual(self.window.bottom_pane.shown, ["runoutput-desc-tabpanel"])
@@ -206,7 +216,7 @@ class RunnerTestCase(unittest.TestCase):
     def test_env(self):
         self.runner.command("echo $FOO", env="FOO=bar\n")
         _wait(self.runner.finished)
-        self.assertEqual(self.pane.view.toPlainText(), "bar\n")
+        self.assertEqual(self.pane.view.output_text(), "bar\n")
 
     def test_kill(self):
         self.runner.command("sleep 10")
@@ -217,7 +227,7 @@ class RunnerTestCase(unittest.TestCase):
     def test_run_encoded(self):
         self.runner.run_encoded(run.encode("echo hi", doNotOpenOutputWindow=True))
         _wait(self.runner.finished)
-        self.assertEqual(self.pane.view.toPlainText(), "hi\n")
+        self.assertEqual(self.pane.view.output_text(), "hi\n")
         self.assertEqual(self.window.bottom_pane.shown, [])
 
 

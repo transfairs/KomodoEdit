@@ -13,10 +13,10 @@ import shlex
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
-from PySide6.QtGui import QColor, QTextOption
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
-                               QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QStyle,
+                               QMessageBox, QPushButton, QStackedWidget, QStyle,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from qtedit import environ, icons, interpolate
@@ -191,6 +191,61 @@ def parse_line(regex, line, cwd=None):
 
 # ---- Command Output pane ------------------------------------------------
 
+STDERR_STYLE = 1  # koErrorLanguage.styleStderr's place in the output view
+
+
+def _output_view_class():
+    from pyside6_scintilla import colour_from_scintilla
+    from qtedit.editor import CodeEditor
+
+    class OutputView(CodeEditor):
+        """views-terminal: the output in a read-only Scintilla view with
+        word wrap; stderr in the scheme's Errors "Error lines" style
+        (koErrorLanguage.styleStderr), stdout plain."""
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setObjectName("runoutput-scintilla")
+            self.setWrapMode(1)  # SC_WRAP_WORD
+            self.setUseTabs(False)
+            self.set_line_numbers_visible(False)
+            self.setReadOnly(True)
+            self.apply_scheme()
+
+        def _rehighlight(self):
+            pass  # styled as the output arrives, never lexed
+
+        def apply_scheme(self):
+            super().apply_scheme()
+            style = self.scheme().style("Error lines", "Errors")
+            for aspect, setter in (("fore", self.styleSetFore), ("back", self.styleSetBack)):
+                if style.get(aspect) is not None:
+                    setter(STDERR_STYLE, colour_from_scintilla(int(style[aspect])))
+            self.styleSetItalic(STDERR_STYLE, bool(style.get("italic")))
+            self.styleSetBold(STDERR_STYLE, bool(style.get("bold")))
+
+        def append_output(self, text, stderr=False):
+            start = self.length()
+            self.setReadOnly(False)
+            self.appendText(text)
+            self.setReadOnly(True)
+            self.startStyling(start, 0)
+            self.setStyling(self.length() - start, STDERR_STYLE if stderr else 0)
+            self.gotoPos(self.length())
+            self.scrollCaret()
+
+        def clear_output(self):
+            self.setReadOnly(False)
+            self.clearAll()
+            self.emptyUndoBuffer()
+            self.setReadOnly(True)
+
+        def output_text(self):
+            return self.current_text()
+
+    return OutputView
+
+
 class RunOutputPane(QWidget):
     """runOutputPane.xul: the output (raw, or parsed into a File / Line /
     Column / Content list) above a toolbar with the quick command box,
@@ -209,13 +264,11 @@ class RunOutputPane(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.deck = QStackedWidget()
-        self.view = QPlainTextEdit()
-        self.view.setObjectName("runoutput-scintilla")
-        self.view.setReadOnly(True)
+        self.view = _output_view_class()()
         self.view.viewport().installEventFilter(self)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(
-            lambda pos: self.build_context_menu().exec(self.view.viewport().mapToGlobal(pos)))
+            lambda pos: self.build_context_menu().exec(self.view.mapToGlobal(pos)))
         self.tree = QTreeWidget()
         self.tree.setObjectName("runoutput-tree")
         self.tree.setHeaderLabels(["File", "Line", "Column", "Content"])
@@ -283,7 +336,7 @@ class RunOutputPane(QWidget):
             except re.error as exc:
                 raise RuntimeError(f"Error in regex '{parse_regex}': {exc}") from exc
         if clear:
-            self.view.clear()
+            self.view.clear_output()
             self.tree.clear()
         self.regex = regex
         self.cwd = cwd
@@ -302,15 +355,11 @@ class RunOutputPane(QWidget):
                 self.tree.setColumnHidden(2, "column" not in names)
         self._partial = ""
 
-    def append(self, text):
+    def append(self, text, stderr=False):
         """Output arrives; parsed lines also go into the list."""
         if not text:
             return
-        cursor = self.view.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText(text)
-        self.view.setTextCursor(cursor)
-        self.view.ensureCursorVisible()
+        self.view.append_output(text, stderr)
         if self.regex is None:
             return
         data = self._partial + text
@@ -341,7 +390,7 @@ class RunOutputPane(QWidget):
         self.desc.setText("")
         self.command.setText("")
         if not self.running:
-            self.view.clear()
+            self.view.clear_output()
             self.tree.clear()
 
     def set_view(self, parsed):
@@ -362,39 +411,36 @@ class RunOutputPane(QWidget):
 
     def build_context_menu(self):
         """bufferContextMenu (the terminal view's mozcontext): Copy, Paste
-        (the output is read-only), Select All and the view toggles the
-        output view has: whitespace, EOL markers, word wrap."""
-        view = self.view
+        (the output is read-only), Select All, the view toggles, and Go to
+        corresponding line, which only diff buffers enable."""
+        from qtedit.editor import INDENT_GUIDES, LINE_NUMBER_MARGIN
+        v = self.view
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.addAction("Copy", view.copy).setEnabled(view.textCursor().hasSelection())
+        menu.addAction("Copy", v.copy).setEnabled(v.selectionStart() != v.selectionEnd())
         menu.addAction("Paste").setEnabled(False)
-        menu.addAction("Select All", view.selectAll)
+        menu.addAction("Select All", v.selectAll)
         menu.addSeparator()
-        flag = QTextOption.Flag
-
-        def option_toggle(label, bit):
+        for label, on, set_on in (
+                ("View Whitespace", v.viewWS, lambda on: v.setViewWS(1 if on else 0)),
+                ("View Indentation Guides", v.indentationGuides,
+                 lambda on: v.setIndentationGuides(INDENT_GUIDES if on else 0)),
+                ("View Line Numbers", lambda: v.marginWidthN(LINE_NUMBER_MARGIN), v.set_line_numbers_visible),
+                ("View EOL Markers", v.viewEOL, v.setViewEOL),
+                ("Word Wrap", v.wrapMode, lambda on: v.setWrapMode(1 if on else 0))):
             item = menu.addAction(label)
             item.setCheckable(True)
-            item.setChecked(bool(view.document().defaultTextOption().flags() & bit))
-
-            def toggled(on):
-                option = view.document().defaultTextOption()
-                option.setFlags(option.flags() | bit if on else option.flags() & ~bit)
-                view.document().setDefaultTextOption(option)
-            item.toggled.connect(toggled)
-        option_toggle("View Whitespace", flag.ShowTabsAndSpaces)
-        option_toggle("View EOL Markers", flag.ShowLineAndParagraphSeparators)
-        wrap = menu.addAction("Word Wrap")
-        wrap.setCheckable(True)
-        wrap.setChecked(view.lineWrapMode() != QPlainTextEdit.LineWrapMode.NoWrap)
-        wrap.toggled.connect(lambda on: view.setLineWrapMode(
-            QPlainTextEdit.LineWrapMode.WidgetWidth if on else QPlainTextEdit.LineWrapMode.NoWrap))
+            item.setChecked(bool(on()))
+            item.toggled.connect(set_on)
+        menu.addAction("Go to corresponding line").setEnabled(False)
         return menu
 
     def eventFilter(self, obj, event):
         if obj is self.view.viewport() and event.type() == event.Type.MouseButtonDblClick and self.regex:
-            block = self.view.cursorForPosition(event.position().toPoint()).block().text()
+            point = event.position().toPoint()
+            v = self.view
+            line = v.lineFromPosition(v.positionFromPoint(point.x(), point.y()))
+            block = v.getLine(line).rstrip("\r\n")
             result = parse_line(self.regex, block, self.cwd)
             if result is not None:
                 self._jump(*result[:3])
@@ -581,9 +627,10 @@ class Runner(QObject):
 
     def _start_in_pane(self, icommand, icwd, ienv, input_text):
         proc = self._new_process(icwd, ienv)
-        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         proc.readyReadStandardOutput.connect(
             lambda: self.pane.append(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace")))
+        proc.readyReadStandardError.connect(
+            lambda: self.pane.append(bytes(proc.readAllStandardError()).decode("utf-8", "replace"), stderr=True))
         proc.finished.connect(lambda code, status: self._pane_finished(proc, code, status))
         proc.start("/bin/sh", ["-c", icommand])
         if not proc.waitForStarted(5000):
@@ -598,6 +645,7 @@ class Runner(QObject):
 
     def _pane_finished(self, proc, code, status):
         self.pane.append(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace"))
+        self.pane.append(bytes(proc.readAllStandardError()).decode("utf-8", "replace"), stderr=True)
         if status == QProcess.ExitStatus.CrashExit:
             self.pane.end_session(15 if self._killed else code, signalled=True)
         else:
