@@ -136,9 +136,9 @@ class WindowCommandsTestCase(unittest.TestCase):
         self.assertFalse(self.ed.prefs.get("editUseAlternateFaceType"))
 
     def test_crumb_menu(self):
-        with mock.patch("qtedit.statusbar.QMenu") as menu_class:
+        with mock.patch("qtedit.statusbar.Breadcrumbs._show_menu") as show:
             self.commands["cmd_openCrumbMenu"].run()
-        menu_class.return_value.exec.assert_called_once()
+        show.assert_called_once()
 
     def test_page_setup_and_tabstop_clear(self):
         from qtedit import printing, tabstops
