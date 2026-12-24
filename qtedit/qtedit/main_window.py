@@ -81,6 +81,7 @@ from qtedit import find_in_files
 from qtedit.prefs import PrefSet, get_document_store, get_global_prefs
 from qtedit.prefs_dialog import PreferencesDialog
 from qtedit.projects import model as project_model
+from qtedit.projects import package as project_package
 from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
 from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
@@ -4013,11 +4014,21 @@ class MainWindow(QMainWindow):
             item("Show in Places", lambda: self._places.set_place(path))
         if kind == "folder":
             item("Rename...", lambda: self._rename_project_group(project, node))
+        group = node if kind == "folder" else None
         if kind in ("folder", "project"):
             add = menu.addMenu("Add")
-            group = node if kind == "folder" else None
             self._fill_project_add_menu(add, group, project)
+        if kind == "folder":
+            item("Import Package...", lambda: self._import_project_package(project, group))
         menu.addSeparator()
+        if kind == "folder":
+            item("Export As Project File...", lambda: self._export_group_as_project_file(project, group))
+        if kind in ("folder", "project"):
+            item("Export Package...", lambda: self._export_project_package(project, group))
+        if kind == "project":
+            item("Create Template From Project...", lambda: self._create_project_template(project))
+        if kind == "folder":
+            menu.addSeparator()
         local = path is not None and not remotefiles.is_remote(path)
         item("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
             path if os.path.isdir(path) else os.path.dirname(path))), local and kind != "folder")
@@ -4026,6 +4037,90 @@ class MainWindow(QMainWindow):
         else:
             item("Remove", lambda: None, False)
             item("Project Preferences", lambda: self._edit_project_prefs(project))
+
+    # Packages (koProjectPackageService) ------------------------------------
+
+    def _import_project_package(self, project, group=None, ask=None):
+        """importFromPackage: a .kpz's parts in a new group of `group`."""
+        from qtedit.addons import _config_dir
+        path = (ask or (lambda: QFileDialog.getOpenFileName(
+            self, "Select Package to Import", project.base_dir, "Komodo Package (*.kpz);;All (*)")[0]))()
+        if not path:
+            return None
+        try:
+            new_group, tools = project_package.import_package(
+                path, project, group, os.path.join(_config_dir(), project_package.EXTRACT_DIR_NAME))
+        except (OSError, ValueError, project_package.PackageError) as exc:
+            alert(get_global_prefs(), f"Could not load the Komodo package at: '{path}'", str(exc), parent=self)
+            return None
+        self._show_project_tree()
+        if tools:
+            self._refresh_toolbox()
+        return new_group
+
+    def _export_project_package(self, project, group=None, ask=None):
+        """exportPackageItems: the group, or the project's contents, as a
+        .kpz."""
+        name = group.name if group is not None else os.path.splitext(project.name)[0]
+        path = (ask or (lambda: QFileDialog.getSaveFileName(
+            self, "Export Selected Items to a Package", os.path.join(project.base_dir, name + ".kpz"),
+            "Komodo Package (*.kpz);;All (*)")[0]))()
+        if not path:
+            return None
+        try:
+            path = project_package.package_items([(project, group)], path)
+        except (OSError, ValueError, project_package.PackageError) as exc:
+            alert(get_global_prefs(), f"An error occurred while attempting to export the package:\n\n{exc}",
+                  parent=self)
+            return None
+        self.status_bar.showMessage(f"The package has been exported successfully to {path}", 5000)
+        return path
+
+    def _export_group_as_project_file(self, project, group, ask=None):
+        """exportItems: the group as a project file of its own."""
+        path = (ask or (lambda: QFileDialog.getSaveFileName(
+            self, "Export Selected Items To...", os.path.join(project.base_dir, "exported.komodoproject"),
+            f"Komodo Project (*{project_model.PROJECT_EXTENSION});;All (*)")[0]))()
+        if not path:
+            return None
+        try:
+            return project_package.export_as_project_file(project, group, path)
+        except OSError as exc:
+            alert(get_global_prefs(), f"There was an error exporting project {os.path.basename(path)}:{exc}",
+                  parent=self)
+            return None
+
+    def _create_project_template(self, project, ask=None, ask_save=None):
+        """saveProjectAsTemplate (Komodo 12.10 kept the menu item but lost
+        the function, 66253a51c): the saved project packaged as a .kpz in
+        the user's project templates, for Project > New From Template."""
+        remote = [n.url for n in project_package.walk(project.folders, project.files)
+                  if project_model.is_remote_url(n.url)]
+        if remote:
+            alert(get_global_prefs(), "Project templates with remote items aren't supported",
+                  ("For URI " if len(remote) == 1 else "For URIs ") + ", ".join(remote), parent=self)
+            return None
+        if getattr(project, "dirty", False):
+            answer = (ask_save or (lambda: yes_no(
+                get_global_prefs(), "Save the project and continue?",
+                text="Projects need to be saved before Komodo will export them as a package.\n"
+                     "Do you want Komodo to save the project and continue?", parent=self)))()
+            if answer != "Yes":
+                return None
+            self._save_project(project)
+        directory = os.path.join(project_templates.user_dir(), "My Templates")
+        os.makedirs(directory, exist_ok=True)
+        name = os.path.splitext(project.name)[0]
+        path = (ask or (lambda: QFileDialog.getSaveFileName(
+            self, "Create Template From Project", os.path.join(directory, name + ".kpz"),
+            "Komodo Package (*.kpz);;All (*)")[0]))()
+        if not path:
+            return None
+        try:
+            return project_package.package_project(project, path)
+        except (OSError, project_package.PackageError) as exc:
+            alert(get_global_prefs(), "Error saving the project as a template.", str(exc), parent=self)
+            return None
 
     def _rename_project_group(self, project, group, ask=None):
         """manager.renameGroup: a group's new name."""

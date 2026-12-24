@@ -162,7 +162,8 @@ class MultipleProjectViewTestCase(_Base):
         self.assertEqual([a for a in actions if a], [
             "Open Project In New Window", "Show Project in Places", "Make Active Project", "Close Project",
             "Save Project", "Save Project As...", "Rename Project...", "Revert Project", "Refresh Status",
-            "Compare File With...", "Add", "Show in File Manager", "Remove", "Project Preferences"])
+            "Compare File With...", "Add", "Export Package...", "Create Template From Project...",
+            "Show in File Manager", "Remove", "Project Preferences"])
 
     def mpv_menu(self, project, node=None):
         menu = QMenu()
@@ -209,7 +210,8 @@ class MultipleProjectViewTestCase(_Base):
         open(path, "a").close()
         project_model.add_file(beta, path, group)
         self.assertEqual(list(self.mpv_menu(beta, group)),
-                         ["Rename...", "Add", "Show in File Manager", "Remove"])
+                         ["Rename...", "Add", "Import Package...", "Export As Project File...",
+                          "Export Package...", "Show in File Manager", "Remove"])
         self.window._rename_project_group(beta, group, ask=lambda _old: "Renamed")
         self.assertEqual(project_model.load_project(beta.path).folders[-1].name, "Renamed")
         file_items = self.mpv_menu(beta, group.files[0])
@@ -220,6 +222,59 @@ class MultipleProjectViewTestCase(_Base):
         opened.assert_called_once_with(path)
         file_items["Remove"].trigger()
         self.assertEqual(group.files, [])
+
+    def test_mpv_packages(self):
+        """The legacy package items, on a project that isn't current."""
+        from qtedit import project_templates
+        self.open("alpha")
+        alpha = self.window.current_project()
+        self.open("beta")
+        beta = self.window.current_project()
+        items = self.mpv_menu(alpha)
+        self.assertEqual(list(items)[list(items).index("Add"):],
+                         ["Add", "Export Package...", "Create Template From Project...", "Show in File Manager",
+                          "Remove", "Project Preferences"])
+        project_model.add_group(alpha, "Docs")
+        group = alpha.folders[-1]
+        project_model.add_file(alpha, os.path.join(self.tmp.name, "alpha", "alpha.txt"), group)
+        kpz = os.path.join(self.tmp.name, "docs.kpz")
+        self.assertEqual(self.window._export_project_package(alpha, group, ask=lambda: kpz), kpz)
+        # Into a group of beta, the current project.
+        project_model.add_group(beta, "Imports")
+        imported = self.window._import_project_package(beta, beta.folders[-1], ask=lambda: kpz)
+        self.assertEqual(imported.name, "docs")
+        self.assertIs(beta.folders[-1].folders[-1], imported)
+        copy = project_model.file_path(beta, imported.folders[0].files[0])
+        with open(copy) as f:
+            self.assertEqual(f.read(), "alpha")
+        self.assertNotEqual(copy, os.path.join(self.tmp.name, "alpha", "alpha.txt"))
+        # A group as a project file of its own.
+        exported = os.path.join(self.tmp.name, "exported.komodoproject")
+        self.window._export_group_as_project_file(alpha, group, ask=lambda: exported)
+        loaded = project_model.load_project(exported)
+        self.assertEqual(project_model.file_path(loaded, loaded.folders[0].files[0]),
+                         os.path.join(self.tmp.name, "alpha", "alpha.txt"))
+        self.assertIs(project_model.project_prefs(loaded)["import_live"], False)
+        # A template, listed by Project > New From Template.
+        alpha.dirty = True
+        with mock.patch.object(self.window, "_save_project") as save:
+            self.assertIsNone(self.window._create_project_template(alpha, ask_save=lambda: "No"))
+            save.assert_not_called()
+            template = self.window._create_project_template(
+                alpha, ask=lambda: os.path.join(project_templates.user_dir(), "My Templates", "Alpha.kpz"),
+                ask_save=lambda: "Yes")
+            save.assert_called_once_with(alpha)
+        self.addCleanup(os.remove, template)
+        self.assertIn(template, project_templates.template_tree([], project_templates.user_dir())[1])
+        new, _tools = project_templates.create_project(template, os.path.join(self.tmp.name, "new", "n.komodoproject"))
+        self.assertEqual(new.folders[0].name, "Docs")
+        self.assertTrue(os.path.isfile(project_model.file_path(new, new.folders[0].files[0])))
+        self.assertEqual(self.window.current_project(), beta)
+        # No templates of remote items.
+        project_model.add_file(alpha, "sftp://host/x.txt")
+        with mock.patch("qtedit.main_window.alert") as alert:
+            self.assertIsNone(self.window._create_project_template(alpha, ask=lambda: self.fail()))
+        self.assertIn("sftp://host/x.txt", alert.call_args.args[2])
 
 
 class ProjectsContextMenuTestCase(_Base):

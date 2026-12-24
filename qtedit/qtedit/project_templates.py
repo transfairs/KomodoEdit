@@ -88,27 +88,33 @@ def template_label(path):
 
 # The package -----------------------------------------------------------------
 
-def read_package(path):
-    """(the package.kpf text, {other file name: bytes}). A file that
-    isn't a zip is taken as the kpf itself (_importPackage)."""
+def read_package(path, with_dir=False):
+    """(the package.kpf text, {other file name: bytes}), and with
+    `with_dir` the kpf's folder in the package ("" at the top). A file
+    that isn't a zip is taken as the kpf itself (_importPackage)."""
+    kpf_dir = ""
     try:
         with zipfile.ZipFile(path) as zf:
+            names = [i.filename for i in zf.infolist() if not i.is_dir()]
+            # package.kpf, else (extractPackage) the first .kpf.
+            kpf_name = next((n for n in names if os.path.basename(n) == PACKAGE_KPF),
+                            next((n for n in names if n.endswith(".kpf")), None))
             kpf = None
             files = {}
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                data = zf.read(info)
-                if os.path.basename(info.filename) == PACKAGE_KPF:
+            for name in names:
+                data = zf.read(name)
+                if name == kpf_name:
                     kpf = data.decode("utf-8")
+                    kpf_dir = os.path.dirname(name)
                 else:
-                    files[info.filename] = data
+                    files[name] = data
     except zipfile.BadZipFile:
         with open(path, encoding="utf-8") as f:
-            return f.read(), {}
-    if kpf is None:
-        raise TemplateError(f"{os.path.basename(path)} has no {PACKAGE_KPF}.")
-    return kpf, files
+            kpf, files = f.read(), {}
+    else:
+        if kpf is None:
+            raise TemplateError(f"{os.path.basename(path)} has no {PACKAGE_KPF}.")
+    return (kpf, files, kpf_dir) if with_dir else (kpf, files)
 
 
 def parse_kpf(text):
@@ -214,18 +220,23 @@ def create_project(template_path, project_path):
     project_path (named after the file, bug 82385), its files, prefs and
     toolbox. Returns (project, {tool name: tool path})."""
     from qtedit.projects import model as project_model
-    kpf, files = read_package(template_path)
+    from qtedit.projects import package
+    kpf, files, kpf_dir = read_package(template_path, with_dir=True)
+    directory = os.path.dirname(os.path.abspath(project_path))
     try:
         _attrs, prefs, tree = parse_kpf(kpf)
+        folders, project_files = package.kpf_parts(kpf, os.path.join(directory, kpf_dir))
     except ET.ParseError as exc:
         raise TemplateError(f"{os.path.basename(template_path)}: {exc}") from exc
-    directory = os.path.dirname(os.path.abspath(project_path))
     os.makedirs(directory, exist_ok=True)
     extract_files(files, directory)
     name = os.path.splitext(os.path.basename(project_path))[0]
     project = project_model.create_project(os.path.abspath(project_path), name)
     for pref, value in prefs.items():
         project_model.set_project_pref(project, pref, value)
+    # The package's files and groups, now next to the project.
+    package.rebase(folders, project_files, project.base_dir)
+    project.folders, project.files = folders, project_files
     project_model.save_project(project)
     tools = write_tools(tree, os.path.join(project.base_dir, ".komodotools"))
     return project, tools
