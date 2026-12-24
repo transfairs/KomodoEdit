@@ -130,7 +130,10 @@ class PaneTabMenuTestCase(unittest.TestCase):
     """pane.xml tabs_popup, in the main window."""
 
     def setUp(self):
-        from qtedit.main_window import MainWindow
+        from qtedit.main_window import MainWindow, PANE_LAYOUT_PREF
+        from qtedit.prefs import get_global_prefs
+        for name in (PANE_LAYOUT_PREF,):
+            self.addCleanup(get_global_prefs().delete, name)
         self.window = MainWindow(restore=False)
 
     def tearDown(self):
@@ -150,8 +153,8 @@ class PaneTabMenuTestCase(unittest.TestCase):
         left = self.window.left_pane
         ids = left.widget_ids()
         items = self.menu(left, ids[0])
-        self.assertEqual(list(items), ["Move To Pane", "Move Tab Left", "Move Tab Right", "Detach Pane",
-                                       "Customize..."])
+        self.assertEqual(list(items), ["Combine With Tab", "Move To Pane", "Move Tab Left", "Move Tab Right",
+                                       "Detach Pane", "Customize..."])
         self.assertFalse(items["Move Tab Left"].isEnabled())
         self.assertTrue(items["Move Tab Right"].isEnabled())
         panes = {a.text(): a for a in items["Move To Pane"].menu().actions()}
@@ -195,3 +198,78 @@ class PaneTabMenuTestCase(unittest.TestCase):
         for widget_id in ids:
             self.window._move_widget_to_pane(widget_id, self.window.bottom_pane)
         self.assertEqual(self.window._floating_panes, [])
+
+    def test_combined_tabs(self):
+        from qtedit.main_window import PANE_LAYOUT_PREF
+        from qtedit.prefs import get_global_prefs
+        left = self.window.left_pane
+        a, b, c = left.tab_ids()[:3]
+        tabs = {x.text(): x for x in self.menu(left, b)["Combine With Tab"].menu().actions()}
+        self.assertTrue(tabs[left.widget_label(b)].isChecked())
+        self.assertFalse(tabs[left.widget_label(b)].isEnabled())
+        tabs[left.widget_label(a)].trigger()
+        self.assertEqual(left.tab_widgets(a), [a, b])
+        self.assertNotIn(b, left.tab_ids())
+        self.assertIn(b, left.widget_ids())
+        self.assertEqual(get_global_prefs().get(PANE_LAYOUT_PREF)["workspace_left_area"][0], [a, b])
+        page = left._stack.widget(0)
+        self.assertEqual(page.count(), 2)
+        self.assertEqual(page.orientation(), Qt.Orientation.Vertical)
+        self.assertEqual(left.current_widget_id(), a)
+
+        # A tab of several widgets: a submenu per widget.
+        items = self.menu(left, a)
+        labels = [left.widget_label(a), left.widget_label(b)]
+        self.assertEqual(list(items)[:2], labels)
+        sub = {x.text(): x for x in items[labels[1]].menu().actions() if not x.isSeparator()}
+        self.assertEqual(list(sub), ["Separate Tab", "Combine With Tab", "Move To Pane", "Move Widget Left",
+                                     "Move Widget Right"])
+        self.assertTrue(sub["Move Widget Left"].isEnabled())
+        self.assertFalse(sub["Move Widget Right"].isEnabled())
+        sub["Move Widget Left"].trigger()
+        self.assertEqual(left.tab_widgets(a), [b, a])
+        self.assertEqual(left.tab_ids()[0], b)  # the tab follows its first widget
+        self.assertEqual(left._tabs.tabToolTip(0), left.widget_label(b))
+
+        # Combined again, hidden and shown, into another pane, separated.
+        tabs = {x.text(): x for x in
+                {y.text(): y for y in self.menu(left, c).values()}["Combine With Tab"].menu().actions()}
+        tabs[left.widget_label(b)].trigger()
+        self.assertEqual(left.tab_widgets(b), [b, a, c])
+        left.set_widget_visible(c, False)
+        self.assertEqual([w for w, _ in left.visible_widgets()][:2], [b, a])
+        left.show_widget(c)
+        self.assertIn(c, [w for w, _ in left.visible_widgets()])
+        self.window._move_widget_to_pane(a, self.window.bottom_pane)
+        self.assertEqual(left.tab_widgets(b), [b, c])
+        self.assertIn(a, self.window.bottom_pane.tab_ids())
+        items = self.menu(left, c)
+        {x.text(): x for x in items[left.widget_label(c)].menu().actions()}["Separate Tab"].trigger()
+        self.assertEqual(left.tab_widgets(c), [c])
+        self.assertEqual(left.tab_widgets(b), [b])
+        self.assertEqual(left.current_widget_id(), c)
+
+    def test_combined_tabs_restored_and_detached(self):
+        from qtedit.main_window import MainWindow, PANE_LAYOUT_PREF
+        from qtedit.prefs import get_global_prefs
+        left = self.window.left_pane
+        a, b = left.tab_ids()[:2]
+        left.combine_widget(b, a)
+        self.window._save_pane_layout()
+        other = MainWindow(restore=False)
+        try:
+            other._restore_pane_layout()
+            self.assertEqual(other.left_pane.tab_widgets(a), [a, b])
+        finally:
+            other.close_without_asking()
+            other.deleteLater()
+            get_global_prefs().set(PANE_LAYOUT_PREF, {})
+        self.menu(left, a)["Detach Pane"].trigger()
+        floating = self.window._floating_panes[0]
+        self.assertEqual(floating.pane.tab_widgets(a), [a, b])
+        # Saved where closing the floating pane sends them, still combined.
+        self.assertIn([a, b], get_global_prefs().get(PANE_LAYOUT_PREF)["workspace_left_area"])
+        floating.close()
+        _app.processEvents()
+        self.assertEqual(left.tab_widgets(a), [a, b])
+        self.assertIn([a, b], get_global_prefs().get(PANE_LAYOUT_PREF)["workspace_left_area"])

@@ -396,8 +396,27 @@ class MainWindow(QMainWindow):
             target.show_widget(widget_id)
 
     def _save_pane_layout(self):
-        get_global_prefs().set(PANE_LAYOUT_PREF, {
-            pane_id: pane.widget_ids() for pane_id, pane in self._panes.items()})
+        """ui.paneLayout; widgets of floating panes count where closing
+        those panes sends them."""
+        layout = {pane_id: pane.layout_state() for pane_id, pane in self._panes.items()}
+        homes = {pane: pane_id for pane_id, pane in self._panes.items()}
+        for floating in self._floating_panes:
+            for home, entry in self._floating_entries(floating):
+                layout[homes[home]].append(entry)
+        get_global_prefs().set(PANE_LAYOUT_PREF, layout)
+
+    def _floating_entries(self, floating):
+        """(home pane, layout entry) of each tab of a floating pane; a
+        combined tab whose widgets have different homes splits up."""
+        self._note_widget_homes()
+        entries = []
+        for entry in floating.pane.layout_state():
+            by_home = {}
+            for widget_id in entry if isinstance(entry, list) else [entry]:
+                home = self._panes.get(self._widget_homes.get(widget_id)) or self.left_pane
+                by_home.setdefault(home, []).append(widget_id)
+            entries.extend((home, ids if len(ids) > 1 else ids[0]) for home, ids in by_home.items())
+        return entries
 
     def _note_widget_homes(self):
         """ko.widgets' defaultPane of each widget: where it is built."""
@@ -419,38 +438,75 @@ class MainWindow(QMainWindow):
         menu.exec(global_pos)
 
     def _fill_pane_tab_menu(self, menu, pane, widget_id):
-        """_updateContextPopup for a tab of one widget: Move To Pane, the
-        tab moved left or right (up or down in a vertical pane), Detach
-        Pane, Customize."""
-        ids = pane.widget_ids()
+        """_updateContextPopup: for a tab of one widget Combine With Tab
+        and Move To Pane, for a tab of several a submenu per widget (Separate
+        Tab, Combine With Tab, Move To Pane, Move Widget); then the tab
+        moved left or right (up or down in a vertical pane), Detach Pane,
+        Customize."""
+        tabs = pane.tab_ids()
+        widgets = pane.tab_widgets(widget_id)
         vertical = pane.pane_type() == "vertical"
-        move = menu.addMenu("Move To Pane")
-        for target in list(self._panes.values()) + [w.pane for w in self._floating_panes]:
-            action = move.addAction(target.label())
-            action.setCheckable(True)
-            if target is pane:
-                action.setChecked(True)
-                action.setEnabled(False)
-            action.triggered.connect(lambda _c=False, t=target: self._move_widget_to_pane(widget_id, t))
-        move.addAction("New Floating Pane").triggered.connect(
-            lambda: self._detach_widgets(pane, [widget_id]))
-        if len(ids) > 1:  # .tab_popup_multiple_tabs
-            first = menu.addAction("Move Tab Up" if vertical else "Move Tab Left")
-            first.setEnabled(ids[0] != widget_id)
-            first.triggered.connect(lambda: self._move_pane_tab(pane, widget_id, -1))
-            last = menu.addAction("Move Tab Down" if vertical else "Move Tab Right")
-            last.setEnabled(ids[-1] != widget_id)
-            last.triggered.connect(lambda: self._move_pane_tab(pane, widget_id, 1))
-        menu.addAction("Detach Pane").triggered.connect(lambda: self._detach_widgets(pane, ids, widget_id))
+        up, down = ("Up", "Down") if vertical else ("Left", "Right")
+
+        def widget_items(target_menu, ref):
+            if len(widgets) > 1:  # .tab_popup_multiple_widgets
+                target_menu.addAction("Separate Tab").triggered.connect(
+                    lambda _c=False: self._pane_changed(pane, pane.separate_widget(ref)))
+            if len(tabs) > 1:  # .tab_popup_multiple_tabs
+                combine = target_menu.addMenu("Combine With Tab")
+                for tab in tabs:
+                    action = combine.addAction(pane.widget_label(tab))
+                    action.setCheckable(True)
+                    if tab == pane.tab_of(ref):
+                        action.setChecked(True)
+                        action.setEnabled(False)
+                    action.triggered.connect(
+                        lambda _c=False, t=tab: self._pane_changed(pane, pane.combine_widget(ref, t)))
+            move = target_menu.addMenu("Move To Pane")
+            for target in list(self._panes.values()) + [w.pane for w in self._floating_panes]:
+                action = move.addAction(target.label())
+                action.setCheckable(True)
+                if target is pane:
+                    action.setChecked(True)
+                    action.setEnabled(False)
+                action.triggered.connect(lambda _c=False, t=target: self._move_widget_to_pane(ref, t))
+            move.addAction("New Floating Pane").triggered.connect(
+                lambda _c=False: self._detach_widgets(pane, [ref]))
+            if len(widgets) > 1:
+                first = target_menu.addAction(f"Move Widget {up}")
+                first.setEnabled(widgets[0] != ref)
+                first.triggered.connect(lambda _c=False: self._pane_changed(pane, pane.move_widget_in_tab(ref, -1)))
+                last = target_menu.addAction(f"Move Widget {down}")
+                last.setEnabled(widgets[-1] != ref)
+                last.triggered.connect(lambda _c=False: self._pane_changed(pane, pane.move_widget_in_tab(ref, 1)))
+        if len(widgets) > 1:
+            for ref in widgets:
+                widget_items(menu.addMenu(pane.widget_label(ref)), ref)
+        else:
+            widget_items(menu, widget_id)
+        if len(tabs) > 1:  # .tab_popup_multiple_tabs
+            head = pane.tab_of(widget_id)
+            first = menu.addAction(f"Move Tab {up}")
+            first.setEnabled(tabs[0] != head)
+            first.triggered.connect(lambda: self._move_pane_tab(pane, head, -1))
+            last = menu.addAction(f"Move Tab {down}")
+            last.setEnabled(tabs[-1] != head)
+            last.triggered.connect(lambda: self._move_pane_tab(pane, head, 1))
+        menu.addAction("Detach Pane").triggered.connect(
+            lambda: self._detach_widgets(pane, pane.widget_ids(), widget_id))
         menu.addSeparator()
         menu.addAction("Customize...").triggered.connect(self.customize)
 
-    def _move_widget_to_pane(self, widget_id, target):
+    def _pane_changed(self, pane, changed):
+        if changed:
+            self._save_pane_layout()
+
+    def _move_widget_to_pane(self, widget_id, target, tab=None):
         source = self._pane_of(widget_id)
         if source is target:
             return
         label, widget, fallback, visible = source.take_widget(widget_id)
-        target.add_widget(widget_id, label, widget, fallback, visible=visible)
+        target.add_widget(widget_id, label, widget, fallback, visible=visible, tab=tab)
         if visible:
             target.show_widget(widget_id)
         self._after_pane_change(source)
@@ -466,8 +522,11 @@ class MainWindow(QMainWindow):
         self._floating_panes.append(floating)
         floating.pane.tab_context_menu.connect(self._show_pane_tab_menu)
         floating.closed.connect(lambda f=floating: self._floating_pane_closed(f))
-        for widget_id in widget_ids:
-            self._move_widget_to_pane(widget_id, floating.pane)
+        moving = set(widget_ids)
+        for entry in pane.layout_state():
+            group = [w for w in (entry if isinstance(entry, list) else [entry]) if w in moving]
+            for i, widget_id in enumerate(group):
+                self._move_widget_to_pane(widget_id, floating.pane, tab=group[0] if i else None)
         floating.pane.show_widget(focus or widget_ids[0])
         floating.show()
         return floating
@@ -495,31 +554,39 @@ class MainWindow(QMainWindow):
         if floating not in self._floating_panes:
             return
         self._floating_panes.remove(floating)
-        self._note_widget_homes()
-        for widget_id in floating.pane.widget_ids():
-            home = self._panes.get(self._widget_homes.get(widget_id)) or self.left_pane
-            label, widget, fallback, visible = floating.pane.take_widget(widget_id)
-            home.add_widget(widget_id, label, widget, fallback, visible=visible)
-            if visible:
-                home.show_widget(widget_id)
+        for home, entry in self._floating_entries(floating):
+            group = entry if isinstance(entry, list) else [entry]
+            for i, widget_id in enumerate(group):
+                label, widget, fallback, visible = floating.pane.take_widget(widget_id)
+                home.add_widget(widget_id, label, widget, fallback, visible=visible,
+                                tab=group[0] if i else None)
+                if visible:
+                    home.show_widget(widget_id)
         self._save_pane_layout()
 
     def _restore_pane_layout(self):
         """Widgets the user dragged elsewhere go back there, in order."""
         self._note_widget_homes()
         layout = get_global_prefs().get(PANE_LAYOUT_PREF) or {}
-        for pane_id, widget_ids in layout.items():
+        for pane_id, entries in layout.items():
             target = self._panes.get(pane_id)
             if target is None:
                 continue
-            for widget_id in widget_ids:
-                try:
-                    source = self.pane_with(widget_id)
-                except KeyError:
-                    continue  # a widget this qtedit no longer has
-                if source is not target:
-                    label, widget, fallback, visible = source.take_widget(widget_id)
-                    target.add_widget(widget_id, label, widget, fallback, visible=visible)
+            for entry in entries:
+                # A combined tab is a list of ids, its first one the tab's.
+                tab = None
+                for widget_id in entry if isinstance(entry, list) else [entry]:
+                    try:
+                        source = self.pane_with(widget_id)
+                    except KeyError:
+                        continue  # a widget this qtedit no longer has
+                    if tab is not None:
+                        label, widget, fallback, visible = source.take_widget(widget_id)
+                        target.add_widget(widget_id, label, widget, fallback, visible=visible, tab=tab)
+                    elif source is not target:
+                        label, widget, fallback, visible = source.take_widget(widget_id)
+                        target.add_widget(widget_id, label, widget, fallback, visible=visible)
+                    tab = widget_id
 
     def _restore_workspace(self):
         self._restore_pane_layout()

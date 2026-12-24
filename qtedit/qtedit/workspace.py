@@ -446,6 +446,11 @@ class PaneCloseButton(QAbstractButton):
         painter.end()
 
 
+class _TabPage(QSplitter):
+    """A tab's tabpanel: its widgets, split (widget_splitter), stacked
+    in a side pane and side by side in the bottom one."""
+
+
 class KoPane(QWidget):
     # A widget dragged onto this pane while customizing: its id.
     widget_dropped = Signal(str)
@@ -457,7 +462,10 @@ class KoPane(QWidget):
         super().__init__(parent)
         self.setObjectName(pane_id)
         self._type = pane_type
-        self._ids = []
+        self._ids = []  # per tab: its first widget's id
+        self._groups = {}  # tab id -> the tab's widget ids, the tab's own first
+        self._widgets = {}  # widget id -> widget
+        self._widget_labels = {}  # widget id -> label
         self._fallbacks = {}  # widget id -> glyph fallback name
         self.customizing = False
         self.drag_status = None  # ko-pane-drag-status: None, "waiting", "dragover"
@@ -553,14 +561,35 @@ class KoPane(QWidget):
             widget_id = self._ids[index]
             self._tabs.setTabIcon(index, widget_glyph(widget_id, self._fallbacks.get(widget_id)))
 
-    def add_widget(self, widget_id, label, widget, glyph_fallback=None, visible=True):
-        """Add a ko-widget tab. Hidden (visible=False) widgets keep their
-        tab slot and appear via show_widget(), like Komodo's debug session
-        and find results widgets that only exist while in use."""
+    def _orientation(self):
+        return Qt.Orientation.Horizontal if self._position == "bottom" else Qt.Orientation.Vertical
+
+    def add_widget(self, widget_id, label, widget, glyph_fallback=None, visible=True, tab=None,
+                   before=None):
+        """Add a ko-widget, as a new tab or (`tab`: a widget id of an
+        existing tab) into that tab, before the widget `before` or at its
+        end (pane.xml addWidget's tab and insertBefore). Hidden
+        (visible=False) widgets keep their tab slot and appear via
+        show_widget(), like Komodo's debug session and find results
+        widgets that only exist while in use."""
+        self._widgets[widget_id] = widget
+        self._widget_labels[widget_id] = label
+        self._fallbacks[widget_id] = glyph_fallback
+        if tab is not None:
+            head = self.tab_of(tab)
+            group = self._groups[head]
+            at = group.index(before) if before in group else len(group)
+            group.insert(at, widget_id)
+            page = self._stack.widget(self._ids.index(head))
+            page.insertWidget(at, widget)
+            widget.setVisible(visible)
+            if at == 0:
+                self._retab(head, widget_id)
+            return self._ids.index(group[0])
         # The bookkeeping first: adding the first tab selects it.
         index = self._tabs.count()
         self._ids.insert(index, widget_id)
-        self._fallbacks[widget_id] = glyph_fallback
+        self._groups[widget_id] = [widget_id]
         self._labels.insert(index, label)
         self._tabs.addTab("")
         self._style_tab(index, label)
@@ -570,12 +599,93 @@ class KoPane(QWidget):
             # Only ever hide here: setTabVisible(True) on a tab bar's sole
             # tab leaves the bar laid out at zero height (Qt 6.10).
             self._tabs.setTabVisible(index, False)
-        self._stack.addWidget(widget)
+        page = _TabPage(self._orientation())
+        page.setChildrenCollapsible(False)
+        page.addWidget(widget)
+        widget.setVisible(True)
+        self._stack.addWidget(page)
         self._sidebar.update_label()
         return index
 
+    def _retab(self, old_head, new_head):
+        """_refreshTab: the tab follows its (new) first widget."""
+        index = self._ids.index(old_head)
+        group = self._groups.pop(old_head)
+        self._ids[index] = new_head
+        self._groups[new_head] = group
+        label = self._widget_labels[new_head]
+        self._labels[index] = label
+        self._style_tab(index, label)
+        if index < len(self._tabs._glyphs):
+            self._tabs._glyphs.pop(index)
+        self._tabs.set_glyph(index, new_head, self._fallbacks.get(new_head))
+        self._tabs.setTabToolTip(index, label)
+        self._tabs.update()
+        self._sidebar.update_label()
+
     def widget_ids(self):
+        """Every widget's id, tab by tab."""
+        return [widget_id for head in self._ids for widget_id in self._groups[head]]
+
+    def tab_ids(self):
+        """Each tab's id: its first widget's."""
         return list(self._ids)
+
+    def tab_widgets(self, widget_id):
+        """The ids of the widgets in the tab holding `widget_id`."""
+        return list(self._groups[self.tab_of(widget_id)])
+
+    def tab_of(self, widget_id):
+        for head, group in self._groups.items():
+            if widget_id in group:
+                return head
+        raise KeyError(widget_id)
+
+    def widget(self, widget_id):
+        """The content widget of a widget id."""
+        return self._widgets[widget_id]
+
+    def widget_label(self, widget_id):
+        return self._widget_labels.get(widget_id, "")
+
+    def layout_state(self):
+        """The pane's tabs for ui.paneLayout: a widget id per one-widget
+        tab, a list of ids per combined tab."""
+        return [self._groups[h][0] if len(self._groups[h]) == 1 else list(self._groups[h])
+                for h in self._ids]
+
+    def move_widget_in_tab(self, widget_id, delta):
+        """Move Widget Up/Down: within its tab."""
+        head = self.tab_of(widget_id)
+        group = self._groups[head]
+        index = group.index(widget_id)
+        target = index + delta
+        if not 0 <= target < len(group):
+            return False
+        group.insert(target, group.pop(index))
+        page = self._stack.widget(self._ids.index(head))
+        page.insertWidget(target, self._widgets[widget_id])
+        if group[0] != head:
+            self._retab(head, group[0])
+        return True
+
+    def separate_widget(self, widget_id):
+        """_separateWidget: the widget in a new tab of its own, selected."""
+        if len(self.tab_widgets(widget_id)) < 2:
+            return False
+        label, widget, fallback, visible = self.take_widget(widget_id)
+        self.add_widget(widget_id, label, widget, fallback, visible=True)
+        self.show_widget(widget_id)
+        return True
+
+    def combine_widget(self, widget_id, tab):
+        """Combine With Tab: the widget into another tab, at its end."""
+        if self.tab_of(widget_id) == self.tab_of(tab):
+            return False
+        label, widget, fallback, _visible = self.take_widget(widget_id)
+        self.add_widget(widget_id, label, widget, fallback, tab=tab)
+        self.show_widget(widget_id)
+        return True
 
     def label(self):
         """ko-pane label: "Left Pane", or a floating pane's."""
@@ -584,7 +694,7 @@ class KoPane(QWidget):
     def move_tab(self, widget_id, delta):
         """_moveTabUpDown: the widget's tab one place left (-1) or
         right (+1), its widget and bookkeeping along."""
-        index = self._ids.index(widget_id)
+        index = self._ids.index(self.tab_of(widget_id))
         target = index + delta
         if not 0 <= target < len(self._ids):
             return False
@@ -606,18 +716,33 @@ class KoPane(QWidget):
         return True
 
     def take_widget(self, widget_id):
-        """Remove a widget's tab: (label, widget, glyph fallback, visible),
-        for add_widget on another pane."""
-        index = self._ids.index(widget_id)
-        label = self._tabs.tabToolTip(index)
-        widget = self._stack.widget(index)
+        """Remove a widget (and its tab if it was the tab's only one):
+        (label, widget, glyph fallback, visible), for add_widget on
+        another pane."""
+        head = self.tab_of(widget_id)
+        group = self._groups[head]
+        index = self._ids.index(head)
+        widget = self._widgets.pop(widget_id)
+        label = self._widget_labels.pop(widget_id)
+        fallback = self._fallbacks.pop(widget_id, None)
+        if len(group) > 1:
+            visible = not widget.isHidden()
+            group.remove(widget_id)
+            widget.setParent(None)
+            if widget_id == head:
+                self._retab(head, group[0])
+            return label, widget, fallback, visible
         visible = self._tabs.isTabVisible(index)
-        self._stack.removeWidget(widget)
+        page = self._stack.widget(index)
+        self._stack.removeWidget(page)
+        widget.setParent(None)
+        page.deleteLater()
+        del self._groups[head]
         self._ids.pop(index)
         self._labels.pop(index)
         self._tabs.removeTab(index)
         self._sidebar.update_label()
-        return label, widget, self._fallbacks.pop(widget_id, None), visible
+        return label, widget, fallback, visible
 
     # Customizing (the customizing property and the drag handlers) ------
 
@@ -673,8 +798,7 @@ class KoPane(QWidget):
         mime = QMimeData()
         mime.setData(WIDGET_MIME, widget_id.encode())
         drag.setMimeData(mime)
-        index = self._ids.index(widget_id)
-        drag.setPixmap(self._stack.widget(index).grab().scaledToWidth(
+        drag.setPixmap(self._widgets[widget_id].grab().scaledToWidth(
             min(200, max(1, self._stack.width()))))
         panes = list(KoPane._customizing_panes)
         for pane in panes:
@@ -707,6 +831,9 @@ class KoPane(QWidget):
         self.widget_dropped.emit(widget_id)
 
     def set_label(self, widget_id, label):
+        self._widget_labels[widget_id] = label
+        if widget_id not in self._ids:
+            return  # not its tab's first widget
         index = self._ids.index(widget_id)
         self._tabs.setTabToolTip(index, label)
         self._labels[index] = label
@@ -717,15 +844,19 @@ class KoPane(QWidget):
     def set_widget(self, widget_id, widget):
         """Replace a tab's content widget (e.g. a panel rebuilt for a new
         project), keeping its tab."""
-        index = self._ids.index(widget_id)
-        old = self._stack.widget(index)
-        self._stack.insertWidget(index, widget)
-        self._stack.removeWidget(old)
-        if self._tabs.currentIndex() == index:
-            self._stack.setCurrentIndex(index)
+        old = self._widgets[widget_id]
+        page = self._stack.widget(self._ids.index(self.tab_of(widget_id)))
+        page.replaceWidget(page.indexOf(old), widget)
+        old.setParent(None)
+        self._widgets[widget_id] = widget
 
     def set_widget_visible(self, widget_id, visible):
-        index = self._ids.index(widget_id)
+        head = self.tab_of(widget_id)
+        group = self._groups[head]
+        if len(group) > 1:
+            self._widgets[widget_id].setVisible(visible)
+            visible = any(not self._widgets[w].isHidden() for w in group)
+        index = self._ids.index(head)
         if self._tabs.isTabVisible(index) != visible:
             self._tabs.setTabVisible(index, visible)
 
@@ -733,16 +864,19 @@ class KoPane(QWidget):
         """Select a widget's tab and uncollapse the pane, as Komodo's
         ko.widgets.getWidgetAsync(...).show() does."""
         self.set_widget_visible(widget_id, True)
-        self._tabs.setCurrentIndex(self._ids.index(widget_id))
+        self._tabs.setCurrentIndex(self._ids.index(self.tab_of(widget_id)))
         self.setVisible(True)
 
     def visible_widgets(self):
-        """(widget id, label) for each tab currently shown, in tab order."""
-        return [
-            (widget_id, self._tabs.tabToolTip(i))
-            for i, widget_id in enumerate(self._ids)
-            if self._tabs.isTabVisible(i)
-        ]
+        """(widget id, label) for each widget currently shown, in tab order."""
+        shown = []
+        for i, head in enumerate(self._ids):
+            if not self._tabs.isTabVisible(i):
+                continue
+            group = self._groups[head]
+            shown.extend((w, self._widget_labels[w]) for w in group
+                         if len(group) == 1 or not self._widgets[w].isHidden())
+        return shown
 
     def current_widget_id(self):
         index = self._tabs.currentIndex()

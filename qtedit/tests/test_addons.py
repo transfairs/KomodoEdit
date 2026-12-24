@@ -503,7 +503,7 @@ class ExampleTestCase(_Base):
         window._run_command_id("cmd_wordcount_show")
         self.assertEqual(window.status_bar.currentMessage(), "a.txt: 3 words")
         self.manager.emit("current_view_changed", window, editor)
-        label = window.right_pane._stack.widget(window.right_pane.widget_ids().index("wordcount-widget"))
+        label = window.right_pane.widget("wordcount-widget")
         self.assertEqual(label.text(), "a.txt: 3 words")
         self.assertTrue(package.has_options())
 
