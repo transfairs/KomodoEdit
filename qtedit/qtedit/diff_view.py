@@ -207,7 +207,13 @@ class DiffWindow(QWidget):
         return _EOL_RE.split(text)
 
     def _context_menu(self, pos):
-        """diffContextMenu (without the view toggles)."""
+        menu = self.build_context_menu()
+        menu.exec(self.view.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def build_context_menu(self):
+        """diffContextMenu: the view toggles act on the diff itself."""
+        from qtedit.editor import INDENT_GUIDES, LINE_NUMBER_MARGIN
         menu = QMenu(self)
         for key, label in (("previous", "Previous Diff"), ("next", "Next Diff"),
                            ("reveal", "Reveal Position In Editor")):
@@ -217,7 +223,21 @@ class DiffWindow(QWidget):
         copy = menu.addAction("Copy", self.view.copy)
         copy.setEnabled(self.view.selectionStart() != self.view.selectionEnd())
         menu.addAction("Select All", self.view.selectAll)
-        menu.exec(self.view.mapToGlobal(pos))
+        menu.addSeparator()
+        v = self.view
+        for label, on, set_on in (
+                ("View Whitespace", v.viewWS, lambda on: v.setViewWS(1 if on else 0)),
+                ("View Indentation Guides", v.indentationGuides,
+                 lambda on: v.setIndentationGuides(INDENT_GUIDES if on else 0)),
+                ("View Line Numbers", lambda: v.marginWidthN(LINE_NUMBER_MARGIN),
+                 v.set_line_numbers_visible),
+                ("View EOL Markers", v.viewEOL, v.setViewEOL),
+                ("Word Wrap", v.wrapMode, lambda on: v.setWrapMode(1 if on else 0))):
+            item = menu.addAction(label)
+            item.setCheckable(True)
+            item.setChecked(bool(on()))
+            item.toggled.connect(set_on)
+        return menu
 
     # Jumping ------------------------------------------------------------
 

@@ -100,6 +100,28 @@ class DiffWindowTestCase(unittest.TestCase):
         self.window.move_to_editor()
         self.assertEqual(moved, [DIFF])
 
+    def test_context_menu_view_toggles(self):
+        menu = self.window.build_context_menu()
+        self.addCleanup(menu.deleteLater)
+        items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+        self.assertEqual(list(items)[-5:], ["View Whitespace", "View Indentation Guides", "View Line Numbers",
+                                            "View EOL Markers", "Word Wrap"])
+        wrap = items["Word Wrap"]
+        self.assertEqual(wrap.isChecked(), bool(self.v.wrapMode()))
+        wrap.trigger()
+        self.assertEqual(bool(self.v.wrapMode()), wrap.isChecked())
+        eol_item = items["View EOL Markers"]
+        eol_item.trigger()
+        self.assertEqual(bool(self.v.viewEOL()), eol_item.isChecked())
+        items["View Whitespace"].trigger()
+        self.assertEqual(bool(self.v.viewWS()), items["View Whitespace"].isChecked())
+        numbers = items["View Line Numbers"]
+        numbers.trigger()
+        self.assertEqual(bool(self.v.marginWidthN(1)), numbers.isChecked())
+        guides = items["View Indentation Guides"]
+        guides.trigger()
+        self.assertEqual(bool(self.v.indentationGuides()), guides.isChecked())
+
 
 class CompareDialogTestCase(unittest.TestCase):
     def setUp(self):
