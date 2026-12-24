@@ -47,6 +47,8 @@ class KomodoTabBar(QTabBar):
     # A tab was added, removed, moved or relabelled (Komodo's
     # view_opened/view_closed/current_view_changed for the Open Files list).
     tabs_changed = Signal()
+    # views-tabbed tabClicked: the middle button closes the tab.
+    middle_clicked = Signal(int)  # tab index in this bar
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,6 +60,24 @@ class KomodoTabBar(QTabBar):
                                       CLOSE_SIZE)
         self._close_ink = _ink_columns(self.close_icon, CLOSE_SIZE)
         self._lock_icon = icons.icon("lock", LOCK_SIZE, self._text_color)
+        self._middle_pressed = -1
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._middle_pressed = self.tabAt(event.position().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            index = self.tabAt(event.position().toPoint())
+            pressed, self._middle_pressed = self._middle_pressed, -1
+            if index >= 0 and index == pressed:
+                self.middle_clicked.emit(index)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def is_read_only(self, index):
         data = self.tabData(index)

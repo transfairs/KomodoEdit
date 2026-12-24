@@ -237,6 +237,8 @@ class MainWindow(QMainWindow):
             # Fusion's document-mode base line is white; the strip's 2px
             # box-shadow comes from the koTabs QSS border instead.
             bar.setDrawBase(False)
+            bar.middle_clicked.connect(
+                lambda local, b=bar: self._close_tab(self.tabs.global_index(b, local)))
         self.tabs.setDocumentMode(True)
         # Close buttons are Komodo's glyph buttons, see _add_editor_tab.
         self.tabs.setTabsClosable(False)
