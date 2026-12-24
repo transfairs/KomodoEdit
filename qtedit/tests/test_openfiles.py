@@ -163,6 +163,70 @@ class ViewTestCase(unittest.TestCase):
         lst.resize(200, 300)
         lst.grab()  # paints the divider
 
+    def test_drag_and_drop(self):
+        from PySide6.QtCore import QMimeData, QPoint, QPointF, QUrl, Qt
+        from PySide6.QtGui import QDropEvent
+        self.prefs.set(openfiles.PREF_SORTING_TYPE, "byIndex")
+        self.prefs.set(openfiles.PREF_GROUPING, False)
+        self.view._load_prefs()
+        a, b, c = (self.add(t, "Python") for t in ("a.py", "b.py", "c.py"))
+        self.view.resort()
+        lst = self.view._list
+        lst.resize(200, 300)
+        self.assertEqual(self.rows(), ["a.py", "b.py", "c.py"])
+        # Where a drop goes: the row, or past its lower half the next.
+        rect = lst.visualItemRect(lst.item(1))
+        self.assertEqual(lst.drop_target(QPoint(5, rect.top() + 1)), 1)
+        self.assertEqual(lst.drop_target(QPoint(5, rect.bottom() - 1)), 2)
+        self.assertEqual(lst.drop_target(QPoint(5, 290)), -1)
+        lst._set_drop_row(1)
+        lst.grab()  # paints the indicator
+        lst.row_dropped.emit(2, 0)  # c before a
+        self.assertEqual([self.tabs.widget(i) for i in range(3)], [c, a, b])
+        self.assertEqual(self.rows(), ["c.py", "a.py", "b.py"])
+        self.assertIs(self.tabs.currentWidget(), c)
+        lst.row_dropped.emit(0, -1)  # c to the end
+        self.assertEqual([self.tabs.widget(i) for i in range(3)], [a, b, c])
+        lst.row_dropped.emit(0, 1)  # onto itself's next row: stays
+        self.assertEqual([self.tabs.widget(i) for i in range(3)], [a, b, c])
+        # Files from elsewhere are opened.
+        dropped = []
+        self.view.files_dropped.connect(dropped.append)
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile("/d/x.txt"), QUrl("https://example.com/y")])
+        event = QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.NoButton,
+                           Qt.KeyboardModifier.NoModifier)
+        lst.dropEvent(event)
+        self.assertEqual(dropped, [["/d/x.txt"]])
+
+    def test_drag_into_the_other_pane(self):
+        from qtedit.split_tabs import SplitTabs
+        tabs = SplitTabs(KomodoTabBar)
+        self.addCleanup(tabs.deleteLater)
+        view = OpenFilesView(tabs, self.prefs, self.describe, lambda v: QIcon())
+        self.addCleanup(view.deleteLater)
+        widgets = []
+        for title in ("a.py", "b.py", "c.py"):
+            widget = QWidget()
+            self.info[widget] = dict(title=title, path=f"/d/{title}", language="Python",
+                                     is_editor=True, dirty=False)
+            tabs.addTab(widget, title)
+            widgets.append(widget)
+        a, b, c = widgets
+        tabs.move_to_other_group(a)
+        view.refresh()
+        lst = view._list
+        rows = [lst.item(i).data(openfiles.ROW_VIEW) for i in range(lst.count())]
+        titles = [r.title if r else None for r in rows]
+        self.assertEqual(titles, [None, "b.py", "c.py", None, None, "a.py"])
+        # c onto the second pane's group row: before a, in that pane.
+        lst.row_dropped.emit(2, 4)
+        self.assertIs(tabs.group_of(c), tabs.groups[1])
+        self.assertEqual([tabs.groups[1].widget(i) for i in range(2)], [c, a])
+        # b below everything: the end of the last pane.
+        lst.row_dropped.emit(1, -1)
+        self.assertEqual([tabs.groups[1].widget(i) for i in range(3)], [c, a, b])
+
     def test_click_and_close(self):
         self.add("a.py", "Python")
         b = self.add("b.py", "Python")

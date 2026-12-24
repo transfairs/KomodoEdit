@@ -2546,6 +2546,8 @@ class MainWindow(QMainWindow):
         self._open_files.close_requested.connect(self._close_tab_widgets)
         self._open_files.close_all_requested.connect(lambda: self._commands["cmd_closeAll"].run())
         self._open_files.context_menu_requested.connect(self._show_tab_context_menu)
+        self._open_files.files_dropped.connect(lambda paths: [self.open_file(p) for p in paths
+                                                              if os.path.isfile(p)])
         for bar in self.tabs.tab_bars():
             bar.tabs_changed.connect(self._open_files.refresh)
         self.tabs.currentChanged.connect(lambda _index: (self._open_files.note_current(),

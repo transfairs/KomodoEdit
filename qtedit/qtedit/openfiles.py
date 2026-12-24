@@ -21,8 +21,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtCore import QMimeData, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QListWidget, QListWidgetItem,
                                QMenu, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
@@ -427,10 +427,18 @@ class _CloseAllButton(QAbstractButton):
         painter.end()
 
 
+ROW_MIME = "application/x-qtedit-openfiles-row"
+
+
 class _OpenFilesList(QListWidget):
-    """The richlistbox; tracks the hovered row for the close buttons."""
+    """The richlistbox; tracks the hovered row for the close buttons.
+    A file row can be dragged onto another row (its tab then goes before
+    that row's, in that editor pane), files from elsewhere dropped on
+    the list (they open); Komodo's list has neither."""
 
     close_clicked = Signal(int)  # row
+    row_dropped = Signal(int, int)  # dragged row, row it goes before (-1: the end)
+    files_dropped = Signal(list)  # paths
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -439,6 +447,91 @@ class _OpenFilesList(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setProperty("koBgTransparent", True)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        self._drop_row = None  # the row a drop goes before (-1: the end), for the indicator
+
+    # --- drag and drop
+
+    def startDrag(self, _actions):
+        item = self.currentItem()
+        if item is None or item.data(ROW_KIND) != "file":
+            return
+        mime = QMimeData()
+        mime.setData(ROW_MIME, str(self.row(item)).encode())
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.exec(Qt.DropAction.MoveAction)
+        self._set_drop_row(None)
+
+    def drop_target(self, pos):
+        """The row a drop at `pos` goes before: a file or group row
+        itself (its lower half: the next row), the first row after a pane
+        divider; -1 below the last row."""
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return -1
+        row = index.row()
+        if index.data(ROW_KIND) == "file" and pos.y() > self.visualRect(index).center().y():
+            row += 1
+        if row < self.count() and self.item(row).data(ROW_KIND) == "split":
+            row += 1
+        return row if row < self.count() else -1
+
+    def _set_drop_row(self, row):
+        if row != self._drop_row:
+            self._drop_row = row
+            self.viewport().update()
+
+    def _accepts(self, event):
+        mime = event.mimeData()
+        if mime.hasFormat(ROW_MIME):
+            return event.source() is self
+        return mime.hasUrls() and any(url.isLocalFile() for url in mime.urls())
+
+    def dragEnterEvent(self, event):
+        if self._accepts(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if not self._accepts(event):
+            event.ignore()
+            return
+        if event.mimeData().hasFormat(ROW_MIME):
+            self._set_drop_row(self.drop_target(event.position().toPoint()))
+        event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self._set_drop_row(None)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        self._set_drop_row(None)
+        mime = event.mimeData()
+        if mime.hasFormat(ROW_MIME) and event.source() is self:
+            self.row_dropped.emit(int(bytes(mime.data(ROW_MIME)).decode()),
+                                  self.drop_target(event.position().toPoint()))
+        elif mime.hasUrls():
+            self.files_dropped.emit([url.toLocalFile() for url in mime.urls() if url.isLocalFile()])
+        else:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._drop_row is None or not self.count():
+            return
+        if self._drop_row < 0:
+            y = self.visualItemRect(self.item(self.count() - 1)).bottom()
+        else:
+            y = self.visualItemRect(self.item(self._drop_row)).top()
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(self.palette().highlight().color(), 2))
+        painter.drawLine(0, y, self.viewport().width(), y)
 
     def _set_hovered(self, row):
         delegate = self.itemDelegate()
@@ -478,6 +571,7 @@ class OpenFilesView(QWidget):
     close_requested = Signal(list)  # tab widgets to close
     close_all_requested = Signal()
     context_menu_requested = Signal(int, object)  # tab index, global pos
+    files_dropped = Signal(list)  # paths dropped on the list, to open
 
     def __init__(self, tabs, prefs, describe, icon_for, project_dir=lambda: None, parent=None):
         """describe(widget) -> dict(title, path, language, is_editor,
@@ -522,6 +616,8 @@ class OpenFilesView(QWidget):
         self._list.close_clicked.connect(self._on_close_clicked)
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._on_context_menu)
+        self._list.row_dropped.connect(self._on_row_dropped)
+        self._list.files_dropped.connect(self.files_dropped)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -748,6 +844,48 @@ class OpenFilesView(QWidget):
             self.close_requested.emit([v.widget for v in item.data(ROW_GROUP_VIEWS)])
         else:
             self.close_requested.emit([item.data(ROW_VIEW).widget])
+
+    def _on_row_dropped(self, row, before_row):
+        """A dragged file row: its tab goes before the tab of the view the
+        target row starts (a group: its first view), in that view's
+        editor pane; dropped below the rows, to the end of the last pane."""
+        view = self._list.item(row).data(ROW_VIEW)
+        target = None
+        if before_row >= 0:
+            item = self._list.item(before_row)
+            target = item.data(ROW_VIEW) or (item.data(ROW_GROUP_VIEWS) or [None])[0]
+        if view is None or target is view:
+            return
+        split = target.split if target is not None else max(v.split for v in self._order.views)
+        self.move_view(view.widget, target.widget if target is not None else None, split)
+
+    def move_view(self, widget, before=None, split=0):
+        """The widget's tab moved before `before`'s tab, or to the end of
+        editor pane `split`; it stays the current tab."""
+        tabs = self._tabs
+        groups = getattr(tabs, "groups", None)
+        if groups and hasattr(tabs, "move_to_other_group") and split < len(groups):
+            if tabs.group_of(widget) is not groups[split]:
+                tabs.move_to_other_group(widget)
+            bar = groups[split].tabBar()
+            source = groups[split].indexOf(widget)
+            target = groups[split].indexOf(before) if before is not None else bar.count()
+        else:
+            bar = tabs.tabBar()
+            source = tabs.indexOf(widget)
+            target = tabs.indexOf(before) if before is not None else bar.count()
+        if source < 0 or target < 0:
+            return
+        if target > source:
+            target -= 1
+        if target != source:
+            bar.moveTab(source, target)
+        tabs.setCurrentWidget(widget)
+        # A new tab order shows in the list sorted by tab order.
+        self._sync()
+        self._order.resort()
+        self._drawn_state = None
+        self.refresh()
 
     def _on_context_menu(self, pos):
         """onContextMenu: the editor tab's context menu for the row."""
