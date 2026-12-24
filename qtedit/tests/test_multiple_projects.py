@@ -159,7 +159,52 @@ class MultipleProjectViewTestCase(_Base):
                 actions.extend(a.text() for a in self.actions())
         with mock.patch("qtedit.main_window.QMenu", Menu):
             self.window._show_project_context_menu(rect.center())
-        self.assertEqual(actions, ["Show Project in Places", "Make Active Project", "Close Project"])
+        self.assertEqual([a for a in actions if a], [
+            "Open Project In New Window", "Show Project in Places", "Make Active Project", "Close Project",
+            "Save Project", "Save Project As...", "Rename Project...", "Revert Project", "Refresh Status",
+            "Compare File With...", "Add", "Show in File Manager", "Remove", "Project Preferences"])
+
+    def mpv_menu(self, project, node=None):
+        menu = QMenu()
+        self._menus = getattr(self, "_menus", []) + [menu]
+        self.window._fill_project_context_menu_mpv(menu, project, node)
+        return {a.text(): a for a in menu.actions() if not a.isSeparator()}
+
+    def test_mpv_menu(self):
+        self.open("alpha")
+        alpha = self.window.current_project()
+        self.open("beta")
+        beta = self.window.current_project()
+        items = self.mpv_menu(alpha)
+        self.assertFalse(items["Open Project In New Window"].isEnabled())
+        self.assertTrue(items["Make Active Project"].isEnabled())
+        self.assertFalse(self.mpv_menu(beta)["Make Active Project"].isEnabled())
+        self.assertFalse(items["Save Project"].isEnabled())
+        self.assertFalse(items["Remove"].isEnabled())
+        # Adding to another project makes it current first.
+        with mock.patch.object(self.window, "_add_group_to_project") as add_group:
+            items["Add"].menu().actions()[1].trigger()
+        add_group.assert_called_once_with(None)
+        self.assertIs(self.window.current_project(), alpha)
+        # Groups and files of a project that isn't current.
+        project_model.add_group(beta, "Group")
+        group = beta.folders[-1]
+        path = os.path.join(self.tmp.name, "beta", "beta.txt")
+        open(path, "a").close()
+        project_model.add_file(beta, path, group)
+        self.assertEqual(list(self.mpv_menu(beta, group)),
+                         ["Rename...", "Add", "Show in File Manager", "Remove"])
+        self.window._rename_project_group(beta, group, ask=lambda _old: "Renamed")
+        self.assertEqual(project_model.load_project(beta.path).folders[-1].name, "Renamed")
+        file_items = self.mpv_menu(beta, group.files[0])
+        self.assertEqual(list(file_items), ["Open File", "Refresh Status", "Compare File With...",
+                                            "Show in File Manager", "Remove"])
+        with mock.patch.object(self.window, "open_file") as opened:
+            file_items["Open File"].trigger()
+        opened.assert_called_once_with(path)
+        file_items["Remove"].trigger()
+        self.assertEqual(group.files, [])
+        self.assertIs(self.window.current_project(), alpha)
 
 
 class ProjectsContextMenuTestCase(_Base):

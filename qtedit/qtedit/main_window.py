@@ -3701,10 +3701,11 @@ class MainWindow(QMainWindow):
         project is only dirty until that write."""
         return self._project is not None and getattr(self._project, "dirty", False)
 
-    def _save_project(self):
-        if self._project is not None:
-            project_model.save_project(self._project)
-            self._project.dirty = False
+    def _save_project(self, project=None):
+        project = project or self._project
+        if project is not None:
+            project_model.save_project(project)
+            project.dirty = False
 
     def _revert_project(self):
         """projectManager.revertProject: reload it from disk."""
@@ -3841,14 +3842,8 @@ class MainWindow(QMainWindow):
         index = tree.indexAt(pos)
         project_path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
         clicked = self._project_for_index(index)
-        if clicked is not None and clicked is not self._project:
-            # placesSubpanelProjectsContextMenu_MPV for another open project.
-            menu.addAction("Show Project in Places").triggered.connect(
-                lambda: self._places.set_place(project_model.import_dir(clicked)))
-            menu.addAction("Make Active Project").triggered.connect(
-                lambda: self.make_current_project(clicked))
-            menu.addAction(icons.icon("close"), "Close Project").triggered.connect(
-                lambda: self.close_project(project=clicked))
+        if clicked is not None and (clicked is not self._project or self.multiple_project_view()):
+            self._fill_project_context_menu_mpv(menu, clicked, index.data(NODE_ROLE))
             menu.exec(tree.viewport().mapToGlobal(pos))
             return
         if not index.isValid():
@@ -3905,17 +3900,94 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         item("Project Preferences", self._edit_project_prefs, current)
 
-    def _fill_project_add_menu(self, menu, group=None):
+    def _fill_project_context_menu_mpv(self, menu, project, node):
+        """placesSubpanelProjectsContextMenu_MPV: an open project's row
+        (current or not) or one of its files, groups and folders. What
+        only works on the current project (Save As, Rename, Revert, Add,
+        Project Preferences) makes the project current first, as Save As
+        and Rename leave it current in Komodo too. Komodo's legacy
+        Export Package, Import Package, Export as Project File and
+        Create Template From Project are left out."""
+        if node is None:
+            kind = "project"
+        elif isinstance(node, project_model.ProjectFolder):
+            kind = "livefolder" if node.url else "folder"
+        else:
+            kind = "file"
+        current = project is self._project
+
+        def on_project(fn):
+            def run():
+                self.make_current_project(project)
+                fn()
+            return run
+
+        def item(label, slot, enabled=True):
+            action = menu.addAction(label)
+            action.setEnabled(bool(enabled))
+            action.triggered.connect(lambda _c=False: slot())
+            return action
+        dirty = getattr(project, "dirty", False)
+        path = project.path if kind == "project" else (
+            project_model.file_path(project, node) if node.url else None)
+        if kind == "project":
+            item("Open Project In New Window", lambda: None, False)  # projectIsOpen
+            item("Show Project in Places",
+                 lambda: self._places.set_place(project_model.import_dir(project)))
+            item("Make Active Project", lambda: self.make_current_project(project), not current)
+            item("Close Project", lambda: self.close_project(project=project))
+            item("Save Project", lambda: self._save_project(project), dirty)
+            item("Save Project As...", on_project(self._save_project_as))
+            item("Rename Project...", on_project(self._rename_project))
+            item("Revert Project", on_project(self._revert_project), dirty)
+        if kind == "file":
+            item("Open File", lambda: self.open_file(path))
+        if kind in ("file", "project"):
+            item("Refresh Status", self._refresh_status)
+            item("Compare File With...", lambda: self.places_compare_file_with(path))
+        if kind == "livefolder":
+            item("Show in Places", lambda: self._places.set_place(path))
+        if kind == "folder":
+            item("Rename...", lambda: self._rename_project_group(project, node))
+        if kind in ("folder", "project"):
+            add = menu.addMenu("Add")
+            group = node if kind == "folder" else None
+            self._fill_project_add_menu(add, group, project)
+        menu.addSeparator()
+        local = path is not None and not remotefiles.is_remote(path)
+        item("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+            path if os.path.isdir(path) else os.path.dirname(path))), local and kind != "folder")
+        if kind != "project":
+            item("Remove", lambda: self._remove_project_node(node, project))
+        else:
+            item("Remove", lambda: None, False)
+            item("Project Preferences", on_project(self._edit_project_prefs))
+
+    def _rename_project_group(self, project, group, ask=None):
+        """manager.renameGroup: a group's new name."""
+        name = (ask or (lambda old: prompt("Enter a new name:", old, "Rename Group", parent=self)))(group.name)
+        if not name or name == group.name:
+            return
+        group.name = name
+        project_model.save_project(project)
+        self._show_project_tree()
+
+    def _fill_project_add_menu(self, menu, group=None, project=None):
         """placesSubpanelProjects_AddItemsMenu: into the project, or
-        into the group `group`."""
-        menu.addAction("New File...").triggered.connect(lambda: self._new_project_file(group))
-        menu.addAction("New Group...").triggered.connect(lambda: self._add_group_to_project(group))
-        menu.addAction("Existing File...").triggered.connect(lambda: self._add_file_to_project(group))
-        menu.addAction("Existing Folder...").triggered.connect(lambda: self._add_folder_to_project(group))
-        menu.addAction("Existing Remote File...").triggered.connect(
-            lambda: self._add_remote_to_project(group, folder=False))
-        menu.addAction("Existing Remote Folder...").triggered.connect(
-            lambda: self._add_remote_to_project(group, folder=True))
+        into the group `group`; another open `project` becomes current
+        first."""
+        def add(label, slot):
+            def run(_checked=False):
+                if project is not None:
+                    self.make_current_project(project)
+                slot()
+            menu.addAction(label).triggered.connect(run)
+        add("New File...", lambda: self._new_project_file(group))
+        add("New Group...", lambda: self._add_group_to_project(group))
+        add("Existing File...", lambda: self._add_file_to_project(group))
+        add("Existing Folder...", lambda: self._add_folder_to_project(group))
+        add("Existing Remote File...", lambda: self._add_remote_to_project(group, folder=False))
+        add("Existing Remote Folder...", lambda: self._add_remote_to_project(group, folder=True))
 
     def _remove_project_listing(self, path):
         """removeProjectListing: off the recent projects list."""
@@ -3987,8 +4059,8 @@ class MainWindow(QMainWindow):
             project_model.add_group(self._project, name, group)
             self._show_project_tree()
 
-    def _remove_project_node(self, node):
-        project_model.remove_node(self._project, node)
+    def _remove_project_node(self, node, project=None):
+        project_model.remove_node(project or self._project, node)
         self._show_project_tree()
 
     def _build_toolbox(self):
