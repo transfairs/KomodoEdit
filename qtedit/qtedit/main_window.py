@@ -1851,16 +1851,20 @@ class MainWindow(QMainWindow):
         file_prefs.open_dialog(self, "view", editor.prefs, view=editor).exec()
         QWidget.setFocus(editor)
 
-    def _edit_project_prefs(self):
-        """cmd_projectProperties: Project Preferences."""
-        if self._project is None or self._project_prefs is None:
+    def _edit_project_prefs(self, project=None):
+        """cmd_projectProperties: Project Preferences (of the current
+        project, or another open one)."""
+        project = project or self._project
+        prefs = next((ps for pr, ps in getattr(self, "_all_project_prefs", []) if pr is project), None)
+        if project is None or prefs is None:
             return
-        before = project_model.import_dir(self._project)
-        file_prefs.open_dialog(self, "project", self._project_prefs, project=self._project).exec()
-        if project_model.import_dir(self._project) != before:
+        before = project_model.import_dir(project)
+        file_prefs.open_dialog(self, "project", prefs, project=project).exec()
+        if project_model.import_dir(project) != before:
             # project.xul onApplied: places.manager.moveToProjectDir
             self._setup_project_prefs()
-            self._places.set_place(project_model.import_dir(self._project))
+            if project is self._project:
+                self._places.set_place(project_model.import_dir(project))
 
     def _close_other_tabs(self):
         current = self._editor()
@@ -3707,20 +3711,22 @@ class MainWindow(QMainWindow):
             project_model.save_project(project)
             project.dirty = False
 
-    def _revert_project(self):
+    def _revert_project(self, project=None):
         """projectManager.revertProject: reload it from disk."""
-        if self._project is None:
+        project = project or self._project
+        if project is None or project not in self._projects:
             return
-        reloaded = project_model.load_project(self._project.path)
-        self._projects[self._projects.index(self._project)] = reloaded
-        self._project = reloaded
+        reloaded = project_model.load_project(project.path)
+        self._projects[self._projects.index(project)] = reloaded
+        if project is self._project:
+            self._project = reloaded
         self._setup_project_prefs()
         self._show_project_tree()
 
-    def _save_project_as(self):
+    def _save_project_as(self, project=None):
         """ko.projects.saveProjectAs: a copy under a new name and id, which
         becomes the current project."""
-        project = self._project
+        project = project or self._project
         if project is None:
             return
         path, _ = QFileDialog.getSaveFileName(
@@ -3729,7 +3735,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         if os.path.abspath(path) == os.path.abspath(project.path):
-            self._save_project()
+            self._save_project(project)
             return
         project.path = path
         project.name = os.path.basename(path)
@@ -3740,12 +3746,13 @@ class MainWindow(QMainWindow):
             alert(get_global_prefs(), f'There was an error saving project "{project.name}": {exc}', parent=self)
             return
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(path))
+        self.make_current_project(project)
         self._project_opened()
 
-    def _rename_project(self):
+    def _rename_project(self, project=None):
         """ko.projects.renameProject: the project file renamed in place
         (ko.dialogs.renameFileWrapper), the project reopened."""
-        project = self._project
+        project = project or self._project
         if project is None:
             return
         prefs = get_global_prefs()
@@ -3763,7 +3770,7 @@ class MainWindow(QMainWindow):
         if new_name == old_name:
             return
         new_path = os.path.join(os.path.dirname(old_path), new_name)
-        if not self.close_project():
+        if not self.close_project(project=project):
             return
         mru.remove(prefs, mru.PROJECT_LIST, old_path)
         try:
@@ -3902,12 +3909,8 @@ class MainWindow(QMainWindow):
 
     def _fill_project_context_menu_mpv(self, menu, project, node):
         """placesSubpanelProjectsContextMenu_MPV: an open project's row
-        (current or not) or one of its files, groups and folders. What
-        only works on the current project (Save As, Rename, Revert, Add,
-        Project Preferences) makes the project current first, as Save As
-        and Rename leave it current in Komodo too. Komodo's legacy
-        Export Package, Import Package, Export as Project File and
-        Create Template From Project are left out."""
+        (current or not) or one of its files, groups and folders. Every
+        item acts on the clicked project."""
         if node is None:
             kind = "project"
         elif isinstance(node, project_model.ProjectFolder):
@@ -3915,12 +3918,6 @@ class MainWindow(QMainWindow):
         else:
             kind = "file"
         current = project is self._project
-
-        def on_project(fn):
-            def run():
-                self.make_current_project(project)
-                fn()
-            return run
 
         def item(label, slot, enabled=True):
             action = menu.addAction(label)
@@ -3937,9 +3934,9 @@ class MainWindow(QMainWindow):
             item("Make Active Project", lambda: self.make_current_project(project), not current)
             item("Close Project", lambda: self.close_project(project=project))
             item("Save Project", lambda: self._save_project(project), dirty)
-            item("Save Project As...", on_project(self._save_project_as))
-            item("Rename Project...", on_project(self._rename_project))
-            item("Revert Project", on_project(self._revert_project), dirty)
+            item("Save Project As...", lambda: self._save_project_as(project))
+            item("Rename Project...", lambda: self._rename_project(project))
+            item("Revert Project", lambda: self._revert_project(project), dirty)
         if kind == "file":
             item("Open File", lambda: self.open_file(path))
         if kind in ("file", "project"):
@@ -3961,7 +3958,7 @@ class MainWindow(QMainWindow):
             item("Remove", lambda: self._remove_project_node(node, project))
         else:
             item("Remove", lambda: None, False)
-            item("Project Preferences", on_project(self._edit_project_prefs))
+            item("Project Preferences", lambda: self._edit_project_prefs(project))
 
     def _rename_project_group(self, project, group, ask=None):
         """manager.renameGroup: a group's new name."""
@@ -3974,49 +3971,47 @@ class MainWindow(QMainWindow):
 
     def _fill_project_add_menu(self, menu, group=None, project=None):
         """placesSubpanelProjects_AddItemsMenu: into the project, or
-        into the group `group`; another open `project` becomes current
-        first."""
+        into the group `group`, of the current or another open
+        `project`."""
         def add(label, slot):
-            def run(_checked=False):
-                if project is not None:
-                    self.make_current_project(project)
-                slot()
-            menu.addAction(label).triggered.connect(run)
-        add("New File...", lambda: self._new_project_file(group))
-        add("New Group...", lambda: self._add_group_to_project(group))
-        add("Existing File...", lambda: self._add_file_to_project(group))
-        add("Existing Folder...", lambda: self._add_folder_to_project(group))
-        add("Existing Remote File...", lambda: self._add_remote_to_project(group, folder=False))
-        add("Existing Remote Folder...", lambda: self._add_remote_to_project(group, folder=True))
+            menu.addAction(label).triggered.connect(lambda _checked=False: slot())
+        add("New File...", lambda: self._new_project_file(group, project=project))
+        add("New Group...", lambda: self._add_group_to_project(group, project=project))
+        add("Existing File...", lambda: self._add_file_to_project(group, project=project))
+        add("Existing Folder...", lambda: self._add_folder_to_project(group, project=project))
+        add("Existing Remote File...", lambda: self._add_remote_to_project(group, folder=False, project=project))
+        add("Existing Remote Folder...", lambda: self._add_remote_to_project(group, folder=True, project=project))
 
     def _remove_project_listing(self, path):
         """removeProjectListing: off the recent projects list."""
         mru.remove(get_global_prefs(), mru.PROJECT_LIST, path)
         self._show_project_tree()
 
-    def _new_project_file(self, group=None, ask=None):
+    def _new_project_file(self, group=None, ask=None, project=None):
         """addNewFile: a new, empty file in the project's directory,
         added to the project (or group) and opened."""
+        project = project or self._project
         name = (ask or (lambda: QInputDialog.getText(self, "New File", "Name:")))()
         if isinstance(name, tuple):
             name = name[0] if name[1] else ""
         if not name:
             return None
-        path = os.path.join(project_model.import_dir(self._project), name)
+        path = os.path.join(project_model.import_dir(project), name)
         try:
             with open(path, "x", encoding="utf-8"):
                 pass
         except OSError as exc:
             QMessageBox.warning(self, "New File", f"Could not create {path}:\n{exc}")
             return None
-        project_model.add_file(self._project, path, group)
+        project_model.add_file(project, path, group)
         self._show_project_tree()
         self.open_file(path)
         return path
 
-    def _add_remote_to_project(self, group=None, folder=False, browse=None):
+    def _add_remote_to_project(self, group=None, folder=False, browse=None, project=None):
         """addRemoteFile / addRemoteFolder: remote files, or a remote
         folder's contents, into the project."""
+        project = project or self._project
         browse = browse or (lambda mode, title: remote_ui.browse(
             self, mode, "", title=title, open_server_prefs=self._open_server_prefs,
             open_help=self._open_remote_help))
@@ -4034,29 +4029,29 @@ class MainWindow(QMainWindow):
         for uri in uris:
             if folder:
                 if self._remote_call("Add Remote Folder", project_model.import_remote_folder,
-                                     self._project, uri, list_dir, group) is None:
+                                     project, uri, list_dir, group) is None:
                     return False
             else:
-                project_model.add_file(self._project, uri, group)
+                project_model.add_file(project, uri, group)
         self._show_project_tree()
         return True
 
-    def _add_file_to_project(self, group=None):
+    def _add_file_to_project(self, group=None, project=None):
         path, _ = QFileDialog.getOpenFileName(self, "Add File to Project")
         if path:
-            project_model.add_file(self._project, path, group)
+            project_model.add_file(project or self._project, path, group)
             self._show_project_tree()
 
-    def _add_folder_to_project(self, group=None):
+    def _add_folder_to_project(self, group=None, project=None):
         path = QFileDialog.getExistingDirectory(self, "Add Folder to Project")
         if path:
-            project_model.import_folder_snapshot(self._project, path, group)
+            project_model.import_folder_snapshot(project or self._project, path, group)
             self._show_project_tree()
 
-    def _add_group_to_project(self, group=None):
+    def _add_group_to_project(self, group=None, project=None):
         name, ok = QInputDialog.getText(self, "New Group", "Name:")
         if ok and name:
-            project_model.add_group(self._project, name, group)
+            project_model.add_group(project or self._project, name, group)
             self._show_project_tree()
 
     def _remove_project_node(self, node, project=None):

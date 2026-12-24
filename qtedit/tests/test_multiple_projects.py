@@ -8,7 +8,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu  # noqa: E402
 
 from qtedit import windows  # noqa: E402
 from qtedit.main_window import MULTIPLE_PROJECTS_PREF, MainWindow  # noqa: E402
@@ -181,11 +181,27 @@ class MultipleProjectViewTestCase(_Base):
         self.assertFalse(self.mpv_menu(beta)["Make Active Project"].isEnabled())
         self.assertFalse(items["Save Project"].isEnabled())
         self.assertFalse(items["Remove"].isEnabled())
-        # Adding to another project makes it current first.
-        with mock.patch.object(self.window, "_add_group_to_project") as add_group:
+        # Every item acts on the clicked project, which stays inactive.
+        with mock.patch.object(QInputDialog, "getText", return_value=("Added", True)):
             items["Add"].menu().actions()[1].trigger()
-        add_group.assert_called_once_with(None)
-        self.assertIs(self.window.current_project(), alpha)
+        self.assertEqual(alpha.folders[-1].name, "Added")
+        self.assertIs(self.window.current_project(), beta)
+        alpha.dirty = True
+        reverted = self.mpv_menu(alpha)["Revert Project"]
+        self.assertTrue(reverted.isEnabled())
+        reverted.trigger()
+        self.assertIs(self.window.current_project(), beta)
+        alpha = next(p for p in self.window.open_projects() if p.name == "alpha")
+        self.assertEqual(alpha.folders[-1].name, "Added")  # saved when added
+        with mock.patch("qtedit.main_window.file_prefs.open_dialog") as dialog:
+            self.mpv_menu(alpha)["Project Preferences"].trigger()
+        self.assertIs(dialog.call_args.kwargs["project"], alpha)
+        renamed = os.path.join(os.path.dirname(alpha.path), "renamed.komodoproject")
+        with mock.patch("qtedit.main_window.prompt", return_value="renamed.komodoproject"):
+            self.mpv_menu(alpha)["Rename Project..."].trigger()
+        self.assertTrue(os.path.exists(renamed))
+        self.assertIn(os.path.abspath(renamed), [os.path.abspath(p.path) for p in self.window.open_projects()])
+        self.assertIn(beta, self.window.open_projects())
         # Groups and files of a project that isn't current.
         project_model.add_group(beta, "Group")
         group = beta.folders[-1]
@@ -204,7 +220,6 @@ class MultipleProjectViewTestCase(_Base):
         opened.assert_called_once_with(path)
         file_items["Remove"].trigger()
         self.assertEqual(group.files, [])
-        self.assertIs(self.window.current_project(), alpha)
 
 
 class ProjectsContextMenuTestCase(_Base):
