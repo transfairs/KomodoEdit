@@ -5,7 +5,8 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMenu, QWidget  # noqa: E402
+from PySide6.QtGui import QTextOption  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu, QPlainTextEdit, QWidget  # noqa: E402
 
 from qtedit import run  # noqa: E402
 from qtedit.editor import CodeEditor  # noqa: E402
@@ -131,6 +132,29 @@ class RunnerTestCase(unittest.TestCase):
         self.runner = run.Runner(self.window, self.pane, self.prefs)
         self.alerts = []
         self.runner._alert = lambda text, detail=None: self.alerts.append(text)
+
+    def test_output_context_menu(self):
+        view = self.pane.view
+        view.setPlainText("a\tb\nc")
+        menu = self._menu = self.pane.build_context_menu()
+        items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+        self.assertEqual(list(items), ["Copy", "Paste", "Select All", "View Whitespace", "View EOL Markers",
+                                       "Word Wrap"])
+        self.assertFalse(items["Copy"].isEnabled())
+        self.assertFalse(items["Paste"].isEnabled())
+        items["Select All"].trigger()
+        self.assertTrue(view.textCursor().hasSelection())
+        items["View Whitespace"].trigger()
+        self.assertTrue(view.document().defaultTextOption().flags() & QTextOption.Flag.ShowTabsAndSpaces)
+        wrap = items["Word Wrap"]
+        self.assertTrue(wrap.isChecked())
+        wrap.trigger()
+        self.assertEqual(view.lineWrapMode(), QPlainTextEdit.LineWrapMode.NoWrap)
+        menu = self._menu = self.pane.build_context_menu()
+        items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+        self.assertTrue(items["Copy"].isEnabled())
+        self.assertTrue(items["View Whitespace"].isChecked())
+        self.assertFalse(items["Word Wrap"].isChecked())
 
     def test_output_pane(self):
         self.editor.filepath = "/tmp/some file.txt"

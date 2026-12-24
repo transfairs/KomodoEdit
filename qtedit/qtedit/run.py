@@ -13,7 +13,7 @@ import shlex
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
                                QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget, QStyle,
@@ -213,6 +213,9 @@ class RunOutputPane(QWidget):
         self.view.setObjectName("runoutput-scintilla")
         self.view.setReadOnly(True)
         self.view.viewport().installEventFilter(self)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(
+            lambda pos: self.build_context_menu().exec(self.view.viewport().mapToGlobal(pos)))
         self.tree = QTreeWidget()
         self.tree.setObjectName("runoutput-tree")
         self.tree.setHeaderLabels(["File", "Line", "Column", "Content"])
@@ -356,6 +359,38 @@ class RunOutputPane(QWidget):
     def _jump(self, path, line, column):
         if path:
             self.resultActivated.emit(path, int(line or 0), int(column or 0))
+
+    def build_context_menu(self):
+        """bufferContextMenu (the terminal view's mozcontext): Copy, Paste
+        (the output is read-only), Select All and the view toggles the
+        output view has: whitespace, EOL markers, word wrap."""
+        view = self.view
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction("Copy", view.copy).setEnabled(view.textCursor().hasSelection())
+        menu.addAction("Paste").setEnabled(False)
+        menu.addAction("Select All", view.selectAll)
+        menu.addSeparator()
+        flag = QTextOption.Flag
+
+        def option_toggle(label, bit):
+            item = menu.addAction(label)
+            item.setCheckable(True)
+            item.setChecked(bool(view.document().defaultTextOption().flags() & bit))
+
+            def toggled(on):
+                option = view.document().defaultTextOption()
+                option.setFlags(option.flags() | bit if on else option.flags() & ~bit)
+                view.document().setDefaultTextOption(option)
+            item.toggled.connect(toggled)
+        option_toggle("View Whitespace", flag.ShowTabsAndSpaces)
+        option_toggle("View EOL Markers", flag.ShowLineAndParagraphSeparators)
+        wrap = menu.addAction("Word Wrap")
+        wrap.setCheckable(True)
+        wrap.setChecked(view.lineWrapMode() != QPlainTextEdit.LineWrapMode.NoWrap)
+        wrap.toggled.connect(lambda on: view.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.WidgetWidth if on else QPlainTextEdit.LineWrapMode.NoWrap))
+        return menu
 
     def eventFilter(self, obj, event):
         if obj is self.view.viewport() and event.type() == event.Type.MouseButtonDblClick and self.regex:
