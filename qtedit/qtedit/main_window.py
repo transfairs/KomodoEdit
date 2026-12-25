@@ -64,6 +64,8 @@ from qtedit.split_tabs import SplitTabs
 from qtedit import tail
 from qtedit import publishing
 from qtedit.publishing import window as publishing_window
+from qtedit import refactoring
+from qtedit.refactoring import controller as refactoring_controller
 from qtedit import rxx
 from qtedit import ishell
 from qtedit.repo_watch import RepoWatcher
@@ -669,8 +671,8 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), publishing.insert_menu(ishell.insert_menu(rxx.insert_menu(
-                                     scc.insert_menu(load_menus())))),
+        self._menu_builder.build(self.menuBar(), refactoring.insert_menu(publishing.insert_menu(ishell.insert_menu(
+                                     rxx.insert_menu(scc.insert_menu(load_menus()))))),
                                  extra_menus=[("View", debugger_controller.MENU)])
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
@@ -1188,6 +1190,8 @@ class MainWindow(QMainWindow):
         # Komodo IDE's debugger (cmd_dbg*).
         self._commands.update(self.debugger().commands())
         for command_id, (run_, enabled_) in self.publishing().commands().items():
+            self._commands[command_id] = Command(run_, enabled=enabled_)
+        for command_id, (run_, enabled_) in self.refactoring().commands().items():
             self._commands[command_id] = Command(run_, enabled=enabled_)
         self._commands.update(self.source_control().commands())
         for command_id, url in help_menu.URLS.items():
@@ -2561,6 +2565,12 @@ class MainWindow(QMainWindow):
             self._publishing = publishing_window.PublishingController(self, get_global_prefs())
         return self._publishing
 
+    def refactoring(self):
+        """This window's Refactoring commands (refactoring/controller.py)."""
+        if getattr(self, "_refactoring", None) is None:
+            self._refactoring = refactoring_controller.RefactoringController(self, get_global_prefs())
+        return self._refactoring
+
     def refresh_publishing_status(self):
         """The publishing clouds in Places."""
         places = getattr(self, "_places", None)
@@ -2847,6 +2857,8 @@ class MainWindow(QMainWindow):
         insert = []
         if editor.filepath and vcs.repo_root(editor.filepath):
             insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
+        # refactoring overlay: insertbefore="editor-context-sep-extensions"
+        insert.append((scc.EDITOR_CONTEXT_ANCHOR, refactoring.context_menu_node()))
         menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
         addons.manager().add_context_items(menu, "editorContextMenu", self)
         # share/sources/editor.js: "Share .." at the end.
@@ -5811,6 +5823,7 @@ class MainWindow(QMainWindow):
         self.debugger().shutdown()
         self.shells().shutdown()
         self.publishing().close_dialogs()
+        self.refactoring().close_dialogs()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:
