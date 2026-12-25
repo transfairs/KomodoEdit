@@ -1624,7 +1624,14 @@ class MainWindow(QMainWindow):
             project=self._project,
             parent=self,
             brace_match=editor_commands.brace_match,
-            status_message=lambda message, timeout=5000: self.status_bar.showMessage(message, timeout))
+            status_message=lambda message, timeout=5000: self.status_bar.showMessage(message, timeout),
+            add_tool=self._add_tool_from_macro)
+
+    def _add_tool_from_macro(self, data):
+        """ko.toolbox2.addItem from a macro: into the global toolbox."""
+        path = toolbox_model.write_data(self._toolbox_root, data)
+        self._refresh_toolbox()
+        return path
 
     def _open_macro_uri(self, uri):
         """komodo.openURI / ko.open.URI."""
@@ -4313,6 +4320,7 @@ class MainWindow(QMainWindow):
         toolbox_model.ensure_default_toolbox(self._toolbox_root)
         toolbox_model.import_file_templates(self._toolbox_root)
         toolbox_model.import_abbreviations(self._toolbox_root)
+        toolbox_model.import_sample_tools(self._toolbox_root)
         self._abbreviations = abbrev.Abbreviations(self._abbreviation_trees)
         self._session_path = os.path.join(config_dir, session.FILENAME)
 

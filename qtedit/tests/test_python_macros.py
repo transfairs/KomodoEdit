@@ -74,8 +74,13 @@ class ApiTestCase(unittest.TestCase):
             self.run_macro("print 'python 2'\n")
         self.assertIn("Line 1", str(cm.exception))
         with self.assertRaises(macros.MacroError) as cm:
-            self.run_macro("komodo.components.classes\n")
+            self.run_macro("komodo.components.classes['@mozilla.org/x;1'].getService()\n")
         self.assertIn("XPCOM", str(cm.exception))
+
+    def test_info_service(self):
+        self.assertEqual(self.run_macro(
+            "return komodo.components.classes['@activestate.com/koInfoService;1'].getService().version"),
+            macro_api.KOMODO_VERSION)
 
     def test_observer_arguments(self):
         self.assertEqual(self.run_macro("return (subject, topic)", subject="s", topic="t"), ("s", "t"))

@@ -121,6 +121,31 @@ class JsMacroTestCase(unittest.TestCase):
         self.assertTrue(self.run_js("return subject.title == 'Untitled-1' && komodo.view.title == subject.title;",
                                     subject=view, topic=""))
 
+    def test_components_and_new_tools(self):
+        added = []
+        self.host.add_tool = lambda data: added.append(data) or "/toolbox/new.komodotool"
+        self.assertTrue(self.run_js(
+            "var info = Components.classes['@activestate.com/koInfoService;1'].getService();\n"
+            "var part = ko.toolbox2.createPartFromType('macro');\n"
+            "part.setStringAttribute('name', 'Made');\n"
+            "part.value = 'alert(1);\\nalert(2);';\n"
+            "part.setLongAttribute('rank', 5);\n"
+            "ko.toolbox2.addItem(part);\n"
+            "return Number(info.version.split('.')[0]) >= 12 && part.id == '/toolbox/new.komodotool'"
+            " && Components.interfaces.ISciMoz.SC_EOL_CRLF == 0;"))
+        self.assertEqual((added[0]["name"], added[0]["value"], added[0]["rank"], added[0]["language"]),
+                         ("Made", ["alert(1);", "alert(2);"], 5, "JavaScript"))
+        with self.assertRaises(macros.MacroError) as cm:
+            self.run_js("Components.classes['@mozilla.org/preferences-service;1'].getService();")
+        self.assertIn("isn't available", str(cm.exception))
+
+    def test_filepicker(self):
+        with mock.patch("PySide6.QtWidgets.QFileDialog.getOpenFileNames", return_value=(["/a", "/b"], "")):
+            self.run_js("ko.open.multipleURIs(ko.filepicker.browseForFiles('/tmp'));")
+        self.assertEqual(self.opened, ["/a", "/b"])
+        with mock.patch("PySide6.QtWidgets.QFileDialog.getExistingDirectory", return_value=""):
+            self.assertTrue(self.run_js("return ko.filepicker.getFolder(null, 'Pick') === null;"))
+
     def test_unknown_module(self):
         with self.assertRaises(macros.MacroError) as cm:
             self.run_js("require('ko/dom');")
@@ -181,6 +206,24 @@ class WindowTestCase(unittest.TestCase):
                                                          "komodo.view.selection = 'typed';\n"))
         js_run.assert_not_called()
         self.assertEqual(self.window._editor().current_text(), "typed")
+
+    def test_komodo_sample_directory_shortcut(self):
+        """Komodo's sample macro makes a macro that opens files from a
+        folder; both run."""
+        tree = toolbox_model.scan_toolbox(self.window._toolbox_root)
+        samples = next(f for f in tree.folders if f.name == "Sample Macros")
+        sample = next(i for i in samples.items if i.name == "Create Directory Shortcut")
+        with mock.patch("PySide6.QtWidgets.QFileDialog.getExistingDirectory", return_value=self.tmp.name):
+            self.window.invoke_tool(sample)
+        made = next(i for i in toolbox_model.scan_toolbox(self.window._toolbox_root).items
+                    if i.name == self.tmp.name)
+        self.written.append(made.path)
+        path = os.path.join(self.tmp.name, "picked.txt")
+        with open(path, "w") as f:
+            f.write("picked\n")
+        with mock.patch("PySide6.QtWidgets.QFileDialog.getOpenFileNames", return_value=([path], "")):
+            self.window.invoke_tool(made)
+        self.assertEqual(self.window._editor().filepath, path)
 
     def test_errors_are_reported(self):
         with mock.patch.object(main_window, "alert") as alert:

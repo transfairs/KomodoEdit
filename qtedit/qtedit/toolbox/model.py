@@ -13,10 +13,12 @@ for commands.
 """
 import json
 import os
-from dataclasses import dataclass, field
-
 import re
 import shutil
+import sys
+from dataclasses import dataclass, field
+
+from qtedit import paths
 
 ITEM_EXTENSION = ".komodotool"
 CLEAN_EXTENSION = ".ktf"  # koToolbox2.TOOL_EXTENSION_CLEAN
@@ -55,31 +57,14 @@ class ToolboxFolder:
     items: list = field(default_factory=list)  # list[ToolboxItem]
 
 
-_DEFAULT_ITEMS = [
-    (
-        "Hello Snippet" + ITEM_EXTENSION,
-        {"name": "Hello Snippet", "type": SNIPPET, "value": ["Hello, world!\n"]},
-    ),
-    (
-        "List Directory" + ITEM_EXTENSION,
-        {"name": "List Directory", "type": COMMAND, "value": ["ls -la"], "cwd": ""},
-    ),
-]
 # peSnippet.js addSnippet's attributes.
 _SNIPPET_FIELDS = {"set_selection": "false", "indent_relative": "false", "auto_abbreviation": "false",
                    "language": "Text", "treat_as_ejs": "false"}
 
 
 def ensure_default_toolbox(root_path):
-    """Seed a couple of example items on first run (root_path doesn't exist
-    yet) so the toolbox isn't empty and both item types are visible right
-    away. No-op on every later run."""
-    if os.path.isdir(root_path):
-        return
+    """The toolbox folder, made on first run."""
     os.makedirs(root_path, exist_ok=True)
-    for filename, data in _DEFAULT_ITEMS:
-        with open(os.path.join(root_path, filename), "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
 
 
 TOOL_META_START = "komodo tool: "
@@ -134,8 +119,6 @@ def _parse_item(path):
     item_type = data.get("type")
     if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE, URL):
         return None
-    if item_type in (COMMAND, MACRO) and path.endswith(CLEAN_EXTENSION):
-        return None  # clean-format commands and macros aren't read here
     if item_type == SNIPPET and "language" not in data:
         data["language"] = abbreviation_language(path)
     value = data.get("value") or [""]
@@ -365,8 +348,8 @@ def update_item(path, name, item_type, value, cwd="", language=""):
         json.dump(data, f, indent=2)
 
 
-FILE_TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))), "src", "samples", "tools", "File Templates")
+SAMPLE_TOOLS_DIR = os.path.join(paths.KOMODO_ROOT, "src", "samples", "tools")
+FILE_TEMPLATES_DIR = os.path.join(SAMPLE_TOOLS_DIR, "File Templates")
 _TEMPLATES_IMPORTED = ".file-templates-imported"
 
 
@@ -398,6 +381,44 @@ def import_abbreviations(root_path, src_dir=ABBREVIATIONS_DIR):
     dest = os.path.join(root_path, "Abbreviations")
     if not os.path.exists(dest):
         shutil.copytree(src_dir, dest, ignore=shutil.ignore_patterns(".consign"))
+    with open(marker, "w", encoding="utf-8"):
+        pass
+    return True
+
+
+# src/samples/tools/Conscript: what Komodo installs of the sample tools
+# besides Abbreviations and File Templates (imported above), by platform;
+# "x.ktf.std" / "x.ktf.win" become x.ktf.
+SAMPLE_FOLDERS = ("HTML", "Sample_Macros")
+SAMPLE_FILES = ("http_stackoverflow_com_.ktf", "Open_New_Window.ktf",
+                "Sample_Snippet_-_Double_Click_to_Insert.ktf", "toggle-word-wrap-edit.ktf")
+SAMPLE_FILES_WIN = ("Perldoc_on_selection_for_builtin.ktf", "Perldoc_on_selection_for_modules_.ktf",
+                    "Start_Browser.ktf", "pod2html_current_file.ktf")
+SAMPLE_FILES_STD = ("Count_words_in_selection_using_wc_.ktf",)
+SAMPLE_FILES_BY_PLATFORM = ("Find_in_Files.ktf", "Make_current_file_writeable.ktf")
+_SAMPLES_IMPORTED = ".sample-tools-imported"
+
+
+def import_sample_tools(root_path, src_dir=SAMPLE_TOOLS_DIR, windows=sys.platform.startswith("win")):
+    """koInitService.installSampleTools: the sample macros, commands and
+    HTML snippets copied into the toolbox, once (a marker file remembers
+    it, so deleted samples stay deleted)."""
+    marker = os.path.join(root_path, _SAMPLES_IMPORTED)
+    if os.path.exists(marker) or not os.path.isdir(src_dir):
+        return False
+    os.makedirs(root_path, exist_ok=True)
+    for folder in SAMPLE_FOLDERS:
+        src = os.path.join(src_dir, folder)
+        dest = os.path.join(root_path, folder)
+        if os.path.isdir(src) and not os.path.exists(dest):
+            shutil.copytree(src, dest, ignore=shutil.ignore_patterns(".consign", "Conscript"))
+    files = [(name, name) for name in SAMPLE_FILES + (SAMPLE_FILES_WIN if windows else SAMPLE_FILES_STD)]
+    files += [(name + (".win" if windows else ".std"), name) for name in SAMPLE_FILES_BY_PLATFORM]
+    for src_name, dest_name in files:
+        src = os.path.join(src_dir, src_name)
+        dest = os.path.join(root_path, dest_name)
+        if os.path.isfile(src) and not os.path.exists(dest):
+            shutil.copyfile(src, dest)
     with open(marker, "w", encoding="utf-8"):
         pass
     return True

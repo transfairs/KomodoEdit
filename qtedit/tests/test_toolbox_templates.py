@@ -63,3 +63,39 @@ class TemplatesTestCase(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.root, "File Templates", "Languages")))
         self.assertFalse(os.path.exists(os.path.join(self.root, "File Templates", "Web", ".consign")))
         self.assertFalse(model.import_file_templates(self.root))
+
+
+class SampleToolsTestCase(unittest.TestCase):
+    """koInitService.installSampleTools."""
+
+    def test_samples_installed_once_per_platform(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertTrue(model.import_sample_tools(root, windows=False))
+            names = sorted(os.listdir(root))
+            self.assertIn("Sample_Macros", names)
+            self.assertIn("HTML", names)
+            self.assertIn("Find_in_Files.ktf", names)
+            self.assertIn("Count_words_in_selection_using_wc_.ktf", names)
+            self.assertNotIn("Start_Browser.ktf", names)
+            tree = model.scan_toolbox(root)
+            find = next(i for i in tree.items if i.name == "Find in Files")
+            self.assertEqual(find.type, model.COMMAND)
+            self.assertIn("xargs", find.value)  # the .std variant
+            macros = next(f for f in tree.folders if f.name == "Sample Macros").items
+            self.assertEqual(sorted(m.name for m in macros),
+                             ["Create Directory Shortcut", "Run the current Macro", "View about:config",
+                              "Watch Komodo Error Log"])
+            self.assertTrue(all(m.data["language"] == "JavaScript" for m in macros))
+            # Deleted samples stay deleted.
+            os.remove(os.path.join(root, "Find_in_Files.ktf"))
+            self.assertFalse(model.import_sample_tools(root, windows=False))
+            self.assertNotIn("Find_in_Files.ktf", os.listdir(root))
+
+    def test_windows_variants(self):
+        with tempfile.TemporaryDirectory() as root:
+            model.import_sample_tools(root, windows=True)
+            names = os.listdir(root)
+            self.assertIn("Start_Browser.ktf", names)
+            self.assertNotIn("Count_words_in_selection_using_wc_.ktf", names)
+            with open(os.path.join(root, "Find_in_Files.ktf"), encoding="utf-8") as f:
+                self.assertNotIn("xargs", f.read())

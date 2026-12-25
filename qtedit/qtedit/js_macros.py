@@ -5,8 +5,9 @@ A macro runs as Komodo ran it, the body of
 `function (komodo[, subject, topic, data])`, with Komodo's globals
 around it: `ko` (the parts of Komodo's ko namespace macros used:
 commands, views.manager, open, statusBar, dialogs, interpolate, macros,
-toolbox2, prefs, logging, markers), alert/confirm/prompt, setTimeout
-and friends, and require() for the Komodo SDK modules. ko/editor and
+toolbox2, projects, filepicker, prefs, logging, markers), Components
+as komodo.components has it, alert/confirm/prompt, setTimeout and
+friends, and require() for the Komodo SDK modules. ko/editor and
 ko/views are Komodo's own sdk/editor.js and sdk/views.js, loaded from
 the Komodo tree; the modules that were XPCOM underneath (ko/prefs,
 ko/dialogs, notify/notify, ko/logging, ...) are written here.
@@ -57,6 +58,7 @@ _PRELUDE = r"""
         return r;
     }
     function fromPy(v) {
+        if (v === undefined) return null;  // Python's None
         if (v === null || typeof v !== "object") return v;
         if (v.__undefined) return undefined;
         if (v.__handle !== undefined) return wrap(v.__handle);
@@ -440,12 +442,18 @@ class _Ko:
                                multipleURIs=lambda uris, *args: [host.open_uri(u) for u in uris] and None)
         self.statusBar = _Namespace(AddMessage=self._status_message, clear=lambda: self._status_message(""))
         self.dialogs = _Namespace(alert=self._alert, yesNo=self._yes_no, yesNoCancel=self._yes_no_cancel,
-                                  okCancel=self._ok_cancel, prompt=self._prompt)
+                                  okCancel=self._ok_cancel, prompt=self._prompt,
+                                  internalError=self._internal_error)
+        self.filepicker = _FilePicker(runner)
         self.interpolate = _Namespace(interpolateString=self._interpolate,
                                       getWordUnderCursor=self._word_under_cursor)
         self.macros = _Namespace(CURRENT_MACRO_VERSION=CURRENT_MACRO_VERSION, current=runner.api.macro)
-        self.toolbox2 = _Namespace(getToolsByTypeAndName=self._tools, invokeTool=self._invoke_tool)
-        self.projects = _Namespace(executeMacro=lambda part, *args: self._invoke_tool(part))
+        self.toolbox2 = _Namespace(getToolsByTypeAndName=self._tools, invokeTool=self._invoke_tool,
+                                   createPartFromType=macro_api.new_part, addItem=self._add_item,
+                                   addNewItemToParent=self._add_item)
+        self.projects = _Namespace(executeMacro=lambda part, *args: self._invoke_tool(part),
+                                   executeMacroById=self._execute_macro_by_id,
+                                   invokePartById=self._execute_macro_by_id)
         self.logging = _logging_module()
         self.markers = _Namespace(**MARKERS)
         self.prefs = macro_api.Prefs(host.global_prefs) if host.global_prefs is not None else None
@@ -475,6 +483,22 @@ class _Ko:
         text = "\n".join(t for t in (prompt, label) if t)
         return dialogs.prompt(text, value or "", title, parent=self._runner.host.parent)
 
+    def _internal_error(self, error, text=None, *args):
+        dialogs.alert(self._prefs(), str(error), text, "Internal Error", parent=self._runner.host.parent)
+
+    def _add_item(self, part, parent=None, *args):
+        """ko.toolbox2.addItem: the new tool into the toolbox."""
+        if self._runner.host.add_tool is None:
+            raise MacroError("Tools can't be added here.")
+        path = self._runner.host.add_tool(part.data())
+        part.item.path = path
+
+    def _execute_macro_by_id(self, tool_id, *args):
+        for item in macro_api.iter_tool_items(self._runner.host.toolbox_trees()):
+            if item.path == tool_id:
+                return self._invoke_tool(macro_api.Part(item))
+        raise MacroError(f"There is no tool {tool_id}.")
+
     def _interpolate(self, s, bracketed=False, *args):
         return self._runner.api.interpolate(s, bracketed)
 
@@ -494,6 +518,43 @@ class _Ko:
         if self._runner.invoke_tool is None:
             raise MacroError("Tools can't be invoked here.")
         self._runner.invoke_tool(part.item)
+
+
+class _FilePicker:
+    """ko.filepicker (filepickers.js): paths, or null for Cancel."""
+
+    def __init__(self, runner):
+        self._runner = runner
+
+    def _start(self, directory, name=None):
+        directory = directory or ""
+        return os.path.join(directory, name) if name else directory
+
+    def getFolder(self, default_dir=None, prompt=None, *args):
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self._runner.host.parent, prompt or "", default_dir or "") or None
+
+    browseForDir = getFolder
+
+    def browseForFile(self, default_dir=None, default_name=None, title=None, *args):
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self._runner.host.parent, title or "Open File",
+                                              self._start(default_dir, default_name))
+        return path or None
+
+    browseForExeFile = browseForFile
+
+    def browseForFiles(self, default_dir=None, default_name=None, title=None, *args):
+        from PySide6.QtWidgets import QFileDialog
+        paths, _ = QFileDialog.getOpenFileNames(self._runner.host.parent, title or "Open Files",
+                                                self._start(default_dir, default_name))
+        return paths or None
+
+    def saveFile(self, default_dir=None, default_name=None, title=None, *args):
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getSaveFileName(self._runner.host.parent, title or "Save File",
+                                              self._start(default_dir, default_name))
+        return path or None
 
 
 class _SdkDialogs:
@@ -570,6 +631,7 @@ class JsMacroRunner(QObject):
         glob.setProperty("alert", self.js(self._alert))
         glob.setProperty("confirm", self.js(self._confirm))
         glob.setProperty("prompt", self.js(self._prompt))
+        glob.setProperty("Components", self.js(api.components))
         from qtedit import macros
         for name, obj in macros.GLOBALS.items():
             glob.setProperty(name, self.js(obj))

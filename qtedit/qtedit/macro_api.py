@@ -8,6 +8,10 @@ macros used, komodo.macro for the running toolbox item. XPCOM
 (komodo.components, komodo.domdocument) has no counterpart in qtedit:
 touching it raises a MacroError that says so.
 
+komodo.components answers the ISciMoz constants and koIInfoService
+(macros checked Komodo's version with it); other XPCOM components
+raise a MacroError that says they aren't available.
+
 A MacroHost is what the API needs of the window; main_window.py gives
 one for itself.
 """
@@ -32,7 +36,7 @@ class MacroHost:
     def __init__(self, run_command, open_uri, toolbox_trees, current_editor, editors=lambda: [],
                  editor_title=lambda editor: "", save_editor=lambda editor: True,
                  set_language=None, global_prefs=None, project=None, parent=None, brace_match=None,
-                 status_message=None):
+                 status_message=None, add_tool=None):
         self.run_command = run_command
         self.open_uri = open_uri
         self.toolbox_trees = toolbox_trees
@@ -46,6 +50,7 @@ class MacroHost:
         self.parent = parent
         self.brace_match = brace_match
         self.status_message = status_message
+        self.add_tool = add_tool  # add_tool(data) -> path: a new tool in the toolbox
 
 
 class _Unavailable:
@@ -61,6 +66,79 @@ class _Unavailable:
 
     def __bool__(self):
         return False
+
+
+# What koIInfoService.version tells macros that check Komodo's version.
+KOMODO_VERSION = "12.10.0"
+
+
+class _InfoService:
+    """koIInfoService, the one XPCOM service macros asked for most (to
+    check Komodo's version)."""
+    version = KOMODO_VERSION
+    buildNumber = "0"
+    buildType = "release"
+    productType = "Edit"
+    prettyProductType = "Edit"
+    platform = {"win32": "win32-x86", "darwin": "macosx"}.get(sys.platform, "linux-x86_64")
+    buildPlatform = platform
+    osSystem = {"win32": "Windows", "darwin": "Darwin"}.get(sys.platform, "Linux")
+
+
+_SERVICES = {"@activestate.com/koInfoService;1": _InfoService}
+
+
+class _Component:
+    def __init__(self, contract):
+        self._contract = contract
+
+    def getService(self, interface=None):
+        factory = _SERVICES.get(self._contract)
+        if factory is None:
+            raise MacroError(f"The XPCOM component {self._contract} isn't available in qtedit.")
+        return factory()
+
+    createInstance = getService
+
+
+class _Classes:
+    """Components.classes["@activestate.com/...;1"]."""
+
+    def __getattr__(self, contract):
+        if contract.startswith("__"):
+            raise AttributeError(contract)
+        return _Component(contract)
+
+    __getitem__ = __getattr__
+
+
+class _Interfaces:
+    """Components.interfaces: ISciMoz's constants, a name for the rest."""
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        if name in ("ISciMoz", "ISciMozLite"):
+            from qtedit.scimoz import CONSTANTS
+            return types.SimpleNamespace(**CONSTANTS)
+        return types.SimpleNamespace(name=name)
+
+    __getitem__ = __getattr__
+
+
+class Components:
+    """komodo.components (Components in JavaScript): no XPCOM, but the
+    ISciMoz constants and koIInfoService."""
+
+    def __init__(self):
+        self.classes = _Classes()
+        self.interfaces = _Interfaces()
+        self.results = types.SimpleNamespace(NS_OK=0, NS_ERROR_FAILURE=0x80004005,
+                                             NS_ERROR_NOT_IMPLEMENTED=0x80004001)
+        self.utils = _Unavailable("Components.utils")
+
+    def __bool__(self):
+        return True
 
 
 class Prefs:
@@ -309,10 +387,12 @@ class View:
 
 
 class Part:
-    """A toolbox item (koITool) as komodo.macro and findPart answer it."""
+    """A toolbox item (koITool) as komodo.macro and findPart answer it,
+    or a new one from ko.toolbox2.createPartFromType."""
 
     def __init__(self, item):
         self._item = item
+        self.iconurl = item.data.get("icon", "")
 
     @property
     def item(self):
@@ -322,6 +402,10 @@ class Part:
     def name(self):
         return self._item.name
 
+    @name.setter
+    def name(self, value):
+        self._item.name = self._item.data["name"] = str(value)
+
     @property
     def type(self):
         return self._item.type
@@ -329,6 +413,10 @@ class Part:
     @property
     def value(self):
         return self._item.value
+
+    @value.setter
+    def value(self, text):
+        self._item.value = str(text)
 
     @property
     def id(self):
@@ -361,6 +449,47 @@ class Part:
     def hasAttribute(self, name):
         return name in self._item.data
 
+    def setStringAttribute(self, name, value):
+        if name == "name":
+            self.name = value
+        else:
+            self._item.data[name] = str(value)
+
+    def setBooleanAttribute(self, name, value):
+        self._item.data[name] = bool(value)
+
+    def setLongAttribute(self, name, value):
+        self._item.data[name] = int(value)
+
+    def data(self):
+        """The fields a .komodotool file holds."""
+        data = dict(self._item.data)
+        data.update(name=self._item.name, type=self._item.type, value=self._item.value.splitlines())
+        if self.iconurl:
+            data["icon"] = self.iconurl
+        return data
+
+    def save(self):
+        if not self._item.path:
+            raise MacroError("The tool isn't in a toolbox yet (ko.toolbox2.addItem).")
+        from qtedit.toolbox import model as toolbox_model
+        toolbox_model.set_item_fields(self._item.path, self.data())
+
+
+# koToolbox2 tool defaults, for createPartFromType.
+_NEW_TOOL_FIELDS = {
+    "macro": {"language": "JavaScript", "async": False, "trigger_enabled": False, "trigger": "", "rank": 100},
+    "snippet": {"set_selection": "false", "indent_relative": "false", "auto_abbreviation": "false",
+                "treat_as_ejs": "false"},
+    "command": {"cwd": "", "env": "", "insertOutput": False, "parseOutput": False, "runIn": "command-output-window"},
+}
+
+
+def new_part(tool_type):
+    from qtedit.toolbox.model import ToolboxItem
+    data = {"type": tool_type, **_NEW_TOOL_FIELDS.get(tool_type, {})}
+    return Part(ToolboxItem(name="", type=tool_type, value="", data=data))
+
 
 def iter_tool_items(folders):
     from qtedit.toolbox import model as toolbox_model
@@ -392,7 +521,7 @@ class KomodoAPI:
         # Run for a trigger or notification: the macro gets subject,
         # topic and data.
         self.observer = subject is not None or bool(topic)
-        self.components = _Unavailable("komodo.components")
+        self.components = Components()
         self.domdocument = _Unavailable("komodo.domdocument")
         self.window = None
 
