@@ -42,7 +42,6 @@ MARKERS = {
     "MARKNUM_BOOKMARK1": 7, "MARKNUM_BOOKMARK": 6, "MARKNUM_TRANSIENTMARK": 0,
 }
 # require() names served from Komodo's own SDK files.
-SDK_DIR = "src/chrome/komodo/content/sdk"
 SDK_MODULES = {"ko/editor": "editor.js", "ko/views": "views.js"}
 
 _PRELUDE = r"""
@@ -337,7 +336,7 @@ class _Bridge(QObject):
         file_name = SDK_MODULES.get(name)
         if file_name is None:
             return None
-        path = os.path.join(paths.KOMODO_ROOT, SDK_DIR, file_name)
+        path = os.path.join(paths.KOMODO_ROOT, "src", "chrome", "komodo", "content", "sdk", file_name)
         try:
             with open(path, encoding="utf-8") as f:
                 return f.read()

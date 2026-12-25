@@ -20,8 +20,7 @@ KOMODO_ROOT = os.environ.get(ENV) or REPO_ROOT
 KOMODO_DATA = (
     "contrib/catalogs",  # DTDs and RELAX NG schemas (XML/HTML completion)
     "contrib/jslint/jshint.js",
-    "src/chrome/komodo/content/sdk/editor.js",  # require("ko/editor") in macros
-    "src/chrome/komodo/content/sdk/views.js",  # require("ko/views")
+    "src/chrome/komodo/content/sdk",  # require("ko/editor"), require("ko/views") in macros
     "src/chrome/komodo/skin",
     "src/codeintel/lib/codeintel2/catalogs",  # API catalogs
     "src/editor/catalogs",  # the XML catalogs pointing at contrib/catalogs
