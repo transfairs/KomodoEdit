@@ -69,6 +69,7 @@ from qtedit.refactoring import controller as refactoring_controller
 from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
+from qtedit import dbexplorer
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -309,6 +310,7 @@ class MainWindow(QMainWindow):
         self._macro_recorder.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
         self._build_menu()
         self._build_places(project_dir)
+        self._build_dbexplorer()
         self._build_toolbox()
         self._build_find_results()
         self._build_vcs()
@@ -316,6 +318,7 @@ class MainWindow(QMainWindow):
         ishell.ensure_registered()
         httpinspector.ensure_registered()
         profiler.ensure_registered()
+        dbexplorer.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -1166,6 +1169,8 @@ class MainWindow(QMainWindow):
             # Tools > Code Profiler (profiler/)
             profiler.COMMAND_OPEN: Command(self._open_profiler),
             profiler.COMMAND_OPEN_SAVED: Command(self._open_saved_profile),
+            # The Databases pane (dbexplorer/)
+            dbexplorer.COMMAND_REFRESH: Command(lambda: self.dbexplorer_pane().refresh_connection()),
             # Tools > Interactive Shell (ishell/)
             "cmd_startInteractiveShell": Command(lambda: self.shells().start()),
             "cmd_toggleInteractiveShell": Command(
@@ -2610,6 +2615,39 @@ class MainWindow(QMainWindow):
                   if isinstance(w, MainWindow) and w is not self and w.isVisible()]
         if not others:
             profiler_window.close_all()
+
+    # Database Explorer (dbexplorer/) ---------------------------------------------
+
+    def _build_dbexplorer(self):
+        """modules/dbexplorer overlay.xul: the "Databases" widget in the
+        left pane."""
+        from qtedit.dbexplorer.pane import DatabasesPane
+        self._dbexplorer = DatabasesPane(get_global_prefs(), self)
+        self.left_pane.add_widget(dbexplorer.WIDGET_ID, dbexplorer.LABEL, self._dbexplorer, "database")
+
+    def dbexplorer_pane(self):
+        return self._dbexplorer
+
+    def show_dbexplorer(self):
+        """ko.uilayout.toggleTab("dbexplorer_viewbox", false)."""
+        self.toggle_tab(dbexplorer.WIDGET_ID, False)
+
+    def _load_sqlite_database(self, path):
+        """ko.open.loadSqliteDatabase: an SQLite file goes into the
+        Databases pane instead of an editor tab."""
+        if remotefiles.is_remote(path) or not os.path.isfile(path):
+            return False
+        if os.path.splitext(path)[1].lstrip(".").lower() not in dbexplorer.SQLITE_EXTENSIONS:
+            return False
+        return self._dbexplorer.add_sqlite_file(path)
+
+    def _close_dbexplorer_windows(self):
+        """The table windows close with the last Komodo window."""
+        from qtedit.dbexplorer import table_window
+        others = [w for w in QApplication.topLevelWidgets()
+                  if isinstance(w, MainWindow) and w is not self and w.isVisible()]
+        if not others:
+            table_window.close_all()
 
     def _close_http_inspector(self):
         """With the last Komodo window the HTTP Inspector window goes too
@@ -5884,6 +5922,7 @@ class MainWindow(QMainWindow):
         self.refactoring().close_dialogs()
         self._close_http_inspector()
         self._close_profilers()
+        self._close_dbexplorer_windows()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:
@@ -6553,6 +6592,8 @@ class MainWindow(QMainWindow):
             if same_path(editor.filepath, path):
                 self.tabs.setCurrentIndex(i)
                 return
+        if self._load_sqlite_database(path):
+            return
 
         remote = remotefiles.is_remote(path)
         if remote:
