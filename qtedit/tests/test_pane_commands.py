@@ -9,6 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from qtedit import keybindings, minimap, openfiles, places  # noqa: E402
@@ -39,6 +40,8 @@ class PaneCommandsTestCase(unittest.TestCase):
     def tearDown(self):
         self.window.close_without_asking()
         self.window.deleteLater()
+        # Gone for good, its toolbar's timer and pref hooks with it.
+        _app.sendPostedEvents(self.window, QEvent.Type.DeferredDelete)
         _app.processEvents()
         self.tmp.cleanup()
 

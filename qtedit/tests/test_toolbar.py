@@ -3,6 +3,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QWidget  # noqa: E402
 
 from qtedit import toolbar  # noqa: E402
@@ -34,7 +35,12 @@ class ToolbarTestCase(unittest.TestCase):
         self.window.show()
 
     def tearDown(self):
+        # Gone for good: a toolbar left behind keeps updating from the
+        # (global) toolbar rows and the prefs in later tests.
+        self.bar._timer.stop()
+        self.window.close()
         self.window.deleteLater()
+        QApplication.sendPostedEvents(self.window, QEvent.Type.DeferredDelete)
 
     def test_default_hidden_buttons_and_groups(self):
         self.assertTrue(self.bar.buttons["saveAllButton"].isHidden())
@@ -112,7 +118,12 @@ class ToolbarSizeTestCase(unittest.TestCase):
         QApplication.processEvents()
 
     def tearDown(self):
+        # Gone for good: a toolbar left behind keeps updating from the
+        # (global) toolbar rows and the prefs in later tests.
+        self.bar._timer.stop()
+        self.window.close()
         self.window.deleteLater()
+        QApplication.sendPostedEvents(self.window, QEvent.Type.DeferredDelete)
 
     def test_button_sizes(self):
         save = self.bar.buttons["saveButton"]

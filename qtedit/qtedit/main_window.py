@@ -63,6 +63,7 @@ from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
 from qtedit import rxx
+from qtedit import ishell
 from qtedit.repo_watch import RepoWatcher
 from qtedit import keybindings
 from qtedit import mapped_uris
@@ -305,6 +306,7 @@ class MainWindow(QMainWindow):
         self._build_find_results()
         self._build_vcs()
         self._build_debugger()
+        ishell.ensure_registered()
         self._build_codeintel()
         self._restore_workspace()
 
@@ -664,8 +666,11 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), rxx.insert_menu(scc.insert_menu(load_menus())),
+        self._menu_builder.build(self.menuBar(), ishell.insert_menu(rxx.insert_menu(scc.insert_menu(load_menus()))),
                                  extra_menus=[("View", debugger_controller.MENU)])
+        shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
+        if shell_menu is not None:
+            shell_menu.aboutToShow.connect(self._update_shell_menu)
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
             templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
@@ -1141,6 +1146,23 @@ class MainWindow(QMainWindow):
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
             "cmd_toolsRx": Command(self._rx_toolkit),
+            # Tools > Interactive Shell (ishell/)
+            "cmd_startInteractiveShell": Command(lambda: self.shells().start()),
+            "cmd_toggleInteractiveShell": Command(
+                lambda: self.shells().toggle(),
+                enabled=lambda: self.shells().find(self.shells().default_language()) is not None
+                or self.shells().can_start(self.shells().default_language())),
+            **{ishell.start_command(language): Command(
+                lambda language=language: self.shells().start(language),
+                enabled=lambda language=language: self.shells().can_start(language))
+               for language in ishell.LANGUAGES},
+            "cmd_dbgInteractiveClearBuffer": Command(
+                lambda: self.shells().clear_buffer(),
+                enabled=lambda: self.shells().current() is not None),
+            "cmd_dbgInteractiveStop": Command(
+                lambda: self.shells().stop_current(),
+                enabled=lambda: self.shells().current() is not None),
+            "cmd_configureInteractiveShell": Command(lambda: self.open_preferences("ishellItem")),
             "menu_compareFiles": Command(self._compare_files),
             "cmd_toolsRunCommand": Command(lambda: self._runner.show_dialog()),
             # Tools > Macros
@@ -1768,6 +1790,7 @@ class MainWindow(QMainWindow):
         }, menus={
             "historyRecentLocations": self._fill_recent_locations_menu,
             "tabPicker": self._fill_tabs_and_sidebars_menu,
+            "buttonInteractiveShell": self._fill_shell_button_menu,
         }, parent=self)
         self._toolbar = toolbar
         self.notifier = notify.Notifier(
@@ -1842,6 +1865,29 @@ class MainWindow(QMainWindow):
         pane = self.sender()
         if pane is not None:
             self.move_widget(widget_id, pane)
+
+    def _update_shell_menu(self):
+        """DBG_UpdateIShellToolbarButton: the toggle names the default
+        language."""
+        action = self._menu_builder.actions.get("cmd_toggleInteractiveShell")
+        if action is not None:
+            label = f"{ishell.TOGGLE_LABEL} ({self.shells().default_language()})"
+            keys = action.text().partition("\t")[2]
+            action.setText(f"{label}\t{keys}" if keys else label)
+
+    def _fill_shell_button_menu(self, menu):
+        """buttonInteractiveShellPopup: the toggle (naming the default
+        language, DBG_UpdateIShellToolbarButton) and a new shell per
+        language, each enabled when its interpreter is found."""
+        shells = self.shells()
+        language = shells.default_language()
+        toggle = menu.addAction(f"{ishell.TOGGLE_LABEL} ({language})")
+        toggle.triggered.connect(lambda: self._run_command_id("cmd_toggleInteractiveShell"))
+        menu.addSeparator()
+        for name in ishell.MENU_ORDER:
+            action = menu.addAction(ishell.LANGUAGES[name].label)
+            action.setEnabled(shells.can_start(name))
+            action.triggered.connect(lambda _c=False, n=name: self._run_command_id(ishell.start_command(n)))
 
     def _fill_recent_locations_menu(self, menu):
         """history.js init_popup_menu_recent_locations: forward locations,
@@ -2496,6 +2542,13 @@ class MainWindow(QMainWindow):
         if getattr(self, "_debugger", None) is None:
             self._debugger = debugger_controller.DebugController(self)
         return self._debugger
+
+    def shells(self):
+        """This window's interactive shells (ishell/pane.py)."""
+        if getattr(self, "_shells", None) is None:
+            from qtedit.ishell.pane import ShellManager
+            self._shells = ShellManager(self, get_global_prefs())
+        return self._shells
 
     def _build_debugger(self):
         # Komodo IDE's Breakpoints tab; each debug session adds its own.
@@ -5681,6 +5734,10 @@ class MainWindow(QMainWindow):
         if not self._closing_without_asking and not self.offer_to_save_all():
             event.ignore()
             return
+        # debugger.js: running interactive shells are killed, after asking.
+        if not self._closing_without_asking and not self.shells().can_close_window():
+            event.ignore()
+            return
         # views.p.xml: the changes the user chose not to save have no backup.
         for editor in self._file_editors():
             autosave.remove(editor.filepath)
@@ -5697,6 +5754,7 @@ class MainWindow(QMainWindow):
         for project in self._projects:
             self._save_session_of(project)
         self.debugger().shutdown()
+        self.shells().shutdown()
         self.codeintel.shutdown()
         self._history.close()
         # A closed window no longer checks its files when the app is activated.

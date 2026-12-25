@@ -45,7 +45,7 @@ class Button:
     label: str
     tooltip: str
     hidden: bool = False  # the default kohidden
-    kind: str = "button"  # "checkbox" or "menu"
+    kind: str = "button"  # "checkbox", "menu" or "menu-button" (a command and a menu)
 
 
 @dataclass
@@ -98,8 +98,10 @@ LEFT = [
         Button("debugStepOutButton", "cmd_dbgStepOut", ".debug-stepout-icon:before", "Step Out",
                "Step out"),
     ]),
-    # Komodo IDE's #side-bottom-toolbar (#if WITH_RX).
+    # Komodo IDE's #side-bottom-toolbar (#if WITH_RX, debugger/overlay.p.xul).
     Group("toolsToolbarGroup", [
+        Button("buttonInteractiveShell", "cmd_startInteractiveShell", ".ishell-icon > .box-inherit:before",
+               "Shell", "Start an Interactive Shell", kind="menu-button"),
         Button("buttonRxToolkit", "cmd_toolsRx", ".rx-icon:before", "Rx", "Rx Toolkit"),
     ]),
 ]
@@ -608,13 +610,14 @@ class KomodoToolbar(QToolBar):
             tool.setStyleSheet("QToolButton { padding-left: 0; padding-right: 2px; }")
         if button.kind == "checkbox":
             tool.setCheckable(True)
-        if button.kind == "menu":
+        if button.kind in ("menu", "menu-button"):
             menu = QMenu(tool)
             filler = self._menus.get(button.id)
             if filler is not None:
                 menu.aboutToShow.connect(lambda m=menu, f=filler: (m.clear(), f(m)))
             tool.setMenu(menu)
-            tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            tool.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup if button.kind == "menu"
+                              else QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         if button.command is not None:
             tool.clicked.connect(lambda _c=False, b=button: self._run(b))
         self.buttons[button.id] = tool
