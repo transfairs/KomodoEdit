@@ -16,7 +16,7 @@ confinement: devmode
 grade: devel
 # The real Komodo app icon, from the staged Komodo data (see
 # main_window.py's APP_ICON_PATH).
-icon: build-data/komodo/build/release/main/komodo128.edit.png
+icon: build-data/komodo/src/main/komodo128.edit.png
 
 apps:
   komodoedit-qt:

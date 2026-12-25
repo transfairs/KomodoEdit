@@ -1,12 +1,10 @@
 """Parser for Komodo's `.lexres` compiled-UDL-lexer format.
 
-find_lexres_for_language() below expects the prebuilt .lexres files sitting
-under build/release/udl/build/ (see qtedit/qtedit/codeintel_client.py's
-DEFAULT_IMPORT_PATHS docstring for the same "reuse a prior partial build's
-artifacts" pattern) -- a fresh checkout without that directory just won't
-find any UDL languages, falling back to the Pygments highlighter.
+find_lexres_for_language() below finds the .lexres files qtedit ships in
+qtedit/udl/lexers/, compiled from Komodo's src/udl by qtedit.udl.luddite
+(tools/build_udl_lexers.py).
 
-`.lexres` files are produced by src/udl/ludditelib (`luddite compile`) from
+`.lexres` files are produced by luddite (`luddite compile`, src/udl/ludditelib, ported as qtedit.udl.luddite) from
 `.udl` language-definition sources, and were historically consumed by
 Komodo's own C++ Scintilla lexer at src/scintilla/lexers/LexUDL.cxx. That
 lexer doesn't exist in modern/upstream Scintilla, so this module -- together
@@ -23,10 +21,8 @@ content (a string can span multiple lines), and the *next* opcode that needs
 a string argument (e.g. ASTC_LANGUAGE_NAME, ASTC_CREATE_NEW_TRAN) consumes
 whatever is currently in the scratch buffer.
 """
-import os
 from dataclasses import dataclass, field
 
-from qtedit.paths import KOMODO_ROOT
 
 # ASTC_* opcodes (LexUDL.cxx:244-297)
 ASTC_META_COMMENTS = 1
@@ -385,18 +381,8 @@ def parse_lexres(path):
 
 
 def find_lexres_for_language(language_name):
-    """Path to a prebuilt `.lexres` for `language_name`, or None if there
-    isn't one (e.g. no build/release/ tree, or this language isn't UDL-based
-    at all -- most languages use one of Scintilla's built-in/Pygments
-    lexers instead, UDL is only for the handful that need it)."""
-    path = os.path.join(
-        KOMODO_ROOT,
-        "build",
-        "release",
-        "udl",
-        "build",
-        language_name,
-        "lexers",
-        f"{language_name}.lexres",
-    )
-    return path if os.path.isfile(path) else None
+    """Path to the `.lexres` for `language_name`, or None if this language
+    isn't UDL-based (most languages use the Pygments lexers instead, UDL is
+    only for the handful that need it)."""
+    from qtedit.udl import lexers
+    return lexers.path(language_name)

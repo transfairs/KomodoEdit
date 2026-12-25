@@ -4,7 +4,7 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
-from qtedit import keybindings
+from qtedit import keybindings, menus
 from qtedit.pref_tree import PrefTree
 from qtedit.skin.menulist import Menulist
 
@@ -43,9 +43,12 @@ def event_to_label(event):
         return ""
     mods = event.modifiers()
     parts = []
-    if mods & Qt.KeyboardModifier.MetaModifier:
+    command, control = Qt.KeyboardModifier.MetaModifier, Qt.KeyboardModifier.ControlModifier
+    if menus.MAC_KEYS:  # Qt's ControlModifier is Command there
+        command, control = control, command
+    if mods & command:
         parts.append("Meta")
-    if mods & Qt.KeyboardModifier.ControlModifier:
+    if mods & control:
         parts.append("Ctrl")
     if mods & Qt.KeyboardModifier.AltModifier:
         parts.append("Alt")

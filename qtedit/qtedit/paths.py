@@ -1,6 +1,7 @@
-"""Where qtedit finds Komodo's own files: skins, icons, UDL lexers, API
-catalogs, add-on modules, samples and the like (KOMODO_ROOT/src/...,
-KOMODO_ROOT/build/release/...).
+"""Where qtedit finds Komodo's own files: skins, icons, API catalogs,
+add-on modules, samples and the like (KOMODO_ROOT/src/..., contrib/...).
+All are sources in git: the UDL lexers, which Komodo's build compiled,
+qtedit compiles itself (qtedit/udl/lexers).
 
 Run from the repository, that is the checkout qtedit/ sits in. An
 installed qtedit (the snap) has no checkout around it: there
@@ -17,8 +18,6 @@ KOMODO_ROOT = os.environ.get(ENV) or REPO_ROOT
 # KOMODO_ROOT (found with the test suite under an audit hook plus the
 # paths the code builds for Qt's own file reads).
 KOMODO_DATA = (
-    "build/release/main/komodo128.edit.png",  # the window icon
-    "build/release/udl",  # compiled UDL lexers (.lexres)
     "contrib/catalogs",  # DTDs and RELAX NG schemas (XML/HTML completion)
     "contrib/jslint/jshint.js",
     "src/chrome/komodo/skin",
@@ -28,6 +27,8 @@ KOMODO_DATA = (
     "src/lint/perl",  # HTML::Lint, HTML::Tidy wrappers
     "src/modules",  # the bundled add-ons
     "src/samples",  # sample project, abbreviations, file templates
+    "src/main/komodo128.edit.png",  # the window icon
     "src/schemes/color_schemes",
     "src/sdk/share",  # koextgen templates
+    "src/udl/skel",  # the UDL languages' XML catalogs (xmlcatalogs/)
 )

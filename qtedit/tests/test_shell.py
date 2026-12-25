@@ -141,8 +141,34 @@ class ConsoleScriptTestCase(unittest.TestCase):
     def test_console_argv(self):
         with mock.patch.object(shell, "WINDOWS", True):
             self.assertEqual(run.console_argv(r"C:\a b\x.bat"), ["start", '""', r'"C:\a b\x.bat"'])
-        with mock.patch.object(shell, "WINDOWS", False):
+        with mock.patch.object(shell, "WINDOWS", False), mock.patch.object(run.sys, "platform", "linux"):
             self.assertEqual(run.console_argv("/tmp/x.sh"), ["xterm", "-e", "/bin/sh", "/tmp/x.sh"])
+
+    @unittest.skipIf(sys.platform.startswith("win"), "runs the wrapper with /bin/sh")
+    def test_macos_terminal(self):
+        """Terminal.app gets the run's directory and environment through
+        a wrapper, which removes itself."""
+        import re
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.path.join(tmp, "it's here")
+            os.mkdir(cwd)
+            out = os.path.join(tmp, "out.txt")
+            script = os.path.join(tmp, "run me.sh")
+            with open(script, "w") as f:
+                f.write(f'pwd > "{out}"; printf "%s\\n" "$FOO" >> "{out}"\n')
+            with mock.patch.object(shell, "WINDOWS", False), mock.patch.object(run.sys, "platform", "darwin"):
+                argv = run.console_argv(script, cwd, ["FOO=a \"b\" $c", "PATH=" + os.environ["PATH"], "1BAD=x"])
+            self.assertEqual(argv[:5], ["osascript", "-e", 'tell application "Terminal"', "-e", "activate"])
+            self.assertEqual(argv[-2:], ["-e", "end tell"])
+            m = re.fullmatch(r'do script "/bin/sh (\S+); exit"', argv[6])
+            self.assertIsNotNone(m, argv[6])
+            wrapper = m.group(1)
+            subprocess.run(["/bin/sh", wrapper], check=True, timeout=30)
+            self.assertFalse(os.path.exists(wrapper))
+            with open(out) as f:
+                self.assertEqual(f.read().splitlines(), [os.path.realpath(cwd), 'a "b" $c'])
 
 
 class UserDataTestCase(unittest.TestCase):

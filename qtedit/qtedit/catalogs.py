@@ -86,7 +86,7 @@ def xml_catalogs(prefs):
     found those in its extensions' xmlcatalogs/ dirs) and Komodo's own
     root catalog, in that order."""
     paths = [p for p in (prefs.get(XML_CATALOGS_PREF) or "").split(os.pathsep) if p.strip()]
-    paths += sorted(glob.glob(os.path.join(icons.KOMODO_ROOT, "build", "release", "udl", "build",
+    paths += sorted(glob.glob(os.path.join(icons.KOMODO_ROOT, "src", "udl", "skel",
                                            "*", "xmlcatalogs", "catalog.xml")))
     paths.append(os.path.join(icons.KOMODO_ROOT, "src", "editor", "catalogs", "catalog.xml"))
     return paths

@@ -10,7 +10,7 @@ from qtedit import memory
 app = QApplication.instance() or QApplication([])
 
 
-@unittest.skipUnless(os.path.isdir("/proc"), "needs /proc")
+@unittest.skipUnless(os.path.isdir("/proc") or memory.WINDOWS or memory.MACOS, "no backend for this system")
 class MemoryReportTestCase(unittest.TestCase):
     def test_children_and_their_memory(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -24,6 +24,14 @@ class MemoryReportTestCase(unittest.TestCase):
         self.assertIn("-- resident, all processes", text)
         self.assertIn("2.00 KB (66.7%) -- a.py", text)
         self.assertIn("-- Python objects (by type)", text)
+
+    def test_ps_parsing(self):
+        """macOS: the process tree from ps."""
+        class Out:
+            stdout = "    1     0 /sbin/launchd\n  420     1 /usr/bin/python3 -u /x/oop_driver_main.py\nbogus\n"
+        found = memory._ps_processes(run=lambda *a, **k: Out())
+        self.assertEqual(found, {1: (0, "/sbin/launchd"), 420: (1, "/usr/bin/python3 -u /x/oop_driver_main.py")})
+        self.assertEqual(memory._program(found[420][1].split()), "python3 oop_driver_main.py")
 
     def test_sizes(self):
         self.assertEqual(memory.format_size(512), "512 B")

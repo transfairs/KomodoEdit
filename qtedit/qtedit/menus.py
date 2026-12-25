@@ -11,6 +11,7 @@ unimplemented chord can't swallow keys meant for the editor.
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -28,6 +29,12 @@ _KEY_NAMES = {
 }
 
 
+# Komodo's Mac schemes call Command "Meta" and Control "Ctrl"; Qt on
+# macOS calls Command "Ctrl" (ControlModifier) and Control "Meta".
+MAC_KEYS = sys.platform == "darwin"
+_MAC_SWAP = {"Meta": "Ctrl", "Ctrl": "Meta"}
+
+
 def kkf_to_sequence(binding):
     """'Ctrl+K Ctrl+J' (a .kkf chord) -> QKeySequence('Ctrl+K, Ctrl+J')."""
     chords = []
@@ -36,6 +43,8 @@ def kkf_to_sequence(binding):
         # "Ctrl++" splits into [..., "", ""]: the key itself is "+".
         if chord.endswith("++"):
             parts = parts[:-2] + ["+"]
+        if MAC_KEYS:
+            parts[:-1] = [_MAC_SWAP.get(p, p) for p in parts[:-1]]
         parts[-1] = _KEY_NAMES.get(parts[-1], parts[-1])
         chords.append("+".join(parts))
     return QKeySequence(", ".join(chords))

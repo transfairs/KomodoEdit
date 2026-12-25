@@ -10,6 +10,8 @@ Windows cmd.exe /c) with the user environment
 import ast
 import os
 import re
+import shlex
+import sys
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
@@ -168,13 +170,39 @@ def console_script(command):
     return path
 
 
-def console_argv(script):
+def console_argv(script, cwd=None, env=None):
     """koRunService: xterm -e /bin/sh <script> (Komodo's Linux console).
     On Windows the script runs in a console of its own (CREATE_NEW_CONSOLE
-    in Komodo, `start` here), through the shell."""
+    in Komodo, `start` here), through the shell. On macOS a Terminal.app
+    window runs it (runutils' AppleScript); as that starts in neither the
+    run's directory nor its environment, a wrapper brings both along:
+    `cwd`, and `env` as "NAME=value" strings."""
     if shell.WINDOWS:
         return ["start", '""', shell.quote(script)]
+    if sys.platform == "darwin":
+        wrapper = _terminal_wrapper(script, cwd, env)
+        command = f"/bin/sh {shlex.quote(wrapper)}; exit"
+        applescript = command.replace("\\", "\\\\").replace('"', '\\"')
+        return ["osascript", "-e", 'tell application "Terminal"', "-e", "activate",
+                "-e", f'do script "{applescript}"', "-e", "end tell"]
     return ["xterm", "-e", "/bin/sh", script]
+
+
+def _terminal_wrapper(script, cwd, env):
+    """A script that enters `cwd`, exports `env`, removes itself and runs
+    `script` (Terminal.app's shell has its own directory and environment)."""
+    fd, path = tempfile.mkstemp(suffix=".sh", prefix="qtedit-terminal-")
+    with os.fdopen(fd, "w") as f:
+        f.write("#!/bin/sh\n")
+        for entry in env or ():
+            name, sep, value = entry.partition("=")
+            if sep and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                f.write(f"export {name}={shlex.quote(value)}\n")
+        if cwd:
+            f.write(f"cd {shlex.quote(cwd)}\n")
+        f.write('rm -f "$0"\n')
+        f.write(f"exec /bin/sh {shlex.quote(script)}\n")
+    return path
 
 
 def with_input_file(command, text):
@@ -622,7 +650,8 @@ class Runner(QObject):
             proc = QProcess()
             proc.setProcessEnvironment(process_environment(ienv))
             if runIn == NEW_CONSOLE:
-                argv = console_argv(console_script(actual))
+                argv = console_argv(console_script(actual), icwd,
+                                    proc.processEnvironment().toStringList())
                 if shell.WINDOWS:
                     shell.setup(proc, " ".join(argv))
                 else:

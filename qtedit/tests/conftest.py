@@ -80,6 +80,12 @@ _QTEDIT_PKG_DIR = Path(__file__).resolve().parent.parent / "qtedit"
 if str(_QTEDIT_PKG_DIR) not in sys.path:
     sys.path.insert(0, str(_QTEDIT_PKG_DIR))
 
+# The tests are written against Komodo's Linux keybinding schemes and key
+# names; test_keybinding_schemes covers the Windows and macOS ones.
+from qtedit import keybindings as _keybindings, menus as _menus  # noqa: E402
+_keybindings.SYSTEM_SCHEME_DIR = _keybindings.SYSTEM_SCHEME_DIRS["linux"]
+_menus.MAC_KEYS = False
+
 # citestsupport.test_db_base_dir: one per pytest-xdist worker, in the temp dir.
 _WORKER = os.environ.get("PYTEST_XDIST_WORKER")
 TEST_DB_BASE_DIR = Path(tempfile.gettempdir()) / ("qtedit-tmp-db-base-dir" + ("-" + _WORKER if _WORKER else ""))

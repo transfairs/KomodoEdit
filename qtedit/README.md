@@ -126,10 +126,36 @@ dependencies, the Komodo data, and `qtedit.exe` to start it. Beside it go
 rights and adds Start Menu and Desktop shortcuts, `qtedit` on PATH, and
 the Komodo project, package and tool file types.
 
+It runs where Qt 6.12 does: Windows 10 (1809 or newer) and Windows 11,
+x64; on ARM64 Windows 11 the x64 build runs emulated. Qt 6.12 is the
+last Qt release for Windows 10.
+
 The test suite runs on Windows too. Under Wine it needs the Windows
 Python, `QT_QPA_PLATFORM=offscreen` set from inside Python (Wine does not
 pass `QT_*` variables on) and an `icuuc.dll` beside `python.exe`, which
 Qt loads and Wine lacks.
+
+## macOS
+
+`pip install -e .` and `python -m qtedit`, as on Linux. Komodo's Mac
+keybinding schemes apply (Command is "Meta" in a `.kkf`), commands with
+"Run in a new console" open in Terminal, and the Memory Usage panel reads
+the processes through `ps` and libproc. No macOS package is built yet.
+
+## Keybinding schemes and UDL lexers
+
+Both come from the Komodo sources, no Komodo build needed:
+`tools/build_keybinding_schemes.py` preprocesses `src/schemes` for each
+platform (`skin/komodo12/schemes`, `-win`, `-mac`), and
+`tools/build_udl_lexers.py` compiles `src/udl/udl` with qtedit's port of
+Komodo's luddite into `qtedit/udl/lexers`. The tests check that the
+shipped files are what the tools make.
+
+## CI
+
+`.github/workflows/qtedit.yml` runs flake8 and the suite on Linux
+(Python 3.11 and 3.14), Windows and macOS, and builds the Windows
+installer.
 
 ## Comparing with Komodo 12.10
 

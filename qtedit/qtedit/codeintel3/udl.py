@@ -186,10 +186,9 @@ class UDLLexer(Lexer):
             # Find all possible lexer dirs.
             lexer_dirs = []
             lexer_dirs.append(join(dirname(__file__), "lexers"))
-            # qtedit: Komodo's built UDL languages, one lexers/ dir each.
-            from qtedit.paths import KOMODO_ROOT
-            lexer_dirs += sorted(glob(join(KOMODO_ROOT, "build", "release", "udl",
-                                           "build", "*", "lexers")))
+            # qtedit: the UDL languages' lexers it ships (qtedit/udl/lexers).
+            from qtedit.udl import lexers
+            lexer_dirs.append(lexers.DIR)
             for extra_dir in UDLLexer._extra_lexer_dirs:
                 lexer_dirs.append(extra_dir)
 

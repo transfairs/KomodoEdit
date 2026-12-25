@@ -77,12 +77,12 @@ class StageTestCase(unittest.TestCase):
             self.assertEqual(stage_komodo_data.stage(dest), [])
             for rel in ("contrib/jslint/jshint.js",
                         "src/codeintel/lib/codeintel2/catalogs/jquery.cix",
-                        "build/release/main/komodo128.edit.png",
+                        "src/main/komodo128.edit.png",
+                        "src/udl/skel/MXML/xmlcatalogs/catalog.xml",
                         "src/chrome/komodo/skin/global/icons/fonts/icomoon.ttf",
                         "src/schemes/color_schemes/Solarized.ksf"):
                 self.assertTrue(os.path.isfile(os.path.join(dest, rel)), rel)
-            self.assertTrue(any(name.endswith(".lexres") for _root, _dirs, files
-                                in os.walk(os.path.join(dest, "build", "release", "udl")) for name in files))
+            self.assertFalse(os.path.exists(os.path.join(dest, "build")))
             leftovers = [name for _root, _dirs, files in os.walk(dest) for name in files if name == ".consign"]
             self.assertEqual(leftovers, [])
 

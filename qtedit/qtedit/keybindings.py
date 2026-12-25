@@ -4,19 +4,27 @@ part of ko.keybindings.Manager the Key Bindings panel and the menus use.
 A scheme is a list of `binding <command> <key> [<key> ...]` lines; a key
 is a .kkf key label ("Ctrl+Shift+F", "Page_Down"), several of them form
 a chord ("Ctrl+K Ctrl+J", shown as "Ctrl+K, Ctrl+J"). Komodo's schemes
-(skin/komodo12/schemes, copied from an installed Komodo by
-tools/extract_komodo_menus.py) are read-only; the user's live in
+(skin/komodo12/schemes, -win and -mac, preprocessed from Komodo's
+src/schemes by tools/build_keybinding_schemes.py) are read-only; the user's live in
 <config dir>/schemes and win over a system scheme of the same name.
 """
 import json
 import os
 import re
+import sys
 
 from qtedit import menus
 
 PREF = "keybinding-scheme"
 VERSION = 51  # currentKeybindingVersionNumber
-SYSTEM_SCHEME_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12", "schemes")
+# Komodo's schemes as its build preprocessed them for each platform: on
+# macOS the Mac variants (Command is "Meta"), Ctrl+Alt+U only on Linux, ...
+_SKIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skin", "komodo12")
+SYSTEM_SCHEME_DIRS = {"linux": os.path.join(_SKIN_DIR, "schemes"),
+                      "win": os.path.join(_SKIN_DIR, "schemes-win"),
+                      "darwin": os.path.join(_SKIN_DIR, "schemes-mac")}
+SYSTEM_SCHEME_DIR = SYSTEM_SCHEME_DIRS["win" if sys.platform.startswith("win")
+                                       else "darwin" if sys.platform == "darwin" else "linux"]
 HIDDEN_SCHEMES = {"_vi"}  # merged into others for Vi emulation, never chosen
 NAME_RE = re.compile(r"^[\w\d ]*$")  # pref-keys.js newConfiguration
 

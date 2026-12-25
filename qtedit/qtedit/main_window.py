@@ -120,7 +120,7 @@ from qtedit.paths import KOMODO_ROOT
 # The real Komodo app icons, already sitting in the repo from a prior build
 # rather than duplicated into qtedit/ -- the same "reuse prior build
 # artifacts" pattern used for the codeintel3/stdlibs/*.cix catalogs.
-APP_ICON_PATH = os.path.join(KOMODO_ROOT, "build", "release", "main", "komodo128.edit.png")
+APP_ICON_PATH = os.path.join(KOMODO_ROOT, "src", "main", "komodo128.edit.png")
 
 # Persisted pane layout, like Komodo's ui.tabs.sidepanes.state pref plus
 # the xulstore widths. Defaults match a Komodo 12 classic-mode profile with

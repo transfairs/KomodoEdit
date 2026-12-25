@@ -1,0 +1,101 @@
+"""Preprocess Komodo's keybinding schemes (src/schemes/*.p.kkf) for each
+platform, as src/schemes/Conscript did, into qtedit's
+skin/komodo12/schemes (Linux), schemes-win and schemes-mac:
+
+    python tools/build_keybinding_schemes.py
+
+The .p.kkf files know "# #if PLATFORM == ...", "# #else", "# #endif" and
+"# #include"; like Komodo's preprocessor this blanks the directive lines
+and those left out, so line numbers stay. On macOS the "-mac" variants
+replace the others (Mac.p.kkf becomes Default, Default.p.kkf Windows).
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from qtedit.keybindings import SYSTEM_SCHEME_DIRS  # noqa: E402
+from qtedit.paths import KOMODO_ROOT  # noqa: E402
+
+SOURCE_DIR = os.path.join(KOMODO_ROOT, "src", "schemes")
+
+# Conscript: (source, installed name), in its order (Vi includes Default
+# and _vi, so they come first).
+_COMMON_FIRST = [("Emacs.p.kkf", "Emacs.kkf")]
+_COMMON_LAST = [("_vi.p.kkf", "_vi.kkf"), ("Vi.p.kkf", "Vi.kkf")]
+FILES = {
+    "darwin": [("Default.p.kkf", "Windows.kkf"), ("IntelliJ-mac.p.kkf", "IntelliJ.kkf"),
+               ("Sublime-mac.p.kkf", "Sublime.kkf"), ("Atom-mac.p.kkf", "Atom.kkf"), ("Mac.p.kkf", "Default.kkf"),
+               ("Eclipse-mac.p.kkf", "Eclipse.kkf"), ("VSCode-mac.p.kkf", "VSCode.kkf"),
+               ("Legacy-mac.p.kkf", "Legacy.kkf")],
+    "other": [("Default.p.kkf", "Default.kkf"), ("IntelliJ.p.kkf", "IntelliJ.kkf"), ("Sublime.p.kkf", "Sublime.kkf"),
+              ("Atom.p.kkf", "Atom.kkf"), ("Eclipse.p.kkf", "Eclipse.kkf"), ("VSCode.p.kkf", "VSCode.kkf"),
+              ("Legacy.p.kkf", "Legacy.kkf")],
+}
+# Komodo's PLATFORM values
+PLATFORMS = {"linux": "linux", "win": "win", "darwin": "darwin"}
+
+_IF = re.compile(r'^# #if PLATFORM == "(\w+)"\s*$')
+_INCLUDE = re.compile(r'^# #include "([^"]+)"\s*$')
+
+
+def preprocess(text, platform, included):
+    """`text` with its directives resolved for `platform`; `included` maps
+    an installed name ("Default.kkf") to its preprocessed text."""
+    out = []
+    stack = []  # per open #if: whether its current branch is taken
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        m = _IF.match(bare)
+        if m:
+            stack.append(m.group(1) == platform)
+            out.append("\n")
+            continue
+        if bare.startswith("# #else"):
+            stack[-1] = not stack[-1]
+            out.append("\n")
+            continue
+        if bare.startswith("# #endif"):
+            stack.pop()
+            out.append("\n")
+            continue
+        if not all(stack):
+            out.append("\n")
+            continue
+        m = _INCLUDE.match(bare)
+        if m:
+            # Komodo's preprocessor ends an included file with a blank line
+            out.append(included[m.group(1)] + "\n")
+            continue
+        out.append(line)
+    if stack:
+        raise ValueError("unbalanced #if")
+    return "".join(out)
+
+
+def build_platform(platform, dest, source_dir=SOURCE_DIR):
+    """The installed schemes for `platform` ("linux", "win", "darwin") in
+    `dest`; returns {installed name: text}."""
+    files = _COMMON_FIRST + FILES["darwin" if platform == "darwin" else "other"] + _COMMON_LAST
+    done = {}
+    for source, name in files:
+        with open(os.path.join(source_dir, source), encoding="utf-8", newline="") as f:
+            done[name] = preprocess(f.read(), PLATFORMS[platform], done)
+    os.makedirs(dest, exist_ok=True)
+    for name, text in done.items():
+        with open(os.path.join(dest, name), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    return done
+
+
+def main(argv):
+    for platform, dest in SYSTEM_SCHEME_DIRS.items():
+        build_platform(platform, dest)
+        print(dest)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

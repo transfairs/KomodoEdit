@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 # File extensions that should try a UDL language definition before falling
 # back to Pygments -- see qtedit/qtedit/udl/. Only languages with a
-# prebuilt .lexres under build/release/udl/build/ actually take effect (see
+# .lexres in qtedit/udl/lexers/ actually take effect (see
 # find_lexres_for_language); everything else silently falls through to
 # Pygments regardless of what's listed here.
 UDL_EXTENSIONS = {

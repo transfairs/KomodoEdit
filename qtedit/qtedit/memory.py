@@ -4,15 +4,17 @@ Komodo opened Gecko's about:memory in a browser tab. qtedit's tab reports
 what it can measure the same way, as a tree of sizes per process: qtedit
 itself and the processes it started (code intelligence, linters, Qt
 WebEngine), from /proc (resident, proportional and private memory, swap;
-on Windows the working set and private bytes from the process API),
+on Windows the working set and private bytes from the process API, on
+macOS ps and libproc's resident size and footprint),
 then qtedit's Python objects by type and the open documents' text. As in
 about:memory, "Measure" measures again and "Minimize memory usage" frees
 what it can (a garbage collection and malloc_trim, on Windows emptying
-the working set) before measuring.
+the working set, on macOS malloc's pressure relief) before measuring.
 """
 import ctypes
 import gc
 import os
+import subprocess
 import sys
 from collections import Counter
 
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLay
 
 TOP_TYPES = 15
 WINDOWS = sys.platform.startswith("win")
+MACOS = sys.platform == "darwin"
 
 
 # -- Windows: the Toolhelp snapshot and GetProcessMemoryInfo -------------
@@ -84,6 +87,52 @@ def _win_memory(pid):
     return sizes
 
 
+# -- macOS: ps for the process tree, libproc for the sizes ---------------
+
+def _ps_processes(run=subprocess.run):
+    """{pid: (parent pid, command line)} from ps."""
+    try:
+        out = run(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True,
+                  timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found = {}
+    for line in out.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) >= 2 and fields[0].isdigit() and fields[1].isdigit():
+            found[int(fields[0])] = (int(fields[1]), fields[2] if len(fields) > 2 else "?")
+    return found
+
+
+def _mac_memory(pid):
+    """proc_pid_rusage(RUSAGE_INFO_V0): the resident size and the footprint
+    (Activity Monitor's "Memory"), as rss and private."""
+    try:
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    except OSError:
+        return {}
+    # rusage_info_v0: a 16 byte uuid, then ten uint64: user and system time,
+    # idle and interrupt wakeups, pageins, wired, resident, footprint, ...
+    info = (ctypes.c_uint64 * 12)()
+    if libproc.proc_pid_rusage(int(pid), 0, ctypes.byref(info)) != 0:
+        return {}
+    return {"rss": info[2 + 6], "private": info[2 + 7]}
+
+
+def _program(cmdline):
+    """A process's name from its command line; for "python
+    .../oop_driver_main.py" the script, which says more than python."""
+    cmdline = [a for a in cmdline if a]
+    if not cmdline:
+        return None
+    program = os.path.basename(cmdline[0])
+    if program.startswith("python") and len(cmdline) > 1:
+        rest = [a for a in cmdline[1:] if not a.startswith("-")]
+        if rest:
+            return f"{program} {os.path.basename(rest[0])}"
+    return program
+
+
 def _read(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -95,25 +144,18 @@ def _read(path):
 def process_name(pid):
     if WINDOWS:
         return _win_processes().get(pid, (0, "?"))[1]
-    cmdline = (_read(f"/proc/{pid}/cmdline") or "").split("\0")
-    cmdline = [a for a in cmdline if a]
-    if not cmdline:
-        return (_read(f"/proc/{pid}/comm") or "?").strip()
-    # "python .../oop_driver_main.py": the script says more than python.
-    program = os.path.basename(cmdline[0])
-    if program.startswith("python") and len(cmdline) > 1:
-        rest = [a for a in cmdline[1:] if not a.startswith("-")]
-        if rest:
-            return f"{program} {os.path.basename(rest[0])}"
-    return program
+    if MACOS:
+        return _program(_ps_processes().get(pid, (0, "?"))[1].split()) or "?"
+    program = _program((_read(f"/proc/{pid}/cmdline") or "").split("\0"))
+    return program or (_read(f"/proc/{pid}/comm") or "?").strip()
 
 
 def children(pid):
     """All descendants of pid, from /proc/*/stat's parent ids (Windows:
-    the process snapshot's)."""
+    the process snapshot's, macOS: ps's)."""
     parents = {}
-    if WINDOWS:
-        for child, (parent, _name) in _win_processes().items():
+    if WINDOWS or MACOS:
+        for child, (parent, _name) in (_win_processes() if WINDOWS else _ps_processes()).items():
             if child != parent:
                 parents.setdefault(parent, []).append(child)
     for entry in os.listdir("/proc") if os.path.isdir("/proc") else ():
@@ -136,9 +178,12 @@ def children(pid):
 
 def process_memory(pid):
     """Bytes by kind: rss, pss, private, swap (what /proc has; Windows:
-    rss, the working set, and private)."""
+    rss, the working set, and private; macOS: rss and the footprint as
+    private)."""
     if WINDOWS:
         return _win_memory(pid)
+    if MACOS:
+        return _mac_memory(pid)
     sizes = {}
     rollup = _read(f"/proc/{pid}/smaps_rollup")
     if rollup:
@@ -216,6 +261,12 @@ def minimize():
     gc.collect()
     if WINDOWS:
         _psapi.EmptyWorkingSet(wintypes.HANDLE(_kernel32.GetCurrentProcess()))
+        return
+    if MACOS:
+        try:
+            ctypes.CDLL(None).malloc_zone_pressure_relief(None, 0)
+        except (OSError, AttributeError):
+            pass
         return
     try:
         ctypes.CDLL("libc.so.6").malloc_trim(0)

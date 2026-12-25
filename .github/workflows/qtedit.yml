@@ -1,0 +1,82 @@
+# qtedit's tests on Linux, Windows and macOS, flake8, and the Windows
+# package with its installer (an artifact of each run).
+name: qtedit
+
+on:
+  push:
+    paths: ["qtedit/**", "src/**", "contrib/**", ".github/workflows/qtedit.yml"]
+  pull_request:
+    paths: ["qtedit/**", "src/**", "contrib/**", ".github/workflows/qtedit.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: qtedit-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: qtedit
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install flake8
+      - run: python -m flake8 qtedit tests tools
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.14"}
+          - {os: ubuntu-latest, python: "3.11"}  # requires-python's floor
+          - {os: windows-latest, python: "3.14"}
+          - {os: macos-latest, python: "3.14"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+      # Never the runner's own profile, also where Qt ignores XDG (Windows, macOS)
+      QTEDIT_USERDATADIR: ${{ github.workspace }}/qtedit-profile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Qt's and the tests' system libraries
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+            libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64 \
+            fonts-dejavu-core libenchant-2-2 hunspell-en-us
+      - run: python -m pip install -e ".[test]" pytest-xdist pytest-timeout
+      - run: python -m pytest -q -p no:warnings -p no:cacheprovider -n auto --timeout 600 -rfE
+
+  windows-package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - run: python tools\build_windows.py --installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qtedit-windows
+          path: |
+            qtedit/build-windows/qtedit-*-setup.exe
+            qtedit/build-windows/qtedit.zip
+          if-no-files-found: error
+          retention-days: 14
