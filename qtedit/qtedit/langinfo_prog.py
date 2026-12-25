@@ -290,6 +290,27 @@ class JavaScriptLangInfo(_JSLikeLangInfo):
     name = "JavaScript"
     exts = ['.js', '.jsm']
 
+    section_regexes = [
+        ("function", re.compile(r'''
+            \n.*?[ \t]*                         # Start of line
+            ([\w\.]+)[ \t]*=.*?=>                  # The function definition
+            ''', re.M | re.X)),
+        ("function", re.compile(r'''
+            \n.*?[ \t]*                         # Start of line
+            ([\w\.]+)[ \t]*=.*?function[ \t]*\(       # The function definition
+            ''', re.M | re.X)),
+       ("function", re.compile(r'''
+            \n[ \t]*                            # Start of line
+            function[ \t]+([\w\.]+)[ \t]*\(           # The function definition
+            ''', re.M | re.X)),
+    ]
+
+    def section_hit_title_processor(self, type, rematch, title):
+        if "." in title:
+            return ("method", ".".join(title.split(".")[1:]))
+        else:
+            return title
+
 class NodeJSLangInfo(_JSLikeLangInfo):
     name = "Node.js"
     exts = ['.js']
@@ -365,6 +386,45 @@ class CPlusPlusLangInfo(LangInfo):
         ".h", ".h++", ".hpp", ".hxx",
         ".inl", # Inline C++ files.
         ".xs",  # Perl extension modules. *Are* they legal C++?
+    ]
+
+    # http://publib.boulder.ibm.com/infocenter/lnxpcomp/v8v101/index.jsp?topic=/com.ibm.xlcpp8l.doc/language/ref/cplr318.htm
+    # Also these (but not currently handled): new  delete  new[] delete[]
+    _overloadable_operators = """
+        +     -     *     /     %     ^     &     |    ~  !     =     <     > ,
+        +=     -=     *=     /=     %=  ^=     &=     |=  ==     !=  <=     >=
+        <<     >>     <<=     >>=  &&     ||     ++     --       ->*    ->  ()  []
+    """.split()
+
+    section_regexes = [
+        ("constant", re.compile(r"^#define\s+(\w+)\b", re.M)),
+        ("class", re.compile(r"^[ \t]*((typedef|static)\s+)?(class|struct)\s+(?P<name>\w+)\b\s*[;{:]", re.M)),
+        ("function", re.compile(r"""
+            ^[ \t]*                 # this helps avoid false positives in comments and strings
+            (                       # function return type and modifiers
+                (?<!\#)
+                (\w+::)?\b\w+\b(?<!return)
+                ([ \t]*[*&]+)?
+                [ \t]*
+            )+
+            \s*
+            (?P<name>               # the function name
+                (\w+::)?~?\w+(?<!if)
+                |
+                operator(%s)
+            )
+            \s*
+            \([^)]*?\)              # argument list
+            \s*
+            (                       # optional comment trailing the argument list (bug 78046)
+                /\* .*? \*/
+                |
+                //[^\r\n]*?[\r\n|\n|\r]
+            )?
+            \s*
+            [{:]                   # start block, or start initializer
+            """ % '|'.join(re.escape(o) for o in _overloadable_operators),
+            re.M | re.S | re.X)),
     ]
 
 class HLSLLangInfo(LangInfo):
@@ -545,6 +605,10 @@ class BashLangInfo(LangInfo):
         (0, "regex", re.compile(r'\A#!.*/\bbash\b$', re.I | re.M)),
     ]
 
+    section_regexes = [
+        ("function", re.compile(r"function\s+(\w+)\s*\(\s*\)")),
+    ]
+
 class SHLangInfo(LangInfo):
     name = "Bourne shell"
     conforms_to_bases = ["Text"]
@@ -586,6 +650,34 @@ class JavaLangInfo(LangInfo):
     name = "Java"
     conforms_to_bases = ["Text"]
     exts = [".java", ".jav", '.groovy']
+    section_regexes = [
+        ("class", re.compile(r'''
+            ^
+            \s*
+            (\w+\s+)*   # or could be specific about modifiers
+            class\s+
+            (?P<name>\w+)
+            (\s+\w+)*   # or could be specific about 'extends' ...
+            \s*{
+            ''', re.M | re.X)),
+        ("function", re.compile(r'''
+            ^
+            \s*
+            (\w+\s+)*
+            (?P<name>\w+\s* \(\s* ([\w\[\]]+\s+\w+ (\s*,\s*[\w\[\]]+\s+\w+)*)?  \s*\))
+            (\s+throws\s+[\w\s,]+)?
+            \s*({|;)
+            ''', re.M | re.X)),
+        ("interface", re.compile(r'''
+            ^
+            \s*
+            (\w+\s+)*   # or could be specific about modifiers
+            interface\s+
+            (?P<name>\w+)
+            (\s+\w+)*   # or could be specific about 'extends' ...
+            \s*{
+            ''', re.M | re.X)),
+    ]
 
 class LispLangInfo(LangInfo):
     name = "Lisp"

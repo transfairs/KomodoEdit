@@ -49,6 +49,15 @@ class HTMLLangInfo(LangInfo):
         (0, "string", "<!DOCTYPE html "),
         (0, "string", "<html"),
     ]
+
+    # Komodo IDE derives HTMLLangInfo from XMLLangInfo for these.
+    @property
+    def section_regexes(self):
+        return XMLLangInfo.section_regexes
+
+    def section_hit_title_processor(self, type, rematch, title):
+        return XMLLangInfo.section_hit_title_processor(self, type, rematch, title)
+
     # The default encoding is iso-8859-1 or utf-8 depending on the
     # Content-Type (provided by an HTTP header or defined in a <meta>
     # tag). See here for a good summary:
@@ -114,6 +123,43 @@ class XMLLangInfo(LangInfo):
     magic_numbers = [
         (0, "string", "<?xml"),
     ]
+
+    section_regexes = [
+        ("node", re.compile(r'''
+                [^\n].*?[ \t]*              # Start of line
+                \<([\w\:-]+)                     # Node name
+                ((?:\s+[\w-]+="[\w\s\.-]+")+) # Attributes
+            ''', re.M | re.X)),
+    ]
+
+    def section_hit_title_processor(self, type, rematch, title):
+        if type == "node":
+            attributes = rematch.group(2)
+            attrs = {}
+
+            if not attributes:
+                return False
+
+            attributes = attributes.split('"')
+            key = None
+
+            for attr in attributes:
+                if not attr:
+                    break
+
+                if not key:
+                    key = attr.lower().strip()[0:-1]
+                else:
+                    attrs[key] = attr.strip()
+                    key = None
+
+            keys = ["id", "name", "anonid"]
+            for key in keys:
+                if key in attrs:
+                    return "%s (%s=%s)" % (title, key, attrs[key])
+
+            return False
+        return title
 
 class XSLTLangInfo(LangInfo):
     name = "XSLT"
@@ -256,6 +302,10 @@ class ReStructureTextLangInfo(LangInfo):
     conforms_to_bases = ["Text"]
     exts = [".rst"]
 
+    section_regexes = [
+        ("header", re.compile(r'''^([^\r\n]+)$(\r\n|\n)^(={5,}|-{5,}|`{5,}|:{5,}|'{5,}|"{5,}|~{5,}|\^{5,}|_{5,}|\*{5,}|\+{5,}|\#{5,}|<{5,}|>{5,})\s*$''', re.M)),
+    ]
+
 class MarkdownLangInfo(LangInfo):
     """'A text-to-HTML conversion tool [and format] for web writers'
 
@@ -268,6 +318,28 @@ class MarkdownLangInfo(LangInfo):
         ".md", ".markdown", ".mdown", ".mkdn", ".mkd",
         # from <http://www.file-extensions.org/mdml-file-extension>
         ".mdml",
+    ]
+
+    section_regexes = [
+        # underline-style header
+        #TODO: look for regex for this in markdown2.py
+        ("H1", re.compile(r'^(.+)[ \t]*(\r\n|\n)(=+)[ \t]*(\r\n|\n)+', re.M), 0),
+        ("H2", re.compile(r'^(.+)[ \t]*(\r\n|\n)(-+)[ \t]*(\r\n|\n)+', re.M), 1),
+        # leading-hash-style header
+        ("H1", re.compile(r'''
+            ^(\#{1}) # \1 = string of #'s
+            [ \t]+
+            (?P<name>.+?) # \2 = Header text
+            [ \t]*
+            (?<!\\) # ensure not an escaped trailing '#'
+            \#* # optional closing #'s (not counted)
+            (\r\n|\n)+
+            ''', re.X | re.M), 0),
+        ("H2", re.compile(r'^(#{2})[ \t]+(?P<name>.+?)[ \t]*(?<!\\)#*(\r\n|\n)+', re.M), 1),
+        ("H3", re.compile(r'^(#{3})[ \t]+(?P<name>.+?)[ \t]*(?<!\\)#*(\r\n|\n)+', re.M), 2),
+        ("H4", re.compile(r'^(#{4})[ \t]+(?P<name>.+?)[ \t]*(?<!\\)#*(\r\n|\n)+', re.M), 3),
+        ("H5", re.compile(r'^(#{5})[ \t]+(?P<name>.+?)[ \t]*(?<!\\)#*(\r\n|\n)+', re.M), 4),
+        ("H6", re.compile(r'^(#{6})[ \t]+(?P<name>.+?)[ \t]*(?<!\\)#*(\r\n|\n)+', re.M), 5),
     ]
 
 class RichTextFormatLangInfo(LangInfo):

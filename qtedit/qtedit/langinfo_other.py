@@ -43,6 +43,12 @@ from langinfo import LangInfo
 
 
 
+# Replacement for regex's '$' to match the end of line with '\r\n' and
+# '\r'-style EOLs.
+_eol_pat = r"(?=\r\n|(?<!\r)\n|\r(?!\n)|\Z)"
+
+
+
 class MakefileLangInfo(LangInfo):
     name = "Makefile"
     conforms_to_bases = ["Text"]
@@ -100,7 +106,51 @@ class DiffLangInfo(LangInfo):
     name = "Diff"
     conforms_to_bases = ["Text"]
     exts = [".patch", ".diff"]
+    section_regexes = [
+        #("namespace", re.compile(r"^Index:\s+(?P<name>.*?)\s*%s" % _eol_pat, re.M)),
+
+        # `p4 diff` header. Examples:
+        #   ==== //depot/foo.css#42 - c:\clientview\foo.css ====
+        #   ==== //depot/foo.js#22 (xtext) ====
+        ("class", re.compile(r"^==== (.*?)#\d+ (- .*?) ====%s" % _eol_pat, re.M)),
+        # Unified diff header:
+        #   --- foo Thu May 29 15:01:19 2008
+        #   +++ bar Thu May 29 15:01:21 2008
+        ("class", re.compile(
+            r"^---(\s+(.*?)(\t.*?)?)?\s*(\r\n|\n|\r)"
+            r"^\+\+\+([ \t]+(?P<name>.*?)(\t.*?)?)?\s*(\r\n|\n|\r)",
+            re.M)),
+        # Context diff header:
+        #   *** foo Thu May 29 15:01:19 2008
+        #   --- bar Thu May 29 15:01:21 2008
+        ("class", re.compile(
+            r"^\*\*\*(\s+(.*?)(\t.*?)?)?\s*(\r\n|\n|\r)"
+            r"^---([ \t](?P<name>.*?)(\t.*?)?)?\s*(\r\n|\n|\r)",
+            re.M)),
+
+        # Plain hunk header.
+        # E.g., '9c9', '185,187c185'
+        ("variable", re.compile(r"^(\d+(,\d+)?[acd]\d+(,\d+)?)%s" % _eol_pat, re.M)),
+        # Context hunk header
+        # E.g., '*** 32,37 ****', '--- 1 ----'
+        ("variable", re.compile(r"^(([\*-]){3} \d+(,\d+)? \2{4})", re.M)),
+        # Unified hunk header
+        # E.g., '@@ -296,7 +296,8 @@'
+        ("variable", re.compile(r"^@@ -\d+,\d+ \+\d+,\d+ @@", re.M)),
+    ]
     has_significant_trailing_ws = True
+
+    # The section_hit_title_processor is used to add the hunk number to the
+    # start of the hunk title. This is handy for those using patch - which makes
+    # it easy to find and jump to failed patch hunks.
+    _last_hit_count = 0
+    def section_hit_title_processor(self, type, rematch, title):
+        if type == "class":
+            self._last_hit_count = 0
+        elif type == "variable":
+            self._last_hit_count += 1
+            return "%d %s" % (self._last_hit_count, title)
+        return title
 
 class IDLLangInfo(LangInfo):
     #TODO: clarify if this is the math thing or the COM-IDL thing
@@ -128,6 +178,10 @@ class IniLangInfo(LangInfo):
     name = "Ini"
     conforms_to_bases = ["Text"]
     exts = [".ini"]
+    section_regexes = [
+        ("class", re.compile(r"^\[(?P<name>.*?)\]", re.M)),
+        ("variable", re.compile(r"^(?P<name>[\w\d\.-]*?)\s*=", re.M)),
+    ]
 
 class POVRayLangInfo(LangInfo):
     """The "Persistence of Vision Raytracer"
@@ -149,6 +203,10 @@ class MatlabLangInfo(LangInfo):
     name = "Matlab"
     conforms_to_bases = ["Text"]
     exts = [".m", ".mat"]
+    section_regexes = [
+        ("function", re.compile(r"^.*?\bfunction\b\s+(?P<name>\w+)", re.M)),
+        ("class", re.compile(r"^.*?classdef\s+(?P<name>\w+)\b", re.M)),
+        ]
 
 class ForthLangInfo(LangInfo):
     """Forth is a structured, imperative, stack-based, computer programming

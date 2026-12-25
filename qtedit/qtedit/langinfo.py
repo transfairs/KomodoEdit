@@ -174,6 +174,32 @@ class LangInfo(object):
     #   http://developer.apple.com/documentation/Carbon/Conceptual/understanding_utis/understand_utis_intro/chapter_1_section_1.html
     conforms_to_bases = None
 
+    # Section regexes. 
+    #
+    # This is a set of patterns defining how to match against
+    # "interesting" sections in a document of this language. Komodo, for
+    # example, uses this to provide the "section menulist" feature --
+    # a quick listing of the sections of the document and the ability to
+    # jump to those positions -- for this language.
+    #
+    # It is a list of 2-tuples or 3-tuples:
+    #   (TYPE, REGEX, LEVEL)
+    # where TYPE is a string, e.g. "class", REGEX is a compiled
+    # regular expression and LEVEL is the optional level/depth.
+    #
+    # An appropriate name for the section should be captured in the
+    # "name" named group or in group 1. If neither of those exist, then
+    # group 0 (the whole match) is used.
+    #
+    # The LangInfo class can optionally define the special title processing
+    # method on it's class which will be called to do processing on the section
+    # title. Example code below:
+    #     def section_hit_title_processor(type, match, title):
+    #         return "New title"
+    #
+    section_regexes = None
+    section_hit_title_processor = None
+
     # Misc. properties
     has_significant_trailing_ws = False
 
@@ -576,9 +602,22 @@ def _module_from_path(path):
     import importlib.util
     import os
     name = os.path.splitext(os.path.basename(path))[0]
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # The langinfo_*.py modules import this module as top-level
+    # "langinfo" (as in Komodo's python-sitelib): while they load, that
+    # is this module (qtedit.langinfo, or the top-level copy codeintel3
+    # imports), so their classes derive from this module's LangInfo.
+    missing = object()
+    previous = sys.modules.get("langinfo", missing)
+    sys.modules["langinfo"] = sys.modules[__name__]
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        if previous is missing:
+            del sys.modules["langinfo"]
+        else:
+            sys.modules["langinfo"] = previous
     return module
 
 

@@ -36,6 +36,8 @@
 
 """LangInfo definitions specific to Komodo."""
 
+import re
+
 from langinfo import LangInfo
 
 
@@ -60,3 +62,11 @@ class UDLLangInfo(LangInfo):
     exts = [".udl"]
     conforms_to_bases = ["Text"]
 
+    section_regexes = [
+        # Call language, family and sublanguage statements a 'namespace'.
+        ("namespace", re.compile(r"^(?:language|family|sub_?language)\s*\w+", re.M)),
+        ("variable", re.compile(r"^pattern\s+\w+", re.M)),
+        # Call all other syntax elements a 'production'.
+        ("production", re.compile(r"^keywords", re.M)),
+        ("production", re.compile(r'''^(?:state|include|initial|fold|extension|start_style|end_style|namespace|system_?id|public_?id)\s+['"]?\w+['"]?''', re.M)),
+    ]

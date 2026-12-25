@@ -147,6 +147,19 @@ class SmartyLangInfo(LangInfo):
     conforms_to_bases = ["Text"]
     exts = [".tpl"]
 
+    section_regexes = [
+        # Examples:
+        #  {config_load file='colors.conf'}
+        #  {insert file='banner_ads.tpl' title='Smarty is cool'}
+        #  {include file=$includeFile}
+        #  {include file=#includeFile# title='Smarty is cool'}
+        ("production", re.compile(r'''^{((?:config_load|include|insert)\s+(file=.*?)?)(\s|})''', re.M)),
+
+        ("production", re.compile(r'^{(php)}', re.M)),
+        ("production", re.compile(r'''^{(section\s+(name=.*?)?)(\s|})''', re.M)),
+        # TODO: Show usages of other Smarty functions? assign, func, capture
+    ]
+
 
 class CakePHPTemplate(LangInfo):
     """CakePHP view template files.
