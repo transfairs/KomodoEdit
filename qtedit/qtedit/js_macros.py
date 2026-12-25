@@ -452,6 +452,7 @@ class _Ko:
                                    createPartFromType=macro_api.new_part, addItem=self._add_item,
                                    addNewItemToParent=self._add_item)
         self.projects = _Namespace(executeMacro=lambda part, *args: self._invoke_tool(part),
+                                   invokePart=self._invoke_tool,
                                    executeMacroById=self._execute_macro_by_id,
                                    invokePartById=self._execute_macro_by_id)
         self.logging = _logging_module()

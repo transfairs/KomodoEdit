@@ -1611,7 +1611,7 @@ class MainWindow(QMainWindow):
 
     def _macro_host(self):
         return macro_api.MacroHost(
-            run_command=self._run_command_id,
+            run_command=self._macro_command,
             open_uri=self._open_macro_uri,
             toolbox_trees=self._toolbox_trees,
             current_editor=self._editor,
@@ -1633,16 +1633,25 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         return path
 
+    def _macro_command(self, command_id):
+        """ko.commands.doCommand from a macro: the editor's movement and
+        deletion commands too, as the recorded-macro player has them."""
+        editor = self._editor()
+        if command_id in macros.EDITOR_COMMANDS and editor is not None:
+            getattr(editor, macros.EDITOR_COMMANDS[command_id])()
+        else:
+            self._run_command_id(command_id)
+
     def _open_macro_uri(self, uri):
         """komodo.openURI / ko.open.URI."""
         path = mapped_uris.uri_to_local_path(uri) if uri.startswith("file:") else uri
         self.open_file(path)
 
-    def _execute_macro_code(self, code, language, item=None, editor=None, subject=None):
+    def _execute_macro_code(self, code, language, item=None, editor=None, subject=None, name=None):
         """_executeMacro: run the macro with recording suspended; errors
         are reported, not answered as true (a broken presave macro
         mustn't keep files from being saved)."""
-        name = item.name if item is not None else None
+        name = item.name if item is not None else name
         target = editor if isinstance(editor, CodeEditor) else self._editor()
         self._macro_recorder.suspend()
         try:
@@ -4533,6 +4542,9 @@ class MainWindow(QMainWindow):
 
     def invoke_tool(self, item):
         """ko.toolbox2.invokeTool."""
+        if item.type in (toolbox_model.SNIPPET, toolbox_model.COMMAND, toolbox_model.MACRO,
+                         toolbox_model.TEMPLATE):
+            self._macro_recorder.record_part(item.type, item.name)
         if item.type == toolbox_model.SNIPPET:
             self._insert_snippet(item)
         elif item.type == toolbox_model.COMMAND:

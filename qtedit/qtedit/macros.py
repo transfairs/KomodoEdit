@@ -147,6 +147,18 @@ class MacroRecorder(QObject):
             self.current_macro.append(f"komodo.view.selection = '{js_string(self._text)}';\n")
             self._text = ""
 
+    def record_part(self, part_type, name):
+        """recordPartInvocation: a toolbox tool run while recording, as
+        a lookup by name (the macro refers to the tool, so it can change)."""
+        if self.mode != RECORDING or self._suspended:
+            return
+        self._finish_text()
+        name = js_string(name)
+        self.current_macro.append(
+            f"_part = komodo.findPart('{part_type}', '{name}')\n"
+            f"if (!_part) {{alert(\"Couldn't find a {part_type} called '{name}' when executing macro.\"); return\n}}\n"
+            "ko.projects.invokePart(_part);\n")
+
     def append_command(self, command):
         if self.mode != RECORDING or command in NOT_RECORDED or self._suspended:
             return

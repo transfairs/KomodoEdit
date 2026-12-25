@@ -207,6 +207,31 @@ class WindowTestCase(unittest.TestCase):
         js_run.assert_not_called()
         self.assertEqual(self.window._editor().current_text(), "typed")
 
+    def test_recording_a_tool_and_playing_it_back(self):
+        _path, editor = self.open("r.txt", "")
+        tool = self.macro("insert", "komodo.view.selection = 'tool';")
+        recorder = self.window._macro_recorder
+        recorder.start()
+        editor_keys = recorder.record_typed
+        editor_keys("a")
+        self.window.invoke_tool(tool)
+        recorder.stop(quiet=True)
+        code = recorder.code()
+        self.assertIn("komodo.findPart('macro', 'insert')", code)
+        self.assertIn("ko.projects.invokePart(_part);", code)
+        editor.setText("")
+        with mock.patch.object(main_window, "alert") as alert:
+            self.window._run_macro(code)
+        alert.assert_not_called()
+        self.assertEqual(editor.current_text(), "atool")
+
+    def test_editor_commands_in_written_macros(self):
+        _path, editor = self.open("e.txt", "abc")
+        self.window.run_macro_item(self.macro("keys", "ko.commands.doCommand('cmd_documentEnd');\n"
+                                                      "ko.commands.doCommand('cmd_backSmart');\n"
+                                                      "var unused = 1;"))
+        self.assertEqual(editor.current_text(), "ab")
+
     def test_komodo_sample_directory_shortcut(self):
         """Komodo's sample macro makes a macro that opens files from a
         folder; both run."""

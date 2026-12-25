@@ -380,7 +380,8 @@ class View:
         return {"type": "editor", "title": self.title}.get(name, "")
 
     def setFocus(self):
-        self._editor.setFocus()
+        from PySide6.QtWidgets import QWidget
+        QWidget.setFocus(self._editor)  # CodeEditor.setFocus is Scintilla's SCI_SETFOCUS
 
     def save(self):
         self.koDoc.save()

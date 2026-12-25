@@ -149,7 +149,8 @@ class SciMoz:
             return
         if name == "isFocused":
             if value:
-                ed.setFocus()
+                from PySide6.QtWidgets import QWidget
+                QWidget.setFocus(ed)
             return
         if name == "visible":
             ed.setVisible(bool(value))
