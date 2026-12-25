@@ -96,6 +96,11 @@ LABELS = {
 FOLDER_ROLE = Qt.ItemDataRole.UserRole + 40  # draw the skin's folder icon
 CONTAINER_ROLE = Qt.ItemDataRole.UserRole + 41  # draw a twisty even before loading children
 ELIDE_ROLE = Qt.ItemDataRole.UserRole + 42  # crop="start" trees elide on the left
+# A file status mark at the row's right (Publishing's cloud): the skin
+# color variable to draw it in, or None.
+STATUS_ROLE = Qt.ItemDataRole.UserRole + 43
+STATUS_MARK_SIZE = 10
+STATUS_MARK_PADDING = 18  # padding-right: 18px
 
 
 def split_patterns(text):
@@ -223,6 +228,7 @@ class PlacesFilterModel(QSortFilterProxyModel):
         self._excludes = split_patterns(DEFAULT_EXCLUDES)
         self._includes = split_patterns(DEFAULT_INCLUDES)
         self._direction = SORT_NATURAL
+        self.status_provider = None  # path -> color variable or None
         self.setDynamicSortFilter(True)
 
     def set_filters(self, excludes, includes):
@@ -255,6 +261,10 @@ class PlacesFilterModel(QSortFilterProxyModel):
                 < sort_key(model.fileName(right), model.isDir(right), self._direction))
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role == STATUS_ROLE:
+            if self.status_provider is None:
+                return None
+            return self.status_provider(self.sourceModel().filePath(self.mapToSource(index)))
         if role == FOLDER_ROLE:
             return self.sourceModel().isDir(self.mapToSource(index))
         if role == Qt.ItemDataRole.DecorationRole:
@@ -265,6 +275,24 @@ class PlacesFilterModel(QSortFilterProxyModel):
             return file_icon(suggest_language_for_file(self.sourceModel().fileName(source))
                              or "Text")
         return super().data(index, role)
+
+
+_mark_colors = {}
+
+
+def status_mark_icon(color_var):
+    """filestatus/cloud.svg in the scheme's scc color."""
+    from qtedit import icons
+    if color_var not in _mark_colors:
+        try:
+            from qtedit.skin.css import load_colors
+            _mark_colors[color_var] = load_colors().get(color_var)
+        except Exception:
+            _mark_colors[color_var] = None
+    color = _mark_colors[color_var]
+    fallback = {"scc-ok": "#8bc34a", "scc-new": "#cddc39", "scc-modified": "#03a9f4",
+                "scc-conflict": "#ff9800"}
+    return icons.ko_svg("icomoon", "cloud", STATUS_MARK_SIZE, color or fallback.get(color_var, "#888888"))
 
 
 def _svg_pixmap(path, size, color, opacity=1.0, dx=0.0):
@@ -389,11 +417,22 @@ class KoTreeDelegate(QStyledItemDelegate):
             color = self._container_color
         painter.setPen(color)
         text = index.data(Qt.ItemDataRole.DisplayRole) or ""
-        text_rect = QRect(x, rect.top(), rect.right() - x, rect.height())
+        right = rect.right()
+        mark = index.data(STATUS_ROLE)
+        if mark:
+            right -= STATUS_MARK_PADDING
+        text_rect = QRect(x, rect.top(), right - x, rect.height())
         elided = painter.fontMetrics().elidedText(
             text, index.data(ELIDE_ROLE) or Qt.TextElideMode.ElideRight, text_rect.width())
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                          elided)
+        if mark:
+            # The cloud right after the name (background-position: right
+            # center of the cell text).
+            end = min(x + painter.fontMetrics().horizontalAdvance(elided), right)
+            icon = status_mark_icon(mark)
+            top = rect.top() + (rect.height() - STATUS_MARK_SIZE) // 2
+            icon.paint(painter, QRect(end + 4, top, STATUS_MARK_SIZE, STATUS_MARK_SIZE))
         painter.restore()
 
 

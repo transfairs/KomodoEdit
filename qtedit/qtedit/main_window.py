@@ -62,6 +62,8 @@ from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
+from qtedit import publishing
+from qtedit.publishing import window as publishing_window
 from qtedit import rxx
 from qtedit import ishell
 from qtedit.repo_watch import RepoWatcher
@@ -667,11 +669,15 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), ishell.insert_menu(rxx.insert_menu(scc.insert_menu(load_menus()))),
+        self._menu_builder.build(self.menuBar(), publishing.insert_menu(ishell.insert_menu(rxx.insert_menu(
+                                     scc.insert_menu(load_menus())))),
                                  extra_menus=[("View", debugger_controller.MENU)])
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
             shell_menu.aboutToShow.connect(self._update_shell_menu)
+        publishing_menu = self.menuBar().findChild(QMenu, publishing.MENU_ID)
+        if publishing_menu is not None:
+            publishing_menu.aboutToShow.connect(lambda: self.publishing().fill_tools_menu(publishing_menu))
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
             templates_menu.aboutToShow.connect(lambda: self._load_template_menu_items(templates_menu))
@@ -1181,6 +1187,8 @@ class MainWindow(QMainWindow):
         }
         # Komodo IDE's debugger (cmd_dbg*).
         self._commands.update(self.debugger().commands())
+        for command_id, (run_, enabled_) in self.publishing().commands().items():
+            self._commands[command_id] = Command(run_, enabled=enabled_)
         self._commands.update(self.source_control().commands())
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
@@ -1785,6 +1793,8 @@ class MainWindow(QMainWindow):
         commands = self._komodo_commands()
         if not any(b.id == side_buttons.LINT_ID for b in toolbar_module.DYNAMIC):
             side_buttons.register()
+        if not any(b.id == publishing_window.DYNAMIC_BUTTON_ID for b in toolbar_module.DYNAMIC):
+            publishing_window.register_dynamic_button()
         toolbar = KomodoToolbar(get_global_prefs(), commands, checked={
             "toggleLeftPane": self.left_pane.isVisible,
             "toggleBottomPane": self.bottom_pane.isVisible,
@@ -2545,6 +2555,18 @@ class MainWindow(QMainWindow):
             self._debugger = debugger_controller.DebugController(self)
         return self._debugger
 
+    def publishing(self):
+        """This window's Publishing (publishing/window.py)."""
+        if getattr(self, "_publishing", None) is None:
+            self._publishing = publishing_window.PublishingController(self, get_global_prefs())
+        return self._publishing
+
+    def refresh_publishing_status(self):
+        """The publishing clouds in Places."""
+        places = getattr(self, "_places", None)
+        if places is not None:
+            places.tree.viewport().update()
+
     def shells(self):
         """This window's interactive shells (ishell/pane.py)."""
         if getattr(self, "_shells", None) is None:
@@ -2718,6 +2740,7 @@ class MainWindow(QMainWindow):
         self._places.undo_requested.connect(self.places_undo)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
+        self._places.filter_model.status_provider = lambda path: self.publishing().status_mark(path)
         self._places.tree.files_dropped.connect(self.places_drop)
         projects_tree = self._places.projects_tree
         projects_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -2804,7 +2827,8 @@ class MainWindow(QMainWindow):
         if index < 0:
             return
         self.tabs.setCurrentIndex(index)
-        menu = self._menu_builder.context_menu("tabContextMenu", self)
+        menu = self._menu_builder.context_menu(
+            "tabContextMenu", self, insert=[(publishing.TAB_CONTEXT_ANCHOR, publishing.TAB_CONTEXT_MENU)])
         menu.exec(global_pos)
         menu.deleteLater()
 
@@ -3265,6 +3289,8 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
         menu.addSeparator()
+        # overlay-places-pane.xul: Publishing.
+        self.publishing().add_places_menu(menu, paths)
         menu.addAction("Refresh Status").triggered.connect(self._refresh_status)
         if single:
             menu.addAction("Show in File Manager").triggered.connect(
@@ -5784,6 +5810,7 @@ class MainWindow(QMainWindow):
             self._save_session_of(project)
         self.debugger().shutdown()
         self.shells().shutdown()
+        self.publishing().close_dialogs()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:
@@ -6682,6 +6709,7 @@ class MainWindow(QMainWindow):
             addons.manager().emit("file_saved", self, editor, path)
             for panel in self.unittest_panels():
                 panel.on_file_saved(path)
+            self.publishing().on_file_saved(path)
         if isinstance(editor, CodeEditor):
             self.call_hooked_macros("trigger_postsave", editor)
         return True
