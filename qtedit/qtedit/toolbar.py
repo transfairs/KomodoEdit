@@ -100,6 +100,9 @@ LEFT = [
     ]),
     # Komodo IDE's #side-bottom-toolbar (#if WITH_RX, debugger/overlay.p.xul).
     Group("toolsToolbarGroup", [
+        # The Unit Testing add-on's button, prepended (unittest/bootstrap.js).
+        Button("unittest", "cmd_openUnittestDialog", ".icon-lab:before", "Unit Testing",
+               "Open Unit Testing Dialog"),
         Button("buttonInteractiveShell", "cmd_startInteractiveShell", ".ishell-icon > .box-inherit:before",
                "Shell", "Start an Interactive Shell", kind="menu-button"),
         Button("buttonRxToolkit", "cmd_toolsRx", ".rx-icon:before", "Rx", "Rx Toolkit"),

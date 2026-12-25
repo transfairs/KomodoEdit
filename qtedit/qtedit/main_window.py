@@ -307,6 +307,7 @@ class MainWindow(QMainWindow):
         self._build_vcs()
         self._build_debugger()
         ishell.ensure_registered()
+        self._build_unittests()
         self._build_codeintel()
         self._restore_workspace()
 
@@ -1163,6 +1164,7 @@ class MainWindow(QMainWindow):
                 lambda: self.shells().stop_current(),
                 enabled=lambda: self.shells().current() is not None),
             "cmd_configureInteractiveShell": Command(lambda: self.open_preferences("ishellItem")),
+            "cmd_openUnittestDialog": Command(self.open_unittest_dialog),
             "menu_compareFiles": Command(self._compare_files),
             "cmd_toolsRunCommand": Command(lambda: self._runner.show_dialog()),
             # Tools > Macros
@@ -2549,6 +2551,33 @@ class MainWindow(QMainWindow):
             from qtedit.ishell.pane import ShellManager
             self._shells = ShellManager(self, get_global_prefs())
         return self._shells
+
+    def _build_unittests(self):
+        """Komodo IDE's Unit Testing widget (unittest/panel.js register)."""
+        from qtedit.unittests import panel as unittest_panel
+        self._unittest_dialog = None
+        self._unittest_panel = unittest_panel.register_panel(
+            unittest_panel.UnitTestPanel(self, get_global_prefs()))
+        self.bottom_pane.add_widget(unittest_panel.WIDGET_ID, unittest_panel.LABEL, self._unittest_panel, "lab")
+
+    def open_unittest_dialog(self):
+        """cmd_openUnittestDialog: the Unit Testing window, opened or
+        brought to the front (openOrFocusDialog)."""
+        from qtedit.unittests import panel as unittest_panel
+        if self._unittest_dialog is None:
+            self._unittest_dialog = unittest_panel.UnitTestWindow(self, get_global_prefs())
+        dialog = self._unittest_dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
+    def unittest_panels(self):
+        """This window's Unit Testing panels: the pane's, the window's."""
+        found = [self._unittest_panel]
+        if self._unittest_dialog is not None:
+            found.append(self._unittest_dialog.panel)
+        return found
 
     def _build_debugger(self):
         # Komodo IDE's Breakpoints tab; each debug session adds its own.
@@ -5755,6 +5784,10 @@ class MainWindow(QMainWindow):
             self._save_session_of(project)
         self.debugger().shutdown()
         self.shells().shutdown()
+        for panel in self.unittest_panels():
+            panel.stop()
+        if self._unittest_dialog is not None:
+            self._unittest_dialog.close()
         self.codeintel.shutdown()
         self._history.close()
         # A closed window no longer checks its files when the app is activated.
@@ -6647,6 +6680,8 @@ class MainWindow(QMainWindow):
             editor.disk_md5 = disk_check.file_md5(path)  # Save As sets filepath next
         if self._ui_started():
             addons.manager().emit("file_saved", self, editor, path)
+            for panel in self.unittest_panels():
+                panel.on_file_saved(path)
         if isinstance(editor, CodeEditor):
             self.call_hooked_macros("trigger_postsave", editor)
         return True
