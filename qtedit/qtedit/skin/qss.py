@@ -15,6 +15,7 @@ import subprocess
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory
 
+from qtedit import shell
 from qtedit.skin.css import komodo_stylesheet, load_colors
 
 _LENGTH_RE = re.compile(r"(-?[\d.]+)(px|rem|em)?$")
@@ -692,7 +693,8 @@ def build_palette():
 def _fc_lines(*args):
     try:
         out = subprocess.run(["fc-list" if args[0] != "match" else "fc-match", *args[1:]],
-                             capture_output=True, text=True, timeout=5).stdout
+                             capture_output=True, text=True, timeout=5,
+                             creationflags=shell.NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     return [line for line in out.splitlines() if line.strip()]

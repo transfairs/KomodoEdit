@@ -2,12 +2,13 @@
 scope_files, scope_openfiles, scope_commands and scope_shell."""
 import os
 import re
+import sys
 import threading
 import xml.etree.ElementTree as ET
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
-from qtedit import addons_ui, icons, keybindings
+from qtedit import addons_ui, icons, keybindings, shell
 from qtedit.commando import Result, Scope
 from qtedit.file_associations import suggest_language_for_file
 from qtedit.places import name_passes_filter, split_patterns
@@ -312,7 +313,7 @@ class ShellScope:
         def finished(code, _status):
             if self.process is not process:
                 return
-            text = bytes(process.readAll()).decode("utf-8", "replace")
+            text = shell.decode(process.readAll()).replace("\r\n", "\n")  # cmd.exe's CRLF
             lines = text.rstrip("\n").split("\n") if text else []
             if code:
                 lines.append(f"(exit code {code})")
@@ -321,18 +322,25 @@ class ShellScope:
             if c.isVisible():
                 c.search(command, no_delay=True)
         process.finished.connect(finished)
-        shell = os.environ.get("SHELL") or "/bin/sh"
-        process.start(shell, ["-c", command])
+        shell.setup(process, command, os.environ.get("SHELL"))
+        process.start()
 
 
 # -- scope_files --------------------------------------------------------
 
 def _go_shortcuts_file():
     """koScopeFiles.getShortcutsFile: Go's shortcuts.xml."""
-    candidate = os.path.expanduser("~/.go/shortcuts.xml")
+    candidate = os.path.join(os.path.expanduser("~"), ".go", "shortcuts.xml")
     if os.path.exists(candidate):
         return candidate
-    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    if sys.platform.startswith("win"):
+        # applib.roaming_user_data_dir("Go", "TrentMick")
+        base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
+                            "TrentMick")
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     return os.path.join(base, "Go", "shortcuts.xml")
 
 

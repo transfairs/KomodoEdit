@@ -2,13 +2,12 @@
 List Key Bindings (Manager.makeCurrentKeyBindingTable)."""
 import html
 import os
-import shlex
 import tempfile
 
 from PySide6.QtCore import QProcess, QUrl
 from PySide6.QtGui import QDesktopServices
 
-from qtedit import keybindings
+from qtedit import keybindings, shell
 
 # koAppInfoEx webHelpURL, per app (ko.browse.webHelp).
 WEB_HELP = {
@@ -86,7 +85,7 @@ def open_url(url, prefs=None):
         prefs = get_global_prefs()
     browser = prefs.get("browser", "") or ""
     if browser:
-        args = shlex.split(browser)
+        args = shell.split(browser)
         return bool(args) and QProcess.startDetached(args[0], args[1:] + [url])[0]
     return QDesktopServices.openUrl(QUrl(url))
 

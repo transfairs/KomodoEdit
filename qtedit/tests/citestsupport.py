@@ -32,6 +32,7 @@ import json
 import os
 import random
 import re
+import tempfile
 from glob import glob
 from hashlib import md5
 from os.path import abspath, dirname, exists, join
@@ -47,7 +48,11 @@ from codeintel3.environment import SimplePrefsEnvironment
 
 #---- globals
 
-test_db_base_dir = join(dirname(abspath(__file__)), "tmp-db-base-dir")
+# One per pytest-xdist worker (workers sharing a catalog database collide),
+# outside tests/: a worker removes its own while the others collect there.
+test_db_base_dir = join(tempfile.gettempdir(),
+                        "qtedit-tmp-db-base-dir" + ("-" + os.environ["PYTEST_XDIST_WORKER"]
+                                                    if os.environ.get("PYTEST_XDIST_WORKER") else ""))
 
 
 #---- test support class (CodeIntelTestCase) and other support stuff
@@ -214,6 +219,9 @@ class CodeIntelTestCase(unittest.TestCase):
                 actual_value = getattr(defn, name)
             except AttributeError:
                 actual_value = None
+            if name == "path" and actual_value and value:
+                # codeintel's paths are normcase()d (lower case on Windows)
+                actual_value, value = os.path.normcase(actual_value), os.path.normcase(value)
             self.assertEqual(actual_value, value,
                 "%s definition, unexpected value for field %r\n"
                 "  defn:     %r\n"

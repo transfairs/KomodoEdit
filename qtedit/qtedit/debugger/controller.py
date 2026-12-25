@@ -7,6 +7,8 @@ import os
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QStandardPaths
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+
+from qtedit import userdata
 from qtedit.debugger import adapters, base, breakpoints, dialogs, listener
 from qtedit.debugger.markers import EditorBreakpoints, editor_path
 from qtedit.debugger.panes import BreakpointsPane, SessionPane
@@ -66,7 +68,7 @@ def breakpoint_manager():
     """All windows' breakpoints (breakpoints.json in the profile)."""
     global _manager
     if _manager is None:
-        config_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+        config_dir = userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
         _manager = breakpoints.BreakpointManager(os.path.join(config_dir, breakpoints.FILENAME))
     return _manager
 

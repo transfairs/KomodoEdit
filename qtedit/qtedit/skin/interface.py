@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import tempfile
 
-from qtedit import paths, schemes
+from qtedit import paths, schemes, shell
 from qtedit.skin import css
 
 log = logging.getLogger("qtedit.skin.interface")
@@ -127,7 +127,8 @@ def _snapshot_colors():
 
 def cache_dir():
     from PySide6.QtCore import QStandardPaths
-    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+    from qtedit import userdata
+    base = userdata.location(QStandardPaths.StandardLocation.CacheLocation)
     return os.path.join(base or tempfile.gettempdir(), "skin")
 
 
@@ -158,7 +159,8 @@ def compile_skin(colors, node, root=None, target=None):
         with open(os.path.join(work, "colors.less"), "w", encoding="utf-8") as f:
             f.write(colors)
         proc = subprocess.run([node, COMPILER, root, work, work] + [f"{h}={n}" for h, n in COMPILED],
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120,
+                              creationflags=shell.NO_WINDOW)
         if proc.returncode or not all(os.path.isfile(os.path.join(work, n)) for _h, n in COMPILED):
             log.warning("compiling the interface scheme failed: %s", proc.stderr.strip())
             return None

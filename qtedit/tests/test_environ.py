@@ -1,5 +1,7 @@
 import os
+import sys
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -15,6 +17,10 @@ _app = QApplication.instance() or QApplication([])
 URL = "chrome://komodo/content/pref/pref-environ.xul"
 
 
+WINDOWS = sys.platform.startswith("win")
+
+
+@unittest.skipIf(WINDOWS, "POSIX syntax: $FOO, shell functions")
 class MergeTestCase(unittest.TestCase):
     """KoEnvironUtils.MergeEnvironmentStrings (test_koEnviron.py)."""
 
@@ -32,6 +38,25 @@ class MergeTestCase(unittest.TestCase):
         self.assertEqual(environ.merge({}, ["mc=() {", "  ls", "}", "A=1"]), {"A": "1"})
 
 
+class WindowsMergeTestCase(unittest.TestCase):
+    """The Windows forms (%FOO%, names in any case), on every platform."""
+
+    def setUp(self):
+        patcher = mock.patch.multiple(environ, _WINDOWS=True,
+                                      _ENV_STR_RE=environ.re.compile(r"^(?P<name>[^&=\r\n\t]+)=(?P<value>.*)$"),
+                                      _SKIP_RES=[],
+                                      _REF_RE=environ.re.compile(r"(?P<ref>%(?P<name>[^&=\r\n\t%]+)%)"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_override_and_interpolate(self):
+        base = {"MOZ_BITS": "32"}
+        self.assertEqual(environ.merge(base, ["moz_bits=was %Moz_Bits%"])["MOZ_BITS"], "was 32")
+        self.assertEqual(environ.merge(base, ["X=$MOZ_BITS %NOPE%"])["X"], "$MOZ_BITS %NOPE%")
+        self.assertNotIn("MOZ_BITS", environ.merge(base, ["Moz_Bits="]))
+
+
+@unittest.skipIf(WINDOWS, "POSIX paths and $FOO references")
 class UserEnvironmentTestCase(unittest.TestCase):
     STARTUP = {"PATH": "/usr/bin:/bin", "HOME": "/home/x"}
 

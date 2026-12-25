@@ -65,7 +65,7 @@ def _absolute(node, base_dir):
 
 
 def _relative(path, base_dir, is_folder):
-    url = os.path.relpath(path, base_dir).replace(os.sep, "/")
+    url = model.relative_url(path, base_dir)
     return url + "/" if is_folder else url
 
 

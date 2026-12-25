@@ -129,6 +129,7 @@ class SyntaxCheckingPanelTestCase(unittest.TestCase):
             self.assertTrue(panel.elements[name].isEnabled(), name)
         self.assertFalse(panel.elements["lint_python_with_pychecker"].isEnabled())
 
+    @unittest.skipUnless(__import__("importlib.util").util.find_spec("pyflakes"), "needs pyflakes beside the tests")
     def test_python_linters_follow_the_interpreters_modules(self):
         import sys
         prefs = PrefSet()

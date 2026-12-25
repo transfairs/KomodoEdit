@@ -38,6 +38,7 @@
 """Test some PHP-specific codeintel handling."""
 
 import os
+import shutil
 import sys
 import re
 from os.path import join, dirname, abspath, exists, basename, expanduser
@@ -940,6 +941,7 @@ class CplnTestCase(CodeIntelTestCase):
             [("function", "getMessage"), ("function", "getLine")])
 
     @tag("php5")
+    @unittest.skipUnless(shutil.which("php"), "the PHP catalog follows the installed PHP")
     def test_php5_calltip_call_signature_for_classes(self):
         content, positions = unmark_text(php_markup("""\
             $e = new Exception(<1>'error name', 0);
@@ -1159,6 +1161,7 @@ Exception constructor"""
                                                          ("class", "barclass")])
 
     @tag("bug55468")
+    @unittest.skipUnless(shutil.which("php"), "the PHP catalog follows the installed PHP")
     def test_bug55468_function_returns(self):
         content, positions = unmark_text(php_markup(dedent("""
             function testreturnsfromcile() {

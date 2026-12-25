@@ -16,6 +16,8 @@ import tempfile
 
 from PySide6.QtCore import QStandardPaths
 
+from qtedit import userdata
+
 VERSION = "1.151.0"
 SHA256 = "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4"
 URL = (f"https://github.com/microsoft/vscode-js-debug/releases/download/v{VERSION}/"
@@ -33,7 +35,7 @@ class InstallError(Exception):
 
 
 def install_dir():
-    data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    data = userdata.location(QStandardPaths.StandardLocation.AppDataLocation)
     return os.path.join(data, "js-debug", VERSION)
 
 

@@ -1,6 +1,7 @@
 """html_lint.py: koHTMLLinter's aggregator (one text per sub-language,
 positions kept) and HTML Tidy's output."""
 import os
+import sys
 import shutil
 import unittest
 from unittest import mock
@@ -158,8 +159,16 @@ class PerlHTMLLintersTestCase(unittest.TestCase):
         import tempfile
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.perl = os.path.join(self.tmp.name, "perl")
         self.output = os.path.join(self.tmp.name, "out.txt")
+        if sys.platform.startswith("win"):
+            self.perl = os.path.join(self.tmp.name, "perl.bat")
+            with open(self.perl, "w") as f:
+                f.write(f'@echo off\nif "%~1"=="-MHTML::Lint" exit /b 0\nif "%~1"=="-MHTML::Tidy" exit /b 1\n'
+                        f'findstr "^" > NUL\ntype "{self.output}"\n')
+            html_lint._perl_modules.clear()
+            self.addCleanup(html_lint._perl_modules.clear)
+            return
+        self.perl = os.path.join(self.tmp.name, "perl")
         with open(self.perl, "w") as f:
             f.write(f"#!/bin/sh\n[ \"$1\" = \"-MHTML::Lint\" ] && exit 0\n"
                     f"[ \"$1\" = \"-MHTML::Tidy\" ] && exit 1\ncat > /dev/null\ncat '{self.output}'\n")

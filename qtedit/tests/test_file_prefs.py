@@ -85,7 +85,8 @@ class FilePropertiesTestCase(unittest.TestCase):
         self.assertEqual(e["properties-name"].text(), "a.py")
         self.assertEqual(e["location"].text(), self._dir.name)
         self.assertEqual(e["size"].text(), "4 bytes")
-        self.assertEqual(e["file_permissions_label"].text(), "-rw-r--r--")
+        if os.name != "nt":  # Windows has no POSIX modes
+            self.assertEqual(e["file_permissions_label"].text(), "-rw-r--r--")
         self.assertEqual(e["lineEndings"].currentData(), "EOL_LF")
         self.assertFalse(e["preserveLineEndings"].isEnabled())
 
@@ -104,7 +105,8 @@ class FilePropertiesTestCase(unittest.TestCase):
         self.assertEqual(self.editor.current_text(), "a\r\nb\r\n")
         self.assertEqual(self.prefs.get("endOfLine"), "CRLF")
         self.assertEqual(self.window.calls, [("set", "Perl")])
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        if os.name != "nt":  # Windows has no POSIX modes
+            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         script.reset_language()
         dialog.apply()
         self.assertEqual(self.window.calls[-1], ("reset",))

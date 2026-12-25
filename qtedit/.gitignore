@@ -14,3 +14,6 @@ logs/
 # tools/stage_komodo_data.py and tools/build_snap.sh
 /build-data/
 /build-snap/
+# tools/build_windows.py (and setuptools' build/ while it runs)
+/build-windows/
+/build/

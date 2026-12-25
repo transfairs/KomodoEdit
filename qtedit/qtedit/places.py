@@ -1070,7 +1070,10 @@ class PlacesPanel(QWidget):
     open_server_prefs = None  # set by the main window: the Servers prefs panel
 
     def path_for_index(self, index):
-        return self._source().filePath(self.filter_model.mapToSource(index))
+        path = self._source().filePath(self.filter_model.mapToSource(index))
+        # QFileSystemModel's paths have "/" on Windows too: native ones, as
+        # everywhere else (a remote place's are URIs).
+        return path if self.is_remote() or not path else os.path.normpath(path)
 
     def drop_target(self, index):
         """doDrop: a folder row, else the folder of the file row (the

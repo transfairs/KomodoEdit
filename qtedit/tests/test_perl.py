@@ -390,6 +390,8 @@ class CodeintelPerlTestCase(CodeIntelTestCase):
         if self._perlVersion is None:
             langintel = self.mgr.langintel_from_lang(self.lang)
             ver, _, _ = langintel.perl_info_from_env(self.mgr.env)
+            if ver is None:
+                self.skipTest("needs a Perl interpreter")
             # ver is a string, convert to float for comparisons to work.
             self._perlVersion = tuple([int(x) for x in ver.split('.')])
         return self._perlVersion

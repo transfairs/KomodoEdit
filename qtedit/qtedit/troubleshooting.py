@@ -29,6 +29,8 @@ import time
 from PySide6.QtCore import QProcess, QProcessEnvironment, QStandardPaths
 from PySide6.QtWidgets import QMessageBox
 
+from qtedit import userdata
+
 FLAGS_FILE = "flags"
 WAIT_PID_ENV = "QTEDIT_RESTART_WAIT_PID"
 TEMP_SUFFIX = "-kotemp-original"
@@ -65,7 +67,7 @@ MENU_FLAGS = {
 
 
 def _location(kind):
-    return QStandardPaths.writableLocation(kind)
+    return userdata.location(kind)
 
 
 def config_dir():
@@ -149,6 +151,15 @@ def wait_for_previous(timeout=15.0):
     """A restarted qtedit: let the old one finish writing its profile."""
     pid = os.environ.pop(WAIT_PID_ENV, "")
     if not pid.isdigit():
+        return
+    if sys.platform.startswith("win"):
+        # os.kill(pid, 0) is TerminateProcess there: wait on a handle.
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+        if handle:
+            kernel32.WaitForSingleObject(handle, int(timeout * 1000))
+            kernel32.CloseHandle(handle)
         return
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

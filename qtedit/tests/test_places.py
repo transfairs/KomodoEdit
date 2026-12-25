@@ -13,10 +13,18 @@ _app = QApplication.instance() or QApplication([])
 
 
 class HelpersTestCase(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX paths")
     def test_parent_directories(self):
         self.assertEqual(places.parent_directories("/home/mause/src"), [
             ("src", "/home/mause/src"), ("mause", "/home/mause"), ("home", "/home"), ("/", "/")])
         self.assertEqual(places.parent_directories("/"), [("/", "/")])
+
+    def test_parent_directories_windows(self):
+        import ntpath
+        from unittest import mock
+        with mock.patch.object(places.os, "path", ntpath):
+            self.assertEqual(places.parent_directories("C:\\Users\\x"), [
+                ("x", "C:\\Users\\x"), ("Users", "C:\\Users"), ("C:\\", "C:\\")])
 
     def test_default_view_filter(self):
         excludes = places.split_patterns(places.DEFAULT_EXCLUDES)
@@ -98,7 +106,7 @@ class PanelTestCase(unittest.TestCase):
         self.panel._fill_root_menu()
         labels = [a.text() for a in self.panel._root_menu.actions()]
         self.assertEqual(labels[:3], ["deeper", "sub", os.path.basename(self.root)])
-        self.assertEqual(labels[-1], "/")
+        self.assertEqual(labels[-1], os.path.splitdrive(self.root)[0] + os.sep)  # C:\ on Windows
 
     def test_tools_menu(self):
         self.panel.set_place(self.root, record=False)

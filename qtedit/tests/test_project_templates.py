@@ -34,7 +34,7 @@ class TempCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
 
     def kpz(self, relative, kpf, files=None):
-        path = os.path.join(self.tmp, relative)
+        path = os.path.join(self.tmp, *relative.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("package.kpf", kpf)

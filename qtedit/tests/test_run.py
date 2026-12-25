@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import unittest
 
@@ -12,6 +13,14 @@ from qtedit.editor import CodeEditor  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
+
+# The commands the runner tests run: /bin/sh's, or cmd.exe's on Windows.
+WINDOWS = sys.platform.startswith("win")
+OUTPUT_COMMAND = "echo %f& echo oops>&2& exit /b 3" if WINDOWS else "echo %f; echo oops >&2; exit 3"
+PARSED_COMMAND = ("echo x.py:2:bad& echo ok& echo y.py:5:worse" if WINDOWS
+                  else "printf 'x.py:2:bad\\nok\\ny.py:5:worse'")
+ENV_COMMAND = "echo %%FOO%%" if WINDOWS else "echo $FOO"  # %% : interpolation's escape
+SLEEP_COMMAND = "ping -n 11 127.0.0.1 > NUL" if WINDOWS else "sleep 10"
 
 
 def _text(editor):
@@ -80,7 +89,8 @@ class ParseTestCase(unittest.TestCase):
 
     def test_parse_line(self):
         regex = run.compile_parse_regex(r"^(?P<file>[^:]+):(?P<line>\d+):(?P<content>.*)$")
-        self.assertEqual(run.parse_line(regex, "a.py:3: oops", "/src"), ("/src/a.py", "3", "", " oops"))
+        self.assertEqual(run.parse_line(regex, "a.py:3: oops", "/src"),
+                         (os.path.normpath("/src/a.py"), "3", "", " oops"))
         self.assertIsNone(run.parse_line(regex, "nothing here"))
 
     def test_env_dict(self):
@@ -168,7 +178,7 @@ class RunnerTestCase(unittest.TestCase):
 
     def test_output_pane(self):
         self.editor.filepath = "/tmp/some file.txt"
-        self.assertTrue(self.runner.command("echo %f; echo oops >&2; exit 3", saveInMRU=True))
+        self.assertTrue(self.runner.command(OUTPUT_COMMAND, saveInMRU=True))
         self.assertEqual(self.pane.desc.text(), "Running...")
         self.assertTrue(self.pane.close_button.isEnabled())
         self.assertFalse(self.runner.command("echo again"))
@@ -178,11 +188,11 @@ class RunnerTestCase(unittest.TestCase):
         self.assertEqual(self.pane.desc.text(), "Returned 3 ")
         self.assertFalse(self.pane.close_button.isEnabled())
         self.assertEqual(self.window.bottom_pane.shown, ["runoutput-desc-tabpanel"])
-        self.assertEqual(self.prefs.get(run.COMMAND_MRU), ["echo %f; echo oops >&2; exit 3"])
+        self.assertEqual(self.prefs.get(run.COMMAND_MRU), [OUTPUT_COMMAND])
 
     def test_parsed_output_and_jump(self):
         with tempfile.TemporaryDirectory() as cwd:
-            self.runner.command("printf 'x.py:2:bad\\nok\\ny.py:5:worse'", cwd=cwd,
+            self.runner.command(PARSED_COMMAND, cwd=cwd,
                                 parseRegex=r"^(?P<file>[^:]+):(?P<line>\d+):(?P<content>.*)$",
                                 showParsedOutputList=True)
             _wait(self.runner.finished)
@@ -214,12 +224,12 @@ class RunnerTestCase(unittest.TestCase):
         self.assertFalse(self.pane.running)
 
     def test_env(self):
-        self.runner.command("echo $FOO", env="FOO=bar\n")
+        self.runner.command(ENV_COMMAND, env="FOO=bar\n")
         _wait(self.runner.finished)
         self.assertEqual(self.pane.view.output_text(), "bar\n")
 
     def test_kill(self):
-        self.runner.command("sleep 10")
+        self.runner.command(SLEEP_COMMAND)
         self.runner.kill()
         self.assertFalse(self.pane.running)
         self.assertEqual(self.pane.desc.text(), "Terminated by signal 15.")

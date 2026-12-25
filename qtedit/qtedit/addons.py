@@ -223,7 +223,8 @@ class Package:
 
 def _config_dir():
     from PySide6.QtCore import QStandardPaths
-    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+    from qtedit import userdata
+    return userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
 
 
 def user_dir():

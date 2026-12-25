@@ -111,8 +111,9 @@ def use(url, target, fetch):
     """useFolderTemplate after the target was chosen. `fetch(url)` gives
     the bytes of a ZIP that is not local."""
     qurl = QUrl(url)
-    if qurl.isLocalFile() or not qurl.scheme():
-        path = qurl.toLocalFile() if qurl.isLocalFile() else url
+    # os.path.isabs: QUrl takes the drive of C:\... for a scheme.
+    if os.path.isabs(url) or qurl.isLocalFile() or not qurl.scheme():
+        path = qurl.toLocalFile() if qurl.isLocalFile() and not os.path.isabs(url) else url
         if not path:
             raise TemplateError("Could not resolve path for: " + url)
         if not os.path.exists(path):

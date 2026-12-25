@@ -24,6 +24,7 @@ toolbox tools (`.komodotools/`, a Toolbox-module extension).
 """
 import os
 import re
+import pathlib
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
@@ -84,8 +85,7 @@ def _decode(elem, base_dir):
         if relative == "path" and base_dir:
             text = os.path.normpath(os.path.join(base_dir, text))
         elif relative == "url" and base_dir:
-            text = urllib.parse.urljoin(
-                "file://" + urllib.parse.quote(base_dir.rstrip("/") + "/"), text)
+            text = urllib.parse.urljoin(pathlib.Path(base_dir).as_uri().rstrip("/") + "/", text)
         return text
     text = text.strip()
     if elem.tag == "long":
@@ -262,13 +262,23 @@ def file_path(project, node):
     return os.path.normpath(os.path.join(project.base_dir, node.url))
 
 
+def relative_url(path, base_dir):
+    """`path` as a project url: relative to base_dir with forward slashes,
+    as Komodo wrote them; absolute where there is no relative path (on
+    another Windows drive)."""
+    try:
+        return os.path.relpath(path, base_dir).replace(os.sep, "/")
+    except ValueError:
+        return path.replace(os.sep, "/")
+
+
 def add_file(project, abs_path, parent=None):
     """addExistingFile / addRemoteFile: into the project, or into a
     group (`parent`)."""
     if is_remote_url(abs_path):
         name, url = abs_path.rstrip("/").rsplit("/", 1)[-1], abs_path
     else:
-        name, url = os.path.basename(abs_path), os.path.relpath(abs_path, project.base_dir)
+        name, url = os.path.basename(abs_path), relative_url(abs_path, project.base_dir)
     (parent.files if parent is not None else project.files).append(ProjectFile(name=name, url=url))
     save_project(project)
 
@@ -287,7 +297,7 @@ def _should_skip(name):
 def _snapshot_folder(abs_dir, base_dir):
     folder = ProjectFolder(
         name=os.path.basename(abs_dir),
-        url=os.path.relpath(abs_dir, base_dir) + "/",
+        url=relative_url(abs_dir, base_dir) + "/",
     )
     for entry in sorted(os.listdir(abs_dir)):
         if _should_skip(entry):
@@ -297,7 +307,7 @@ def _snapshot_folder(abs_dir, base_dir):
             folder.folders.append(_snapshot_folder(full_path, base_dir))
         else:
             folder.files.append(
-                ProjectFile(name=entry, url=os.path.relpath(full_path, base_dir))
+                ProjectFile(name=entry, url=relative_url(full_path, base_dir))
             )
     return folder
 

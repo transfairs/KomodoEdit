@@ -16,10 +16,9 @@
 
 import os
 import shutil
-import sys
 import tempfile
 
-from qtedit import interpreters
+from qtedit import interpreters, shell
 
 PYTHON_LANGUAGES = ("Python", "Python3")
 ALL = "*"  # every exception (breakpoints.ALL_EXCEPTIONS)
@@ -105,11 +104,11 @@ class PythonAdapter(Adapter):
     def interpreter(self, config, prefs):
         if config.interpreter:
             return config.interpreter
-        return _interpreter(prefs, "Python3") or sys.executable
+        return _interpreter(prefs, "Python3") or shell.python_executable()
 
     def command(self, config, prefs):
         self._python = self.interpreter(config, prefs)
-        return sys.executable, ["-m", "debugpy.adapter"], {}
+        return shell.python_executable(), ["-m", "debugpy.adapter"], {}
 
     def launch(self, config):
         args = {

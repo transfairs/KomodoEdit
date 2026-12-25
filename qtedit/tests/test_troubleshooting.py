@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -125,6 +127,21 @@ class FlagsTestCase(unittest.TestCase):
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Ok):
             self.assertFalse(troubleshooting.restart_with_flag(window, "cleanCaches", lambda *a: None))
         self.assertFalse(os.path.exists(os.path.join(self.config, "flags")))
+
+
+class WaitForPreviousTestCase(unittest.TestCase):
+
+    def test_waits_without_ending_it(self):
+        """The old qtedit finishes on its own (os.kill(pid, 0) would end
+        it on Windows)."""
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+        try:
+            with mock.patch.dict(os.environ, {troubleshooting.WAIT_PID_ENV: str(proc.pid)}):
+                troubleshooting.wait_for_previous(timeout=3)
+                self.assertNotIn(troubleshooting.WAIT_PID_ENV, os.environ)
+            self.assertEqual(proc.wait(10), 0)
+        finally:
+            proc.kill()
 
 
 class MenuTestCase(unittest.TestCase):

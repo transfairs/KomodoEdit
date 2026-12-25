@@ -21,7 +21,7 @@ class TailTestCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
         self.path = os.path.join(self.tmp, "app.log")
-        with open(self.path, "w") as f:
+        with open(self.path, "w", newline="\n") as f:
             f.write("one\ntwo\n")
 
     def test_follows_the_file(self):
@@ -30,7 +30,7 @@ class TailTestCase(unittest.TestCase):
         self.assertEqual(window.windowTitle(), f"Watch: app.log ({self.tmp})")
         self.assertTrue(window.view.readOnly())
         self.assertEqual(window.view.getText().rstrip("\x00"), "one\ntwo\n")
-        with open(self.path, "a") as f:
+        with open(self.path, "a", newline="\n") as f:
             f.write("three\n")
         os.utime(self.path, ns=(time.time_ns() + 10**9,) * 2)
         window.check_file()

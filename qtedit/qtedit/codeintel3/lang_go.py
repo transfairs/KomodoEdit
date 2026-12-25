@@ -109,7 +109,8 @@ def _env_dict(buf):
 def _run(argv, text, env, cwd=None):
     try:
         proc = subprocess.run(argv, input=text.encode("utf-8"), capture_output=True, env=env,
-                              cwd=cwd, timeout=TOOL_TIMEOUT)
+                              cwd=cwd, timeout=TOOL_TIMEOUT,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError) as ex:
         log.warning("could not run %s: %s", argv[0], ex)
         return None, str(ex)

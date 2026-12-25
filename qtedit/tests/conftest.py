@@ -20,6 +20,32 @@ _XDG_DIR = tempfile.mkdtemp(prefix="qtedit-tests-")
 atexit.register(shutil.rmtree, _XDG_DIR, ignore_errors=True)
 for _name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
     os.environ[_name] = os.path.join(_XDG_DIR, _name.lower())
+# Qt reads those only on Linux: elsewhere qtedit's own override
+# (userdata.ENV) keeps the profile in the scratch directory.
+if not sys.platform.startswith("linux"):
+    os.environ["QTEDIT_USERDATADIR"] = os.path.join(_XDG_DIR, "userdata")
+
+# The tests build their text with "\n": the new-file EOL is LF for them on
+# Windows too, where Komodo's (and qtedit's) default is CRLF.
+if sys.platform.startswith("win"):
+    from qtedit import prefs as _prefs
+    _prefs.DEFAULT_PREFS["endOfLine"] = "LF"
+
+    # Windows deletes no directory a QFileSystemWatcher still watches, and
+    # a test's deleteLater() runs only once the deferred deletes are sent
+    # (processEvents() leaves them): send them before a temp dir goes.
+    _tempdir_cleanup = tempfile.TemporaryDirectory.cleanup
+
+    def _cleanup_after_deferred_deletes(self):
+        import gc
+        from PySide6.QtCore import QCoreApplication, QEvent
+        if QCoreApplication.instance() is not None:
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            QCoreApplication.processEvents()
+        gc.collect()
+        _tempdir_cleanup(self)
+
+    tempfile.TemporaryDirectory.cleanup = _cleanup_after_deferred_deletes
 
 # Server passwords never reach the user's keyring: qtedits started by a
 # test get none (the null backend), this process one in memory.
@@ -54,7 +80,9 @@ _QTEDIT_PKG_DIR = Path(__file__).resolve().parent.parent / "qtedit"
 if str(_QTEDIT_PKG_DIR) not in sys.path:
     sys.path.insert(0, str(_QTEDIT_PKG_DIR))
 
-TEST_DB_BASE_DIR = Path(__file__).resolve().parent / "tmp-db-base-dir"
+# citestsupport.test_db_base_dir: one per pytest-xdist worker, in the temp dir.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+TEST_DB_BASE_DIR = Path(tempfile.gettempdir()) / ("qtedit-tmp-db-base-dir" + ("-" + _WORKER if _WORKER else ""))
 
 
 def pytest_configure(config):
@@ -63,3 +91,23 @@ def pytest_configure(config):
     # cache DB from a previous run/interrupted session could otherwise
     # mask real bugs (or cause spurious ones) in this run.
     shutil.rmtree(TEST_DB_BASE_DIR, ignore_errors=True)
+
+
+if sys.platform.startswith("win"):
+    import builtins
+
+    def _lf_open(file, mode="r", *args, **kwargs):
+        """open() for the test modules: text written as they spell it
+        ("\n"), not as CRLF; files qtedit then loads have LF lines like on
+        Linux. qtedit's own open() stays the platform's."""
+        if "b" not in mode and any(m in mode for m in "wax") and len(args) < 4 and "newline" not in kwargs:
+            kwargs["newline"] = "\n"
+        return builtins.open(file, mode, *args, **kwargs)
+
+    def pytest_collection_modifyitems(session, config, items):
+        tests_dir = os.path.dirname(os.path.abspath(__file__))
+        for module in list(sys.modules.values()):
+            path = getattr(module, "__file__", None) or ""
+            if (os.path.dirname(os.path.abspath(path)) == tests_dir and module.__name__ != __name__
+                    and "open" not in vars(module)):
+                module.open = _lf_open

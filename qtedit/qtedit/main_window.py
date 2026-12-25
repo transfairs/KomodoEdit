@@ -1,3 +1,4 @@
+import glob
 import os
 import re
 import shutil
@@ -31,7 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtedit import icons
+from qtedit import commandline, icons, shell
+from qtedit import userdata
 from qtedit import windows
 from qtedit import editor_keys, hyperlinks, indentation, klint, notifications_pane, notify, soft_chars, view_history
 from qtedit.notifications_pane import NotificationsWidget
@@ -167,6 +169,17 @@ WORKSPACE_DEFAULTS = {
     "workspace_bottom_area": {"collapsed": True, "size": 200},
     "toolbar": {"collapsed": True},
 }
+
+
+def same_path(a, b):
+    """Whether two file paths are the same file's: as spelled for remote
+    URIs, normalized locally (case-insensitive on Windows, where C:/x and
+    c:\\X are the same)."""
+    if not a or not b:
+        return False
+    if remotefiles.is_remote(a) or remotefiles.is_remote(b):
+        return a == b
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 class _TabStripCorner(QWidget):
@@ -2176,7 +2189,7 @@ class MainWindow(QMainWindow):
         (or the selection) in the main window."""
         self.open_file(path)
         editor = self._editor()
-        if editor is None or editor.filepath != path:
+        if editor is None or not same_path(editor.filepath, path):
             return
 
         def pos(ln, c):
@@ -2489,7 +2502,10 @@ class MainWindow(QMainWindow):
         needle = text.strip().lower()
         base_dir = self._default_search_dir()
         for hit in self._all_find_hits:
-            rel_path = os.path.relpath(hit.path, base_dir)
+            try:
+                rel_path = os.path.relpath(hit.path, base_dir)
+            except ValueError:  # another Windows drive
+                rel_path = hit.path
             if needle and needle not in rel_path.lower() and needle not in hit.line_text.lower():
                 continue
             item = QTreeWidgetItem([rel_path, str(hit.line_no), hit.line_text.strip()])
@@ -3868,7 +3884,7 @@ class MainWindow(QMainWindow):
     def _open_sample_project(self):
         """cmd_sampleProject: <user data dir>/samples/sample_project.komodoproject,
         installed from Komodo's samples (installSamples) when missing."""
-        config_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+        config_dir = userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
         path = os.path.join(config_dir, "samples", "sample_project.komodoproject")
         if not os.path.exists(path):
             answer = QMessageBox.question(
@@ -4225,9 +4241,7 @@ class MainWindow(QMainWindow):
         self._show_project_tree()
 
     def _build_toolbox(self):
-        config_dir = QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.AppConfigLocation
-        )
+        config_dir = userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
         self._toolbox_root = os.path.join(config_dir, "toolbox")
         toolbox_model.ensure_default_toolbox(self._toolbox_root)
         toolbox_model.import_file_templates(self._toolbox_root)
@@ -5463,7 +5477,8 @@ class MainWindow(QMainWindow):
         if defn.get("path") and defn.get("line"):
             self.open_file(defn["path"])
             editor = self._editor()
-            if editor is not None and editor.filepath == defn["path"]:
+            # (codeintel's paths are lower case on Windows)
+            if editor is not None and same_path(editor.filepath, defn["path"]):
                 editor.gotoLine(int(defn["line"]) - 1)
                 editor.verticalCentreCaret()
             return
@@ -5848,7 +5863,7 @@ class MainWindow(QMainWindow):
                     down[server] = errors[0]
                 continue
             editor = self._editor()
-            if editor is not None and editor.filepath == entry["path"]:
+            if editor is not None and same_path(editor.filepath, entry["path"]):
                 editor.gotoPos(min(entry.get("pos", 0), editor.length()))
                 editor.setFirstVisibleLine(entry.get("first_line", 0))
                 opened = True
@@ -6114,6 +6129,55 @@ class MainWindow(QMainWindow):
             else:
                 self.open_file(value)
 
+    def open_uri_at_line(self, uri, line=None, selection=None):
+        """ko.open.URIAtLine: a path or file URL, "#24" or ":24" on its
+        end a line; a project opens as a project, a package goes into the
+        toolbox, a directory becomes the place. `selection` is
+        handle_open_file's <anchor>-<currentPos>."""
+        if uri.startswith("file:"):
+            uri = QUrl(uri).toLocalFile() or uri
+        if line is None:
+            path, line = commandline.split_line_number(uri)
+            if line is not None and not os.path.exists(path) and os.path.exists(uri):
+                path, line = uri, None  # a file whose name ends in ":24"
+        else:
+            path = uri
+        lower = path.lower()
+        if not remotefiles.is_remote(path) and os.path.isdir(path):
+            self._places.set_place(path)
+            return None
+        if lower.endswith((project_model.PROJECT_EXTENSION, ".kpf")):
+            self.open_project_path(path)
+            return None
+        if lower.endswith(".kpz"):
+            self.toolbox_import(self._toolbox_root, "package", ask=lambda: path)
+            return None
+        self.open_file(path)
+        editor = self._editor()
+        if editor is None or not same_path(editor.filepath or "", path):
+            return None
+        if selection:
+            commandline.apply_selection(editor, selection)
+        elif line is not None:
+            editor.gotoLine(max(line - 1, 0))
+            editor.verticalCentreCaret()
+        return editor
+
+    def handle_commandment(self, line):
+        """koCommandmentService._handleCommandment: "open" a file (with a
+        selection), "new_window", "quit"."""
+        name, path, selection = commandline.parse_commandment(line)
+        if name == "open" and path:
+            # Windows shells hand over wildcards unexpanded.
+            paths = (sorted(glob.glob(path)) or [path]) if shell.WINDOWS and ("*" in path or "?" in path) \
+                else [path]
+            for each in paths:
+                self.open_uri_at_line(each, selection=selection)
+        elif name == "new_window":
+            open_window()
+        elif name == "quit":
+            windows.quit_application()
+
     def view_url_source(self, url, fetch=None):
         """dragdrop.js "View Source": the page source of a web URL in a
         read-only view named after the URL (Komodo opens http URIs read-only)."""
@@ -6196,7 +6260,7 @@ class MainWindow(QMainWindow):
         (a list) as its reason."""
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
-            if editor.filepath == path:
+            if same_path(editor.filepath, path):
                 self.tabs.setCurrentIndex(i)
                 return
 

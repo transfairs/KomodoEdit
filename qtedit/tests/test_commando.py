@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -16,6 +17,10 @@ from qtedit.menus import Command  # noqa: E402
 from qtedit.prefs import PrefSet  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
+
+# cmd.exe on Windows, where commands are joined with "&"
+SHELL_COMMAND = "echo hello& echo world" if sys.platform.startswith("win") else "echo hello; echo world"
+FAIL_COMMAND = "exit /b 1" if sys.platform.startswith("win") else "false"
 
 
 def spin(ms):
@@ -106,6 +111,24 @@ class HelpersTestCase(unittest.TestCase):
         self.assertAlmostEqual(dir_hit, 72)
         self.assertEqual(commando_scopes.openfiles_weight("/a", "a", [""]), 72)  # indexOf("") is 0, not after the slash
 
+    def test_go_shortcuts_file_per_platform(self):
+        """koScopeFiles.getShortcutsFile: applib.roaming_user_data_dir("Go", "TrentMick")."""
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home,
+                                             "APPDATA": os.path.join(home, "Roaming")}):
+            with mock.patch.object(commando_scopes.sys, "platform", "win32"):
+                self.assertEqual(commando_scopes._go_shortcuts_file(),
+                                 os.path.join(home, "Roaming", "TrentMick", "Go", "shortcuts.xml"))
+            with mock.patch.object(commando_scopes.sys, "platform", "darwin"):
+                self.assertEqual(commando_scopes._go_shortcuts_file(),
+                                 os.path.join(home, "Library", "Application Support", "Go", "shortcuts.xml"))
+            os.makedirs(os.path.join(home, ".go"))
+            with open(os.path.join(home, ".go", "shortcuts.xml"), "w") as f:
+                f.write("<shortcuts/>")
+            self.assertEqual(commando_scopes._go_shortcuts_file(),
+                             os.path.join(home, ".go", "shortcuts.xml"))
+
     def test_highlight_runs(self):
         self.assertEqual(commando.highlight_runs("General: Save All", ["save"]),
                          [("General: ", False), ("Save", True), (" All", False)])
@@ -153,7 +176,7 @@ class FileSearchTestCase(unittest.TestCase):
         self.assertEqual(path, os.path.join(os.path.realpath(self.root), "src", "main.py"))
         self.assertEqual(kind, "file")
         self.assertEqual(prefix, os.path.basename(self.root))
-        self.assertEqual(description, "/src/main.py")
+        self.assertEqual(description, os.sep + os.path.join("src", "main.py"))
 
     def test_empty_query_lists_one_level(self):
         rows = self.run_search("", recursive=False)
@@ -230,7 +253,7 @@ class CommandoTestCase(unittest.TestCase):
         self.c.search("main")
         self.assertTrue(wait_for(lambda: self.names() == ["main.py"]))
         result = self.c._rendered[0]
-        self.assertEqual(result.description, "/src/main.py")
+        self.assertEqual(result.description, os.sep + os.path.join("src", "main.py"))
         self.assertEqual(result.description_prefix, os.path.basename(self.root))
         self.window.tabs.setCurrentIndex(1)
         self.key(Qt.Key.Key_Return)
@@ -337,18 +360,18 @@ class CommandoTestCase(unittest.TestCase):
 
     def test_shell_scope_output_in_the_hud(self):
         self.c.show_commando("scope-shell")
-        self.c.search("echo hello; echo world")
-        self.assertTrue(wait_for(lambda: self.names() == ["echo hello; echo world"]))
+        self.c.search(SHELL_COMMAND)
+        self.assertTrue(wait_for(lambda: self.names() == [SHELL_COMMAND]))
         self.assertEqual(self.c._rendered[0].description, self.root)
         self.key(Qt.Key.Key_Return)
         self.assertTrue(wait_for(lambda: self.names()[1:] == ["hello", "world"]))
         self.assertTrue(self.c.isVisible())
-        self.assertEqual(self.prefs.get("commando_shell_history"), ["echo hello; echo world"])
+        self.assertEqual(self.prefs.get("commando_shell_history"), [SHELL_COMMAND])
         # Run before: offered again.
         self.c.search("ech")
-        self.assertTrue(wait_for(lambda: self.names() == ["ech", "echo hello; echo world"]))
-        self.c.search("false")
-        self.assertTrue(wait_for(lambda: self.names() == ["false"]))
+        self.assertTrue(wait_for(lambda: self.names() == ["ech", SHELL_COMMAND]))
+        self.c.search(FAIL_COMMAND)
+        self.assertTrue(wait_for(lambda: self.names() == [FAIL_COMMAND]))
         self.key(Qt.Key.Key_Return)
         self.assertTrue(wait_for(lambda: self.names()[1:] == ["(exit code 1)"]))
 

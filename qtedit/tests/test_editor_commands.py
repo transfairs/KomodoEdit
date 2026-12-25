@@ -312,7 +312,8 @@ class RepositionCaretAfterTabTestCase(EditorTestCase):
     caret from before Tab / Shift+Tab or take the new one."""
 
     def column_after(self, command, reposition, start="ab"):
-        self.set_text(start + "\nabcdefghij\n")
+        # spaces below too: Up/Down keep a pixel X, the same column in any font
+        self.set_text(start + "\n" + " " * 10 + "x\n")
         self.editor.setUseTabs(False)
         self.editor.setIndent(4)
         self.editor.setTabWidth(4)

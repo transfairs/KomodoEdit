@@ -20,6 +20,14 @@ python3 -m venv .venv
 .venv/bin/python -m qtedit [files...]
 ```
 
+On Windows the venv's interpreter is `.venv\Scripts\python.exe`; the
+rest is the same.
+
+`qtedit --help` lists Komodo's command line options: `-l 42` or
+`file.py#42` opens at a line, `-s 1,5-2,15` selects a range, `-n` opens a
+new window. A second `qtedit` for the same profile hands its files to the
+one already running and exits.
+
 Some features use programs from the system when they are installed:
 
 | Feature | Needs |
@@ -101,6 +109,27 @@ sudo snap install --devmode komodoedit-qt_0.0.1_amd64.snap
 `build_snap.sh` packs only files that git tracks, so commit new files
 first. It copies the parts of the Komodo tree qtedit reads into the snap
 (`tools/stage_komodo_data.py`).
+
+## Windows
+
+```bat
+cd qtedit
+python tools\build_windows.py --installer
+```
+
+Run it with the Windows Python to ship (3.11 or newer, from python.org or
+the nuget package). It builds `build-windows\qtedit`, a folder that runs
+wherever it is copied: a copy of that interpreter with qtedit and its
+dependencies, the Komodo data, and `qtedit.exe` to start it. Beside it go
+`qtedit.zip` and, with `--installer` and Inno Setup 6 or 7 installed,
+`qtedit-0.0.1-setup.exe`. The installer works without administrator
+rights and adds Start Menu and Desktop shortcuts, `qtedit` on PATH, and
+the Komodo project, package and tool file types.
+
+The test suite runs on Windows too. Under Wine it needs the Windows
+Python, `QT_QPA_PLATFORM=offscreen` set from inside Python (Wine does not
+pass `QT_*` variables on) and an `icuuc.dll` beside `python.exe`, which
+Qt loads and Wine lacks.
 
 ## Comparing with Komodo 12.10
 

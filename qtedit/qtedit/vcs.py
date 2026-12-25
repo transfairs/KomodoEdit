@@ -20,7 +20,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 
-from qtedit import environ
+from qtedit import environ, shell
 
 
 @dataclass
@@ -60,8 +60,12 @@ def _run(base_dir, args, input=None):
             ["git", "-C", base_dir, *args],
             capture_output=True,
             text=True,
+            # git writes UTF-8, not the locale's encoding (cp1252 on Windows)
+            encoding="utf-8",
+            errors="replace",
             input=input,
             env=environ.user_environment(),
+            creationflags=shell.NO_WINDOW,
         )
     except (FileNotFoundError, OSError) as exc:
         # `git` not on PATH at all (e.g. the packaged Snap's confinement

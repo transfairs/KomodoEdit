@@ -114,7 +114,10 @@ class FontTestCase(unittest.TestCase):
         self.assertEqual(px, 14.0)
 
     def test_font_prefs(self):
-        installed = QFontDatabase.families()[0]
+        families = QFontDatabase.families()
+        if not families:
+            self.skipTest("no fonts (Qt's offscreen platform on Windows reads only PySide6/lib/fonts)")
+        installed = families[0]
         prefs = PrefSet()
         prefs.set("interface-font-defer", False)
         prefs.set("interface-font", installed)

@@ -1,4 +1,5 @@
 import os
+import sys
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -109,6 +110,7 @@ class ServersPanelTestCase(_Isolated):
 
 
 @unittest.skipIf(remote_servers is None, "paramiko is not installed")
+@unittest.skipIf(sys.platform.startswith("win"), "the stand-in server serves a local directory under its local path")
 class RemoteFileDialogTestCase(_Isolated):
     def setUp(self):
         super().setUp()
@@ -244,6 +246,7 @@ class RemoteFileDialogTestCase(_Isolated):
 
 
 @unittest.skipIf(remote_servers is None, "paramiko is not installed")
+@unittest.skipIf(sys.platform.startswith("win"), "the stand-in server serves a local directory under its local path")
 class RemoteDiskCheckTestCase(_Isolated):
     """checkNetworkDiskFile in a window: the server is asked in the
     background, by its own connection."""

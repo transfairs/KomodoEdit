@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import sys
 import stat
 import tempfile
 import time
@@ -16,6 +17,9 @@ if importlib.util.find_spec("paramiko") is not None:
 else:  # pragma: no cover
     remote_servers = None
 HAVE_FTPD = importlib.util.find_spec("pyftpdlib") is not None
+
+
+WINDOWS = sys.platform.startswith("win")
 
 
 class FakeUI(remotefiles.NoUI):
@@ -154,7 +158,8 @@ class ServerStoreTestCase(_Isolated):
                    ServerInfo(protocol="FTP", alias="A", hostname="h1", password="pw", port=2121)]
         remotefiles.save_servers(servers)
         path = remotefiles.servers_path()
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        if os.name != "nt":  # Windows has no POSIX modes
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         loaded = remotefiles.load_servers()
         self.assertEqual([s.alias for s in loaded], ["A", "b"])
         self.assertEqual((remotefiles.server_password(loaded[0]), loaded[0].port), ("pw", 2121))
@@ -209,7 +214,8 @@ class ServerStoreTestCase(_Isolated):
             server = ServerInfo(protocol="FTP", alias="a", hostname="h", password="pw")
             remotefiles.save_servers([server])
             self.assertIn('"password": "pw"', self.file_text())
-            self.assertEqual(stat.S_IMODE(os.stat(remotefiles.servers_path()).st_mode), 0o600)
+            if os.name != "nt":  # Windows has no POSIX modes
+                self.assertEqual(stat.S_IMODE(os.stat(remotefiles.servers_path()).st_mode), 0o600)
             loaded = remotefiles.load_servers()[0]
             self.assertEqual((loaded.keyring, remotefiles.server_password(loaded)), (False, "pw"))
         self.assertNotIn((server_passwords.SERVICE, server.guid), self.keyring())
@@ -286,17 +292,22 @@ class SSHTestCase(_Isolated):
     def test_connection_cached(self):
         self.assertIs(self.connect(), self.connect())
 
+    @unittest.skipIf(WINDOWS, "the stand-in server serves a local directory under its local path")
     def test_file_operations(self):
         self.write("a.txt", "hello\r\nworld\n")
         os.mkdir(os.path.join(self.home, "sub"))
-        os.symlink("sub", os.path.join(self.home, "link"))
+        links = set()
+        if os.name != "nt":  # Windows: a privilege, and the SFTP stand-in lists none
+            os.symlink("sub", os.path.join(self.home, "link"))
+            links = {"link"}
         connection = self.connect()
         self.assertEqual(connection.home(), self.home)
         self.assertEqual(connection.fix_path("~/a.txt"), self.home + "/a.txt")
         entries = {e.name: e for e in connection.list(self.home)}
-        self.assertEqual(set(entries), {"a.txt", "sub", "link"})
+        self.assertEqual(set(entries), {"a.txt", "sub"} | links)
         self.assertTrue(entries["sub"].is_dir)
-        self.assertTrue(entries["link"].is_dir and entries["link"].is_link)
+        if links:
+            self.assertTrue(entries["link"].is_dir and entries["link"].is_link)
         self.assertEqual(entries["a.txt"].size, 13)
 
         uri = self.uri(self.home + "/a.txt")
@@ -324,6 +335,7 @@ class SSHTestCase(_Isolated):
             connection.read(self.home + "/missing")
 
 
+@unittest.skipIf(WINDOWS, "the stand-in SCP server runs ls and scp in a POSIX shell")
 class SCPTestCase(SSHTestCase):
     protocol = "scp"
 

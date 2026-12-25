@@ -53,7 +53,7 @@ class EditorHistoryTestCase(unittest.TestCase):
     def setUp(self):
         self.editors = [CodeEditor(), CodeEditor()]
         for i, editor in enumerate(self.editors):
-            editor.filepath = f"/tmp/file{i}"
+            editor.filepath = os.path.abspath(f"/tmp/file{i}")  # with a drive on Windows
             editor.setText("\n" * 100)
         self.current = self.editors[0]
         self.history = EditorHistory(self.open_location)
@@ -115,13 +115,22 @@ class PersistenceTestCase(unittest.TestCase):
         import tempfile
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "history.sqlite")
+        self.databases = []
 
     def tearDown(self):
+        # Windows deletes no open database file.
+        for db in self.databases:
+            try:
+                db.close()
+            except Exception:  # noqa: BLE001  closed by the test already
+                pass
         self.tmp.cleanup()
 
     def session(self):
         from qtedit.history import Database
-        session = HistorySession(Database(self.path))
+        db = Database(self.path)
+        self.databases.append(db)
+        session = HistorySession(db)
         session.load()
         return session
 

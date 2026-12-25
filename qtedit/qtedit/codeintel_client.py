@@ -23,10 +23,11 @@ is on sys.path, which oop_driver_main.py sets up itself).
 import itertools
 import json
 import os
-import sys
 
 import shiboken6
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
+
+from qtedit import shell
 
 OOP_DRIVER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "codeintel3", "oop_driver_main.py")
@@ -46,7 +47,7 @@ class CodeIntelClient(QObject):
 
     def __init__(self, python_exe=None, extra_args=None, parent=None):
         super().__init__(parent)
-        self._python_exe = python_exe or sys.executable
+        self._python_exe = python_exe or shell.python_executable()
         self._req_ids = itertools.count(1)
         self._callbacks = {}
         self._recv_buf = b""

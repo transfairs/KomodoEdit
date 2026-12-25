@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 
-from qtedit import environ, which
+from qtedit import environ, shell, which
 
 
 class AppInfo:
@@ -47,7 +47,8 @@ class AppInfo:
             cwd = os.path.dirname(exe)  # no stray DLL from the cwd
         try:
             proc = subprocess.run([exe] + self.version_args, cwd=cwd, env=env,
-                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                                  creationflags=shell.NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return ""
         out = proc.stdout.decode("utf-8", "replace")

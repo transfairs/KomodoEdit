@@ -95,7 +95,8 @@ class DbgpFramingTestCase(unittest.TestCase):
         self.assertEqual(len(buffer.feed(packet[10:] + packet)), 2)
 
     def test_uris(self):
-        self.assertEqual(dbgp.from_file_uri(dbgp.to_file_uri("/a b/c#.php")), "/a b/c#.php")
+        path = os.path.abspath("/a b/c#.php")  # with a drive on Windows
+        self.assertEqual(dbgp.from_file_uri(dbgp.to_file_uri(path)), path)
 
     def test_quoting(self):
         self.assertEqual(dbgp._quote("plain"), "plain")

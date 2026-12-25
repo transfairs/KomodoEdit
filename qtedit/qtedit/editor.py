@@ -432,6 +432,9 @@ class CodeEditor(ScintillaEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # Scintilla starts with CRLF on Windows: LF everywhere, documents
+        # get theirs from the file or the endOfLine pref (main_window).
+        self.setEOLMode(Scintilla.EndOfLine.Lf)
         # A dropped file or URL opens (main_window.open_dropped_urls).
         self.uriDropped.connect(self._uri_dropped)
         self._lexer = None

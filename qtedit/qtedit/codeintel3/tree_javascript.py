@@ -928,7 +928,8 @@ class JavaScriptTreeEvaluator(CandidatesForTreeEvaluator):
                 dir = dir.replace("file://", "") # handle URI
                 if requirename.startswith(namespace):
                     self.log("Mapped namespace '%s' to '%s'; trying that.", namespace, dir)
-                    namespaceMapped = requirename.replace(namespace, dir, 1)
+                    # normalized: "C:\\sdk/" + "editor.js" on Windows
+                    namespaceMapped = os.path.normcase(os.path.normpath(requirename.replace(namespace, dir, 1)))
                     requirename = os.path.basename(requirename)
                     break
             if namespaceMapped:
@@ -944,7 +945,7 @@ class JavaScriptTreeEvaluator(CandidatesForTreeEvaluator):
                 if blob is not None:
                     blobs = [blob]
             for blob in blobs or []:
-                if namespaceMapped and os.path.normpath(blob.get("src")) != namespaceMapped:
+                if namespaceMapped and os.path.normcase(os.path.normpath(blob.get("src"))) != namespaceMapped:
                     # wrong file
                     continue
                 exports = blob.names.get("exports")

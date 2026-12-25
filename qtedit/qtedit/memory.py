@@ -3,10 +3,12 @@
 Komodo opened Gecko's about:memory in a browser tab. qtedit's tab reports
 what it can measure the same way, as a tree of sizes per process: qtedit
 itself and the processes it started (code intelligence, linters, Qt
-WebEngine), from /proc (resident, proportional and private memory, swap),
+WebEngine), from /proc (resident, proportional and private memory, swap;
+on Windows the working set and private bytes from the process API),
 then qtedit's Python objects by type and the open documents' text. As in
 about:memory, "Measure" measures again and "Minimize memory usage" frees
-what it can (a garbage collection and malloc_trim) before measuring.
+what it can (a garbage collection and malloc_trim, on Windows emptying
+the working set) before measuring.
 """
 import ctypes
 import gc
@@ -18,6 +20,68 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 TOP_TYPES = 15
+WINDOWS = sys.platform.startswith("win")
+
+
+# -- Windows: the Toolhelp snapshot and GetProcessMemoryInfo -------------
+
+if WINDOWS:
+    from ctypes import wintypes
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    class _PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+                    ("PrivateUsage", ctypes.c_size_t)]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _psapi = ctypes.WinDLL("psapi", use_last_error=True)
+
+
+def _win_processes():
+    """{pid: (parent pid, exe name)} of all processes."""
+    found = {}
+    snapshot = _kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return found
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = _kernel32.Process32FirstW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+        while ok:
+            found[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+            ok = _kernel32.Process32NextW(wintypes.HANDLE(snapshot), ctypes.byref(entry))
+    finally:
+        _kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+    return found
+
+
+def _win_memory(pid):
+    sizes = {}
+    # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ
+    handle = _kernel32.OpenProcess(0x1000 | 0x0010, False, pid)
+    if not handle:
+        return sizes
+    try:
+        counters = _PROCESS_MEMORY_COUNTERS_EX()
+        counters.cb = ctypes.sizeof(counters)
+        if _psapi.GetProcessMemoryInfo(wintypes.HANDLE(handle), ctypes.byref(counters), counters.cb):
+            sizes["rss"] = counters.WorkingSetSize
+            sizes["private"] = counters.PrivateUsage
+    finally:
+        _kernel32.CloseHandle(wintypes.HANDLE(handle))
+    return sizes
 
 
 def _read(path):
@@ -29,6 +93,8 @@ def _read(path):
 
 
 def process_name(pid):
+    if WINDOWS:
+        return _win_processes().get(pid, (0, "?"))[1]
     cmdline = (_read(f"/proc/{pid}/cmdline") or "").split("\0")
     cmdline = [a for a in cmdline if a]
     if not cmdline:
@@ -43,8 +109,13 @@ def process_name(pid):
 
 
 def children(pid):
-    """All descendants of pid, from /proc/*/stat's parent ids."""
+    """All descendants of pid, from /proc/*/stat's parent ids (Windows:
+    the process snapshot's)."""
     parents = {}
+    if WINDOWS:
+        for child, (parent, _name) in _win_processes().items():
+            if child != parent:
+                parents.setdefault(parent, []).append(child)
     for entry in os.listdir("/proc") if os.path.isdir("/proc") else ():
         if not entry.isdigit():
             continue
@@ -64,7 +135,10 @@ def children(pid):
 
 
 def process_memory(pid):
-    """Bytes by kind: rss, pss, private, swap (what /proc has)."""
+    """Bytes by kind: rss, pss, private, swap (what /proc has; Windows:
+    rss, the working set, and private)."""
+    if WINDOWS:
+        return _win_memory(pid)
     sizes = {}
     rollup = _read(f"/proc/{pid}/smaps_rollup")
     if rollup:
@@ -140,6 +214,9 @@ def minimize():
     """about:memory's "Minimize memory usage": collect garbage, and give
     freed heap back to the system where glibc can."""
     gc.collect()
+    if WINDOWS:
+        _psapi.EmptyWorkingSet(wintypes.HANDLE(_kernel32.GetCurrentProcess()))
+        return
     try:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except (OSError, AttributeError):

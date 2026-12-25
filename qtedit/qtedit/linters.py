@@ -28,11 +28,12 @@ the view's lint error). They run on the lint worker thread.
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import xml.parsers.expat
 
-from qtedit import environ, which
+from qtedit import environ, shell, which
 from qtedit.lint import SEV_ERROR, SEV_WARNING, LintResult, LintResults, create_add_result
 from qtedit.paths import KOMODO_ROOT
 
@@ -71,11 +72,13 @@ def _run(argv, cwd=None, env=None, stdin=None):
                   else {"stdin": subprocess.DEVNULL})
     try:
         proc = subprocess.run(argv, cwd=cwd if cwd and os.path.isdir(cwd) else None, env=env,
-                              capture_output=True, timeout=TIMEOUT, **stdin_args)
+                              capture_output=True, timeout=TIMEOUT, creationflags=shell.NO_WINDOW,
+                              **stdin_args)
     except (OSError, subprocess.SubprocessError) as exc:
         raise LintError(f"Error running {os.path.basename(argv[0])}: {exc}") from exc
-    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
-            proc.stderr.decode("utf-8", "replace"))
+    # The parsers expect "\n": tools on Windows end their lines with CRLF.
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace").replace("\r\n", "\n"),
+            proc.stderr.decode("utf-8", "replace").replace("\r\n", "\n"))
 
 
 class _TempFile:
@@ -621,7 +624,8 @@ def lint_php_text(request):
 
 def lint_bash(request):
     """KoBashLinter: bash -n."""
-    bash = next((b for b in ("/bin/bash", "/bin/sh") if os.path.exists(b)), None)
+    # Windows: Git's or MSYS2's bash, when on PATH.
+    bash = next((b for b in ("/bin/bash", "/bin/sh") if os.path.exists(b)), None) or shutil.which("bash")
     if bash is None:
         return []
     return run_generic_linter(request, ".sh", [bash, "-n"],

@@ -20,8 +20,10 @@ import pprint
 import re
 
 from PySide6.QtCore import QStandardPaths
+
 from pyside6_scintilla import Scintilla
 
+from qtedit import userdata
 from qtedit import icons
 from pyside6_scintilla import colour_from_scintilla
 
@@ -69,7 +71,7 @@ _cache = {}  # path -> (mtime, Scheme)
 
 
 def user_scheme_dir():
-    config = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+    config = userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
     return os.path.join(config, "schemes")
 
 

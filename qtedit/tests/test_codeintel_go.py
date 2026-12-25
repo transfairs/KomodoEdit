@@ -51,6 +51,10 @@ class GoDriverTestCase(DriverBase):
             with open(path, "w") as f:
                 f.write("#!%s\n%s" % (sys.executable, body))
             os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+            if sys.platform.startswith("win"):  # no shebangs: a batch file runs the script
+                with open(path + ".bat", "w") as f:
+                    f.write('@"%s" "%s" %%*\n' % (sys.executable, path))
+                path += ".bat"
             self.tools[name] = path
         self.client.prefs.update({"gocodeDefaultLocation": self.tools["gocode"],
                                   "godefDefaultLocation": self.tools["godef"],
@@ -59,7 +63,7 @@ class GoDriverTestCase(DriverBase):
             "gocodeDefaultLocation", "godefDefaultLocation", "golangDefaultLocation")])
 
     def log(self, tool):
-        with open(self.tools[tool] + ".log") as f:
+        with open(self.tools[tool].removesuffix(".bat") + ".log") as f:
             return json.load(f)
 
     def test_member_completions_from_gocode(self):
@@ -67,7 +71,9 @@ class GoDriverTestCase(DriverBase):
         cplns = self.complete("main.go", text, "Go")
         self.assertEqual(cplns, [("function", "Println"), ("variable", "Stdout")])
         log = self.log("gocode")
-        self.assertEqual(log["argv"][:3], ["-f=json", "autocomplete", os.path.join(self.tmp.name, "main.go")])
+        self.assertEqual(log["argv"][:2], ["-f=json", "autocomplete"])
+        # codeintel's paths are normcase()d (lower case on Windows)
+        self.assertEqual(os.path.normcase(log["argv"][2]), os.path.normcase(os.path.join(self.tmp.name, "main.go")))
         # a byte offset: the "ä" counts twice
         self.assertEqual(log["before"], text)
         self.assertEqual(int(log["argv"][3]), len(text.encode("utf-8")))
@@ -116,7 +122,7 @@ class FindToolTestCase(unittest.TestCase):
 
     def tool(self, directory, name):
         os.makedirs(directory, exist_ok=True)
-        path = os.path.join(directory, name)
+        path = os.path.join(directory, name + (".exe" if sys.platform.startswith("win") else ""))
         with open(path, "w") as f:
             f.write("#!/bin/sh\n")
         os.chmod(path, 0o755)
@@ -129,10 +135,12 @@ class FindToolTestCase(unittest.TestCase):
         self.assertEqual(lang_go.find_tool("godef", env, {}), godef)
 
     def test_unset_gopath_is_home_go(self):
-        old_home = os.environ.get("HOME")
-        os.environ["HOME"] = self.tmp.name
-        self.addCleanup(lambda: os.environ.__setitem__("HOME", old_home) if old_home is not None
-                        else os.environ.pop("HOME", None))
+        # expanduser("~") reads USERPROFILE on Windows
+        for name in ("HOME", "USERPROFILE"):
+            old = os.environ.get(name)
+            os.environ[name] = self.tmp.name
+            self.addCleanup(lambda name=name, old=old: os.environ.__setitem__(name, old) if old is not None
+                            else os.environ.pop(name, None))
         gocode = self.tool(os.path.join(self.tmp.name, "go", "bin"), "gocode")
         self.assertEqual(lang_go.find_tool("gocode", {"PATH": ""}, {}), gocode)
         self.assertIsNone(lang_go.find_tool("godef", {"PATH": ""}, {}))

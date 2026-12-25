@@ -37,7 +37,6 @@
 import os
 import sys
 import time
-import types
 if sys.platform != "win32":
     import signal  # used by kill() method on Linux/Mac
 import logging
@@ -82,149 +81,10 @@ class ProcessError(Exception):
         self.errno = errno
 
 
-# Check if this is Windows NT and above.
-if sys.platform == "win32" and sys.getwindowsversion()[3] == 2:
+# Komodo's WindowsKillablePopen (a job object per process, through the
+# Python 2 winprocess and _subprocess modules) is gone: on Windows kill()
+# ends the process tree with taskkill /T instead.
 
-    import winprocess
-    from subprocess import pywintypes, list2cmdline, STARTUPINFO
-    try:
-        # These subprocess variables have moved around between Python versions.
-        from subprocess import (SW_HIDE,
-                                STARTF_USESTDHANDLES, STARTF_USESHOWWINDOW,
-                                GetVersion, CreateProcess, TerminateProcess)
-    except ImportError:
-        import subprocess
-        SW_HIDE = subprocess._subprocess.SW_HIDE
-        STARTF_USESTDHANDLES = subprocess._subprocess.STARTF_USESTDHANDLES
-        STARTF_USESHOWWINDOW = subprocess._subprocess.STARTF_USESHOWWINDOW
-        GetVersion = subprocess._subprocess.GetVersion
-        CreateProcess = subprocess._subprocess.CreateProcess
-        TerminateProcess = subprocess._subprocess.TerminateProcess
-
-    # This fix is for killing child processes on windows, based on:
-    #   http://www.microsoft.com/msj/0698/win320698.aspx
-    # It works by creating a uniquely named job object that will contain our
-    # process(es), starts the process in a suspended state, maps the process
-    # to a specific job object, resumes the process, from now on every child
-    # it will create will be assigned to the same job object. We can then
-    # later terminate this job object (and all of it's child processes).
-    #
-    # This code is based upon Benjamin Smedberg's killableprocess, see:
-    #   http://benjamin.smedbergs.us/blog/2006-12-11/killableprocesspy/
-
-    class WindowsKillablePopen(Popen):
-
-        _job = None
-
-        def _execute_child(self, args, executable, preexec_fn, close_fds,
-                           cwd, env, universal_newlines,
-                           startupinfo, creationflags, shell,
-                           p2cread, p2cwrite,
-                           c2pread, c2pwrite,
-                           errread, errwrite):
-            """Execute program (MS Windows version)"""
-    
-            if not isinstance(args, types.StringTypes):
-                args = list2cmdline(args)
-    
-            # Process startup details
-            if startupinfo is None:
-                startupinfo = STARTUPINFO()
-            if None not in (p2cread, c2pwrite, errwrite):
-                startupinfo.dwFlags |= STARTF_USESTDHANDLES
-                startupinfo.hStdInput = p2cread
-                startupinfo.hStdOutput = c2pwrite
-                startupinfo.hStdError = errwrite
-    
-            if shell:
-                startupinfo.dwFlags |= STARTF_USESHOWWINDOW
-                startupinfo.wShowWindow = SW_HIDE
-                comspec = os.environ.get("COMSPEC", "cmd.exe")
-                args = comspec + " /c " + args
-                if (GetVersion() >= 0x80000000 or
-                        os.path.basename(comspec).lower() == "command.com"):
-                    # Win9x, or using command.com on NT. We need to
-                    # use the w9xpopen intermediate program. For more
-                    # information, see KB Q150956
-                    # (http://web.archive.org/web/20011105084002/http://support.microsoft.com/support/kb/articles/Q150/9/56.asp)
-                    w9xpopen = self._find_w9xpopen()
-                    args = '"%s" %s' % (w9xpopen, args)
-                    # Not passing CREATE_NEW_CONSOLE has been known to
-                    # cause random failures on win9x.  Specifically a
-                    # dialog: "Your program accessed mem currently in
-                    # use at xxx" and a hopeful warning about the
-                    # stability of your system.  Cost is Ctrl+C wont
-                    # kill children.
-                    creationflags |= CREATE_NEW_CONSOLE
-    
-                # We create a new job for this process, so that we can kill
-                # the process and any sub-processes 
-                self._job = winprocess.CreateJobObject()
-                creationflags |= winprocess.CREATE_SUSPENDED
-                # Vista will launch Komodo in a job object itself, so we need
-                # to specify that the created process is not part of the Komodo
-                # job object, but instead specify that it will be using a
-                # separate breakaway job object, bug 83001.
-                creationflags |= winprocess.CREATE_BREAKAWAY_FROM_JOB
-    
-            # Start the process
-            try:
-                hp, ht, pid, tid = CreateProcess(executable, args,
-                                         # no special security
-                                         None, None,
-                                         int(not close_fds),
-                                         creationflags,
-                                         env,
-                                         cwd,
-                                         startupinfo)
-            except pywintypes.error as e:
-                # Translate pywintypes.error to WindowsError, which is
-                # a subclass of OSError.  FIXME: We should really
-                # translate errno using _sys_errlist (or simliar), but
-                # how can this be done from Python?
-                raise WindowsError(*e.args)
-            except WindowsError:
-                log.error("process.py: can't execute %r (%s)", executable, args)
-                raise
-    
-            # Retain the process handle, but close the thread handle
-            self._child_created = True
-            self._handle = hp
-            self.pid = pid
-            if self._job:
-                # Resume the thread.
-                winprocess.AssignProcessToJobObject(self._job, int(hp))
-                winprocess.ResumeThread(int(ht))
-            ht.Close()
-    
-            # Child is launched. Close the parent's copy of those pipe
-            # handles that only the child should have open.  You need
-            # to make sure that no handles to the write end of the
-            # output pipe are maintained in this process or else the
-            # pipe will not close when the child process exits and the
-            # ReadFile will hang.
-            if p2cread is not None:
-                p2cread.Close()
-            if c2pwrite is not None:
-                c2pwrite.Close()
-            if errwrite is not None:
-                errwrite.Close()
-    
-        def terminate(self):
-            """Terminates the process"""
-            if self._job:
-                winprocess.TerminateJobObject(self._job, 127)
-                self.returncode = 127
-            else:
-                # Cannot call the parent class, as there is no terminate method
-                # defined at the class level (it's added upon instantiation),
-                # so this is a copy of subprocess.Popen.terminate() code.
-                TerminateProcess(self._handle, 1)
-
-        kill = terminate
-
-    # Use our own killable process instead of the regular Popen.
-    Popen = WindowsKillablePopen
 
 class ProcessOpen(Popen):
 
@@ -250,7 +110,6 @@ class ProcessOpen(Popen):
         "universal_newlines": On by default (the opposite of subprocess).
         """
         self.__use_killpg = False
-        auto_piped_stdin = False
         preexec_fn = None
         shell = False
         if not isinstance(cmd, (list, tuple)):
@@ -259,83 +118,12 @@ class ProcessOpen(Popen):
             # no arguments, resulting in an unknown command.
             shell = True
         if sys.platform.startswith("win"):
-            # On Windows, cmd requires some special handling of multiple quoted
-            # arguments, as this is what cmd will do:
-            #    See if the first character is a quote character and if so,
-            #    strip the leading character and remove the last quote character
-            #    on the command line, preserving any text after the last quote
-            #    character.
-            if cmd and shell and cmd.count('"') > 2:
-                if not cmd.startswith('""') or not cmd.endswith('""'):
-                    # Needs to be a re-quoted with additional double quotes.
-                    # http://bugs.activestate.com/show_bug.cgi?id=75467
-                    cmd = '"%s"' % (cmd, )
-
-            # XXX - subprocess needs to be updated to use the wide string API.
-            # subprocess uses a Windows API that does not accept str, so
-            # we need to convert all the environment variables to strings
-            # before we make the call. Temporary fix to bug:
-            #   http://bugs.activestate.com/show_bug.cgi?id=72311
-            if env:
-                encoding = sys.getfilesystemencoding()
-                _enc_env = {}
-                for key, value in env.items():
-                    try:
-                        _enc_env[key.encode(encoding)] = value.encode(encoding)
-                    except UnicodeEncodeError:
-                        # Could not encode it, warn we are dropping it.
-                        log.warn("Could not encode environment variable %r "
-                                 "so removing it", key)
-                env = _enc_env
-
+            # Python 3's subprocess runs `%ComSpec% /c "cmd"` and takes a
+            # str environment and the GUI process's missing std handles as
+            # they are: Komodo's re-quoting, environment encoding and std
+            # handle workarounds (bugs 75467, 72311) are Python 2 only.
             if flags is None:
                 flags = CREATE_NO_WINDOW
-
-            # If we don't have standard handles to pass to the child process
-            # (e.g. we don't have a console app), then
-            # repr(subprocess.GetStdHandle(...)) will return None. repr(subprocess.py)
-            # handles that (http://bugs.python.org/issue1124861)
-            #
-            # However, if Komodo is started from the command line, then
-            # the shell's stdin handle is inherited, i.e. in subprocess.py:
-            #      p2cread = GetStdHandle(STD_INPUT_HANDLE)   # p2cread == 3
-            # A few lines later this leads to:
-            #    Traceback (most recent call last):
-            #      ...
-            #      File "...\lib\mozilla\python\komodo\process.py", line 130, in __init__
-            #        creationflags=flags)
-            #      File "...\lib\python\lib\subprocess.py", line 588, in __init__
-            #        errread, errwrite) = self._get_handles(stdin, stdout, stderr)
-            #      File "...\lib\python\lib\subprocess.py", line 709, in _get_handles
-            #        p2cread = self._make_inheritable(p2cread)
-            #      File "...\lib\python\lib\subprocess.py", line 773, in _make_inheritable
-            #        DUPLICATE_SAME_ACCESS)
-            #    WindowsError: [Error 6] The handle is invalid
-            #
-            # I suspect this indicates that the stdin handle inherited by
-            # the subsystem:windows komodo.exe process is invalid -- perhaps
-            # because of mis-used of the Windows API for passing that handle
-            # through. The same error can be demonstrated in PythonWin:
-            #   from _subprocess import *
-            #   from subprocess import *
-            #   h = GetStdHandle(STD_INPUT_HANDLE)
-            #   p = Popen("python -c '1'")
-            #   p._make_interitable(h)
-            #
-            # I don't understand why the inherited stdin is invalid for
-            # repr(DuplicateHandle), but here is how we are working around this:
-            # If we detect the condition where this can fail, then work around
-            # it by setting the handle to repr(subprocess.PIPE), resulting in
-            # a different and workable code path.
-            if self._needToHackAroundStdHandles() \
-              and not (flags & CREATE_NEW_CONSOLE):
-                if not self._isFileObjInheritable(stdin, "stdin"):
-                    stdin = PIPE
-                    auto_piped_stdin = True
-                if not self._isFileObjInheritable(stdout, "stdout"):
-                    stdout = PIPE
-                if not self._isFileObjInheritable(stderr, "stderr"):
-                    stderr = PIPE
         else:
             # Set flags to 0, subprocess raises an exception otherwise.
             flags = 0
@@ -359,79 +147,6 @@ class ProcessOpen(Popen):
                        preexec_fn=preexec_fn,
                        universal_newlines=universal_newlines,
                        creationflags=flags)
-        if auto_piped_stdin:
-            self.stdin.close()
-
-    __needToHackAroundStdHandles = None
-    @classmethod
-    def _needToHackAroundStdHandles(cls):
-        if cls.__needToHackAroundStdHandles is None:
-            if sys.platform != "win32":
-                cls.__needToHackAroundStdHandles = False
-            else:
-                from _subprocess import GetStdHandle, STD_INPUT_HANDLE
-                stdin_handle = GetStdHandle(STD_INPUT_HANDLE)
-                if stdin_handle is not None:
-                    cls.__needToHackAroundStdHandles = True
-                else:
-                    cls.__needToHackAroundStdHandles = False
-        return cls.__needToHackAroundStdHandles
-
-    @classmethod
-    def _isFileObjInheritable(cls, fileobj, stream_name):
-        """Check if a given file-like object (or whatever else subprocess.Popen
-        takes as a handle/stream) can be correctly inherited by a child process.
-        This just duplicates the code in subprocess.Popen._get_handles to make
-        sure we go down the correct code path; this to catch some non-standard
-        corner cases.
-
-        @param fileobj The object being used as a fd/handle/whatever
-        @param stream_name The name of the stream, "stdin", "stdout", or "stderr"
-        """
-        import _subprocess
-        import ctypes
-        import msvcrt
-        new_handle = None
-
-        # Things that we know how to reset (i.e. not custom fds)
-        valid_list = {
-            "stdin": (sys.stdin, sys.__stdin__, 0),
-            "stdout": (sys.stdout, sys.__stdout__, 1),
-            "stderr": (sys.stderr, sys.__stderr__, 2),
-        }[stream_name]
-
-        try:
-            if fileobj is None:
-                std_handle = {
-                    "stdin": _subprocess.STD_INPUT_HANDLE,
-                    "stdout": _subprocess.STD_OUTPUT_HANDLE,
-                    "stderr": _subprocess.STD_ERROR_HANDLE,
-                }[stream_name]
-                handle = _subprocess.GetStdHandle(std_handle)
-                if handle is None:
-                    # subprocess.Popen._get_handles creates a new pipe here
-                    # we don't have to worry about things we create
-                    return True
-            elif fileobj == subprocess.PIPE:
-                # We're creating a new pipe; newly created things are inheritable
-                return True
-            elif fileobj not in valid_list:
-                # We are trying to use a custom fd; don't do anything fancy here,
-                # we don't want to actually use subprocess.PIPE
-                return True
-            elif isinstance(fileobj, int):
-                handle = msvcrt.get_osfhandle(fileobj)
-            else:
-                # Assuming file-like object
-                handle = msvcrt.get_osfhandle(fileobj.fileno())
-            new_handle = self._make_inheritable(handle)
-            return True
-        except:
-            return False
-        finally:
-            CloseHandle = ctypes.windll.kernel32.CloseHandle
-            if new_handle is not None:
-                CloseHandle(new_handle)
 
     # Override the returncode handler (used by subprocess.py), this is so
     # we can notify any listeners when the process has finished.
@@ -532,7 +247,19 @@ class ProcessOpen(Popen):
             #       resort to a hard kill.
             #       2) May need to send a WM_CLOSE event in the case of a GUI
             #       application, like the older process.py was doing.
-            Popen.kill(self)
+            # /T: the children too, as Komodo's job object did (the shell's
+            # program, not only cmd.exe).
+            import subprocess
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.pid)],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+                               timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            if self.poll() is None:
+                Popen.kill(self)
+            self.returncode = exitCode
         else:
             if sig is None:
                 sig = signal.SIGKILL

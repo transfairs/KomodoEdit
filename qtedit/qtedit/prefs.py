@@ -16,6 +16,8 @@ import sys
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
+from qtedit import userdata
+
 # Komodo's own defaults (lib/support/prefs.xml) come from
 # skin/komodo12/prefs_defaults.json; these are qtedit's exceptions.
 DEFAULT_PREFS = {
@@ -61,9 +63,7 @@ ADDON_DEFAULTS = {}
 
 
 def _prefs_file_path():
-    config_dir = QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.AppConfigLocation
-    )
+    config_dir = userdata.location(QStandardPaths.StandardLocation.AppConfigLocation)
     return os.path.join(config_dir, "prefs.json")
 
 

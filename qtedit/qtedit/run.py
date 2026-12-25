@@ -3,13 +3,13 @@
 command runner behind them (run_functions.js ko.run.command,
 koRunService Encode/Decode/Run).
 
-Commands run through /bin/sh -c with the user environment
+Commands run through the system shell (shell.setup: /bin/sh -c, on
+Windows cmd.exe /c) with the user environment
 (environ.process_environment) plus the command's own NAME=VALUE lines.
 """
 import ast
 import os
 import re
-import shlex
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, Qt, Signal
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QMessageBox, QPushButton, QStackedWidget, QStyle,
                                QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from qtedit import environ, icons, interpolate
+from qtedit import environ, icons, interpolate, shell
 from qtedit.skin.menulist import Menulist
 
 COMMAND_MRU = "run-commandMru"
@@ -144,7 +144,18 @@ def process_environment(env, prefs=None):
 
 
 def console_script(command):
-    """runutils.createConsoleLaunchScript (posix): run, then wait for Enter."""
+    """runutils.createConsoleLaunchScript: run, then wait for a key."""
+    if shell.WINDOWS:
+        fd, path = tempfile.mkstemp(suffix=".bat", prefix="qtedit-run-")
+        with os.fdopen(fd, "w") as f:
+            f.write("@echo off\n")
+            # Escape '%' once for being on a "call ..." line.
+            f.write("call %s\n" % command.replace("%", "%%"))
+            f.write("set KOMODO_COMMAND_ERRORLEVEL=%ERRORLEVEL%\n")
+            f.write("pause\n")
+            # One line: cmd.exe has read it before the file is gone.
+            f.write('del "%~f0" & exit %KOMODO_COMMAND_ERRORLEVEL%\n')
+        return path
     fd, path = tempfile.mkstemp(suffix=".sh", prefix="qtedit-run-")
     with os.fdopen(fd, "w") as f:
         f.write("#!/bin/sh\n")
@@ -158,7 +169,11 @@ def console_script(command):
 
 
 def console_argv(script):
-    """koRunService: xterm -e /bin/sh <script> (Komodo's Linux console)."""
+    """koRunService: xterm -e /bin/sh <script> (Komodo's Linux console).
+    On Windows the script runs in a console of its own (CREATE_NEW_CONSOLE
+    in Komodo, `start` here), through the shell."""
+    if shell.WINDOWS:
+        return ["start", '""', shell.quote(script)]
     return ["xterm", "-e", "/bin/sh", script]
 
 
@@ -167,7 +182,7 @@ def with_input_file(command, text):
     fd, path = tempfile.mkstemp(prefix="qtedit-input-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
-    return f"{command} < {shlex.quote(path)}", path
+    return f"{command} < {shell.quote(path)}", path
 
 
 # ---- Parsed output ------------------------------------------------------
@@ -356,7 +371,15 @@ class RunOutputPane(QWidget):
         self._partial = ""
 
     def append(self, text, stderr=False):
-        """Output arrives; parsed lines also go into the list."""
+        """Output arrives; parsed lines also go into the list. Windows
+        programs end their lines with CRLF: the view's are LF (a "\r" at
+        the end of a chunk waits for the next one)."""
+        carry = getattr(self, "_cr_carry", {})
+        self._cr_carry = carry
+        text = carry.pop(stderr, "") + (text or "")
+        if text.endswith("\r"):
+            text, carry[stderr] = text[:-1], "\r"
+        text = text.replace("\r\n", "\n")
         if not text:
             return
         self.view.append_output(text, stderr)
@@ -376,6 +399,9 @@ class RunOutputPane(QWidget):
             self.tree.addTopLevelItem(item)
 
     def end_session(self, retval, signalled=False):
+        for stderr, rest in list(getattr(self, "_cr_carry", {}).items()):
+            self._cr_carry.pop(stderr)
+            self.view.append_output(rest, stderr)
         if self.regex is not None and getattr(self, "_partial", ""):
             self._add_parsed(self._partial)
             self._partial = ""
@@ -481,8 +507,7 @@ class WaitForTerminationDialog(QDialog):
 
     def _kill(self):
         self.killed = True
-        self._process.kill()
-        self._process.waitForFinished(2000)
+        shell.kill_tree(self._process)
         self.reject()
 
 
@@ -594,14 +619,17 @@ class Runner(QObject):
                 self.pane.set_view(showParsedOutputList)
         elif runIn in (NEW_CONSOLE, NO_CONSOLE):
             actual, input_path = (with_input_file(icommand, input_text) if input_text else (icommand, None))
-            if runIn == NEW_CONSOLE:
-                program, *args = console_argv(console_script(actual))
-            else:
-                program, args = "/bin/sh", ["-c", actual]
             proc = QProcess()
             proc.setProcessEnvironment(process_environment(ienv))
-            proc.setProgram(program)
-            proc.setArguments(args)
+            if runIn == NEW_CONSOLE:
+                argv = console_argv(console_script(actual))
+                if shell.WINDOWS:
+                    shell.setup(proc, " ".join(argv))
+                else:
+                    proc.setProgram(argv[0])
+                    proc.setArguments(argv[1:])
+            else:
+                shell.setup(proc, actual)
             if icwd:
                 proc.setWorkingDirectory(icwd)
             if not proc.startDetached():
@@ -628,11 +656,12 @@ class Runner(QObject):
     def _start_in_pane(self, icommand, icwd, ienv, input_text):
         proc = self._new_process(icwd, ienv)
         proc.readyReadStandardOutput.connect(
-            lambda: self.pane.append(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace")))
+            lambda: self.pane.append(shell.decode(proc.readAllStandardOutput())))
         proc.readyReadStandardError.connect(
-            lambda: self.pane.append(bytes(proc.readAllStandardError()).decode("utf-8", "replace"), stderr=True))
+            lambda: self.pane.append(shell.decode(proc.readAllStandardError()), stderr=True))
         proc.finished.connect(lambda code, status: self._pane_finished(proc, code, status))
-        proc.start("/bin/sh", ["-c", icommand])
+        shell.setup(proc, icommand)
+        proc.start()
         if not proc.waitForStarted(5000):
             self.pane.end_session(-1)
             self._alert(f"Unknown error running: '{icommand}'")
@@ -644,9 +673,10 @@ class Runner(QObject):
         return True
 
     def _pane_finished(self, proc, code, status):
-        self.pane.append(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace"))
-        self.pane.append(bytes(proc.readAllStandardError()).decode("utf-8", "replace"), stderr=True)
-        if status == QProcess.ExitStatus.CrashExit:
+        self.pane.append(shell.decode(proc.readAllStandardOutput()))
+        self.pane.append(shell.decode(proc.readAllStandardError()), stderr=True)
+        # (taskkill on Windows ends it with a normal exit code)
+        if status == QProcess.ExitStatus.CrashExit or self._killed:
             self.pane.end_session(15 if self._killed else code, signalled=True)
         else:
             self.pane.end_session(code)
@@ -661,15 +691,14 @@ class Runner(QObject):
     def kill(self):
         if self.process is not None:
             self._killed = True
-            self.process.terminate()
-            if not self.process.waitForFinished(1000):
-                self.process.kill()
+            shell.kill_tree(self.process)
 
     def _insert_output(self, editor, icommand, display, icwd, ienv, input_text):
         """RunAndNotify, wait(2), then waitfortermination.xul; the output
         replaces the selection, stderr is shown."""
         proc = self._new_process(icwd, ienv)
-        proc.start("/bin/sh", ["-c", icommand])
+        shell.setup(proc, icommand)
+        proc.start()
         if not proc.waitForStarted(5000):
             self._alert(f"Unknown error running: '{display}'")
             return False
@@ -681,8 +710,8 @@ class Runner(QObject):
             dialog.exec()
             if dialog.killed:
                 return True
-        output = bytes(proc.readAllStandardOutput()).decode("utf-8", "replace")
-        error = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
+        output = shell.decode(proc.readAllStandardOutput())
+        error = shell.decode(proc.readAllStandardError())
         if output:
             eol = {0: "\r\n", 1: "\r", 2: "\n"}.get(editor.eOLMode(), "\n")
             output = re.sub(r"\r\n|\n|\r", eol, output)

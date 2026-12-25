@@ -24,7 +24,8 @@ class AutosaveTestCase(unittest.TestCase):
         self.assertEqual(os.path.dirname(backup), autosave.directory())
         # md5 of the file URI, with the space encoded as Komodo's URIs had it.
         import hashlib
-        uri = "file://" + self.path.replace(" ", "%20")
+        # (file:///C:/... on Windows)
+        uri = "file://" + ("/" if os.name == "nt" else "") + self.path.replace(os.sep, "/").replace(" ", "%20")
         self.assertEqual(os.path.basename(backup), hashlib.md5(uri.encode()).hexdigest() + "-a file.txt")
 
     def test_save_have_read_remove(self):

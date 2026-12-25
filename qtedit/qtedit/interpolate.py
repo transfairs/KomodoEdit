@@ -109,7 +109,8 @@ def _user_dir(name):
         return os.path.dirname(_prefs_file_path())
     if name == "userCacheDir":
         from PySide6.QtCore import QStandardPaths
-        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+        from qtedit import userdata
+        return userdata.location(QStandardPaths.StandardLocation.CacheLocation)
     return None
 
 

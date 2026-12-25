@@ -38,7 +38,7 @@ class FolderTemplatesTestCase(unittest.TestCase):
     def test_create_from_dir(self):
         templates = os.path.join(self.root, "folder-templates")
         url = ft.create_from_dir(self.src, templates, "web")
-        self.assertEqual(QUrl(url).toLocalFile(), os.path.join(templates, "web"))
+        self.assertEqual(os.path.normpath(QUrl(url).toLocalFile()), os.path.join(templates, "web"))
         self.assertEqual(self.read(templates, "web", "sub", "b.txt"), "b")
         url = ft.create_from_dir(self.src, templates, "web")
         self.assertTrue(url.endswith("/web-1"))

@@ -3,6 +3,7 @@ linters.py: the tools' output parsed as Komodo did, the tools mocked
 (none of them is needed to run these tests)."""
 import json
 import os
+import sys
 import shutil
 import tempfile
 import unittest
@@ -125,7 +126,8 @@ class ESLintTestCase(unittest.TestCase):
         self.assertIsNone(js_linters.eslint_results("Oops"))
 
     def test_project_eslint_and_config(self):
-        eslint = self.touch("node_modules", ".bin", "eslint")
+        # npm's wrapper on Windows is eslint.cmd
+        eslint = self.touch("node_modules", ".bin", "eslint.cmd" if sys.platform.startswith("win") else "eslint")
         config = self.touch(".eslintrc.json")
         run = FakeRun(1, self.REPORT, "")
         r = request("var a;\n", "JavaScript", path="/elsewhere/a.js", cwd="/elsewhere",

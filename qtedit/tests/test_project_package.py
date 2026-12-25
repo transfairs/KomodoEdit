@@ -89,9 +89,9 @@ class PackageTestCase(unittest.TestCase):
 
     def test_flat_kpf_parts(self):
         folders, files = package.kpf_parts(FLAT_KPF, "/base")
-        self.assertEqual([(f.name, f.url) for f in files], [("top.txt", "/base/top.txt")])
+        self.assertEqual([(f.name, f.url) for f in files], [("top.txt", os.path.normpath("/base/top.txt"))])
         self.assertEqual([f.name for f in folders], ["Sources", "Empty"])  # tools stay out
-        self.assertEqual(folders[0].files[0].url, "/base/src/a.py")
+        self.assertEqual(folders[0].files[0].url, os.path.normpath("/base/src/a.py"))
 
     def test_import_a_kpf_and_its_tools(self):
         kpf = write(self.path("pkg", "old.kpf"), FLAT_KPF)

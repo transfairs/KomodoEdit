@@ -40,6 +40,7 @@
 from codeintel3.common import *
 from codeintel3.tree import TreeEvaluator
 from codeintel3.util import make_short_name_dict, banner
+import os
 from os import sep as os_sep
 
 
@@ -614,9 +615,10 @@ class PHPTreeEvaluator(TreeEvaluator):
                         for subelem in elem:
                             if subelem.get("ilk") == "class":
                                 class_name = subelem.get("name")
-                                file_name = scope[0].get("name")
+                                # normcase: file names are lower case on Windows
+                                file_name = os.path.normcase(scope[0].get("name"))
                                 if file_name.endswith(".php") \
-                                   and file_name.startswith(class_name + ".") \
+                                   and file_name.startswith(os.path.normcase(class_name + ".")) \
                                    and class_name not in classes:
                                     classes.append(('class', class_name))
                                 break # PSR-4 allows only one class per file
@@ -1216,7 +1218,8 @@ class PHPTreeEvaluator(TreeEvaluator):
             if expectedPath:
                 try:
                     for libDir in lib.dirs:
-                        if libDir.find(expectedPath) != -1:
+                        # normcase: lib dirs are lower case on Windows
+                        if os.path.normcase(libDir).find(os.path.normcase(expectedPath)) != -1:
                             break
                     else:
                         psr4Skip = True
@@ -1368,9 +1371,10 @@ class PHPTreeEvaluator(TreeEvaluator):
                                         # per file. Ideally we'd check for that here, but
                                         # that's a bit more work that may not be worth it.
                                         class_name = found_elem.get("name")
-                                        file_name = scope[0].get("name")
+                                        # normcase: file names are lower case on Windows
+                                        file_name = os.path.normcase(scope[0].get("name"))
                                         if file_name.endswith(".php") \
-                                           and file_name.startswith(class_name + "."):
+                                           and file_name.startswith(os.path.normcase(class_name + ".")):
                                             return ([hit], 1)
                 else:
                     if "\\" not in first_token and elem.get("ilk") == "namespace":

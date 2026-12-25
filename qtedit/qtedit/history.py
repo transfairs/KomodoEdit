@@ -21,6 +21,8 @@ from collections import deque
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer, Signal
 
+from qtedit import userdata
+
 # views-buffer.p.xml _onUpdateUI debounce, views-editor.p.xml line jump.
 UPDATE_UI_DEBOUNCE_MS = 200
 LINE_JUMP = 5
@@ -67,7 +69,7 @@ _SCHEMA = """
 
 def default_db_path():
     """koHistory.py: $USERDATADIR/history.sqlite."""
-    data_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    data_dir = userdata.location(QStandardPaths.StandardLocation.AppDataLocation)
     os.makedirs(data_dir, exist_ok=True)
     return os.path.join(data_dir, "history.sqlite")
 

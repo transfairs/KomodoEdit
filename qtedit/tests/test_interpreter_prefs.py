@@ -1,5 +1,7 @@
 import os
+import re
 import stat
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -43,6 +45,15 @@ class FakeTools:
         os.makedirs(directory, exist_ok=True)
         if directory not in self.dirs:
             self.dirs.append(directory)
+        if sys.platform.startswith("win"):
+            # A batch file (PATHEXT), echoing the lines with cmd's escapes.
+            path = os.path.join(directory, name + ".bat")
+            with open(path, "w") as f:
+                f.write("@echo off\n")
+                for line in output.splitlines():
+                    line = re.sub(r"([&|<>^])", r"^\1", line).replace("%", "%%")
+                    f.write(("echo " + line if line.strip() else "echo.") + "\n")
+            return path
         path = os.path.join(directory, name)
         with open(path, "w") as f:
             f.write("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\n" % output)
@@ -52,9 +63,11 @@ class FakeTools:
 
 class GoBinDirsTestCase(unittest.TestCase):
     def test_go_bin_dirs(self):
-        self.assertEqual(interpreters.go_bin_dirs({"GOPATH": os.pathsep.join(["/a", "/b"])}), ["/a/bin", "/b/bin"])
-        with mock.patch.dict(os.environ, {"HOME": "/home/someone"}):
-            self.assertEqual(interpreters.go_bin_dirs({}), ["/home/someone/go/bin"])
+        self.assertEqual(interpreters.go_bin_dirs({"GOPATH": os.pathsep.join(["/a", "/b"])}),
+                         [os.path.join("/a", "bin"), os.path.join("/b", "bin")])
+        # expanduser("~") reads USERPROFILE on Windows
+        with mock.patch.dict(os.environ, {"HOME": "/home/someone", "USERPROFILE": "/home/someone"}):
+            self.assertEqual(interpreters.go_bin_dirs({}), [os.path.join("/home/someone", "go", "bin")])
 
 
 class AppInfoTestCase(unittest.TestCase):

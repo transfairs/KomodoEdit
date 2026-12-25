@@ -76,7 +76,7 @@ def write_files(test_case, manifest={}, name="unnamed", env=None):
     test_js = None
     for name, content in list(manifest.items()):
         content = dedent(content)
-        path = join(test_dir, name)
+        path = join(test_dir, os.path.normpath(name))  # "a/b.js": native separators
         if name == "test.js":
             content, positions = unmark_text(content)
             test_js = path
@@ -88,7 +88,7 @@ def write_files(test_case, manifest={}, name="unnamed", env=None):
     curdirlib = buf.libs[0] # XXX: make this not so fragile
     dirs = set(curdirlib.dirs)
     for name in list(manifest.keys()):
-        dirname, basename = os.path.split(name)
+        dirname, basename = os.path.split(os.path.normpath(name))
         absdir = join(test_dir, dirname).rstrip(os.path.sep)
         if not absdir in dirs:
             curdirlib.ensure_dir_scanned(absdir)
@@ -102,11 +102,15 @@ class CodeIntelNodeJSTestCase(CodeIntelTestCase):
     # Many of these tests absoluately require NodeJS < 0.10. Create a fake
     # node executable that outputs such a version number and point to it via
     # the _ci_env_prefs_ dictionary.
-    fake_node = join(test_dir, "fake_node")
+    # A batch file on Windows, which runs no shell script.
+    fake_node = join(test_dir, "fake_node.bat" if sys.platform.startswith("win") else "fake_node")
     if not exists(fake_node):
         os.makedirs(test_dir, exist_ok=True)
         f = open(fake_node, 'w')
-        f.write("#!/bin/sh\n\necho v0.8.0")
+        if sys.platform.startswith("win"):
+            f.write("@echo v0.8.0\n")
+        else:
+            f.write("#!/bin/sh\n\necho v0.8.0")
         f.close()
         os.chmod(fake_node, 0o755)
     _ci_env_prefs_ = {

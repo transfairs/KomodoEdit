@@ -32,6 +32,8 @@ class ShutdownTestCase(unittest.TestCase):
                        XDG_DATA_HOME=os.path.join(tmp, "d"),
                        XDG_CACHE_HOME=os.path.join(tmp, "k"),
                        XDG_STATE_HOME=os.path.join(tmp, "s"))
+            if "QTEDIT_USERDATADIR" in env:
+                env["QTEDIT_USERDATADIR"] = os.path.join(tmp, "u")
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             env["PYTHONPATH"] = root + os.pathsep + env.get("PYTHONPATH", "")
             proc = subprocess.run(

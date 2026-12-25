@@ -58,7 +58,7 @@ class PathsTestCase(unittest.TestCase):
             [sys.executable, "-c", code],
             cwd=QTEDIT_DIR, env=dict(os.environ, QTEDIT_KOMODO_ROOT="/opt/komodo-data", QT_QPA_PLATFORM="offscreen"),
             capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(out, ["/opt/komodo-data", "/opt/komodo-data/contrib/jslint/jshint.js"])
+        self.assertEqual(out, ["/opt/komodo-data", os.path.join("/opt/komodo-data", "contrib", "jslint", "jshint.js")])
 
     def test_every_komodo_path_is_staged(self):
         found = komodo_paths_in_source()
