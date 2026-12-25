@@ -194,6 +194,17 @@ class TrackChangesTestCase(_Base):
         old_range, new_range, old, new = self.tracker.old_and_new_lines(1, self.module.CHANGES_REPLACE)
         self.assertEqual((old_range, new_range, old, new), ([1, 2], [1, 3], ["two"], ["TWO", "2b"]))
         self.assertIn("@@ -2,1 +2,2 @@\n-two\n+TWO\n+2b\n", self.tracker.patch(1))
+        from unittest import mock
+        from qtedit import share
+        shared = []
+        with mock.patch.dict(share.MODULES, {"t": share.ShareModule("t", "Test", lambda *a: shared.append(a))}):
+            panel = self.tracker.show_changes(1)
+            share_actions = panel.share_button.menu().actions()
+            self.assertEqual([a.text() for a in share_actions], ["Test"])
+            share_actions[0].trigger()
+        self.assertIn("+TWO", shared[0][0])
+        self.assertEqual(shared[0][1]["language"], "diff")
+        self.assertTrue(shared[0][1]["title"].startswith("Changeset of "))
         panel = self.tracker.show_changes(1)
         self.assertIn("-two", panel.browser.toPlainText())
         panel.revert_button.click()

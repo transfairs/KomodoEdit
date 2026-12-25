@@ -89,6 +89,9 @@ class TailWindow(QDialog):
         self.view = CodeEditor(self)
         self.view.setReadOnly(True)
         self.view.set_lexer_for_filename(path)
+        self.view.usePopUp(0)  # SC_POPUP_NEVER: build_context_menu instead
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.view, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.close)
@@ -99,6 +102,26 @@ class TailWindow(QDialog):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.check_file)
         self._timer.start(POLL_MS)
+
+    def _context_menu(self, pos):
+        menu = self.build_context_menu()
+        menu.exec(self.view.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def build_context_menu(self):
+        """Copy, Select All and (share/sources/logs.js) Share, on the
+        selection or the whole file."""
+        from PySide6.QtWidgets import QMenu
+        from qtedit import share
+        menu = QMenu(self)
+        copy = menu.addAction("Copy", self.view.copy)
+        copy.setEnabled(not self.view.selectionEmpty())
+        menu.addAction("Select All", self.view.selectAll)
+        if share.MODULES:
+            menu.addSeparator()
+            share.add_menu(menu, "Share", lambda: share.editor_content(self.view),
+                           lambda: {"title": self.windowTitle(), "language": "text"}, self)
+        return menu
 
     def _disk_stamp(self):
         try:

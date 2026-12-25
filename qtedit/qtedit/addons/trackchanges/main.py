@@ -22,7 +22,7 @@ import threading
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QPushButton, QTextBrowser, QToolTip,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QMenu, QPushButton, QTextBrowser, QToolTip,
                                QVBoxLayout, QWidget)
 
 log = logging.getLogger("trackchanges")
@@ -621,6 +621,20 @@ class ChangesPanel(QFrame):
         self.revert_button = QPushButton("Revert Changes")
         self.revert_button.clicked.connect(self.revert)
         buttons.addWidget(self.revert_button)
+        # share/sources/trackchanges.js: Share, on the changeset.
+        from qtedit import share
+        self.share_button = None
+        if share.MODULES:
+            self.share_button = QPushButton("Share")
+            self.share_button.setToolTip("Share Changeset ..")
+            share_menu = QMenu(self.share_button)
+            basename = os.path.basename(tracker.editor.filepath or "")
+            for label, run in share.menu_items(lambda: tracker.patch(line),
+                                               {"title": f"Changeset of {basename}", "language": "diff"},
+                                               tracker.editor.window()):
+                share_menu.addAction(label, lambda r=run: (self.close(), r()))
+            self.share_button.setMenu(share_menu)
+            buttons.addWidget(self.share_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
         self.browser.document().setTextWidth(500)

@@ -1,11 +1,11 @@
 """Komodo's dynamic buttons in #side-top-toolbar: the lintresults
-module's "Syntax Checking Result" and uilayout's "View in Browser".
-Komodo's third, Share (kopy.io and Slack), is not ported: both services
-are gone.
+module's "Syntax Checking Result", uilayout's "View in Browser" and
+share/sources/editor.js's "Share" (share.py; the tool is Slack with the
+user's own credentials, share_slack.py, since kopy.io is gone).
 
 The callables get the main window (toolbar.DynamicButton)."""
 
-from qtedit import lint, preview, toolbar
+from qtedit import lint, preview, share, share_slack, toolbar
 
 LINT_ID = "dynamic-button-syntax-checking-result"
 PREVIEW_ID = "dynamic-button-view-in-browser"
@@ -126,8 +126,32 @@ def preview_menuitems(window, browsers=None):
     return items
 
 
+def share_meta(window, editor):
+    """sources/editor.js share(): the view's title and language."""
+    title = window.tabs.tabText(window.tabs.indexOf(editor)) if editor is not None else ""
+    language = editor.language_name() if editor is not None and hasattr(editor, "language_name") else "Text"
+    return {"title": title, "language": language or "text"}
+
+
+def share_menuitems(window):
+    """The Share button's menu: one item per sharing tool, on the
+    selection or the whole file."""
+    editor = window._editor()
+    if editor is None:
+        return []
+    items = share.menu_items(lambda: share.editor_content(editor), lambda: share_meta(window, editor), window,
+                             message=lambda text: window.notifier.send(text, share.CATEGORY))
+    return [{"label": label, "command": run} for label, run in items]
+
+
+def share_enabled(window):
+    return window._editor() is not None and bool(share.MODULES)
+
+
 def register():
-    """Both buttons, for every window."""
+    """The buttons, for every window."""
+    share.register_category()
+    share_slack.register()
     toolbar.register_dynamic(toolbar.DynamicButton(
         LINT_ID, "Syntax Checking Result", "Jump to next syntax checking result",
         icon="circle-code", command="cmd_nextLintResult", menuitems=lint_menuitems,
@@ -136,3 +160,6 @@ def register():
         PREVIEW_ID, "View in Browser", "View in Browser", icon="earth2",
         command="cmd_browserPreview", menuitems=preview_menuitems, group="preview",
         group_ordinal=200, ordinal=100))
+    toolbar.register_dynamic(toolbar.DynamicButton(
+        share.SHARE_BUTTON_ID, "Share", "Share Current File ..", icon="share-alt",
+        menuitems=share_menuitems, is_enabled=share_enabled, group_ordinal=900))

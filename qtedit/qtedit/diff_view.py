@@ -237,6 +237,13 @@ class DiffWindow(QWidget):
             item.setCheckable(True)
             item.setChecked(bool(on()))
             item.toggled.connect(set_on)
+        # share/sources/diff.js: Share, on the selection or the diff.
+        from qtedit import share
+        if share.MODULES:
+            menu.addSeparator()
+            share.add_menu(menu, "Share", lambda: self.view.getSelText() if not self.view.selectionEmpty()
+                           else self.view.getText(), lambda: {"title": self.windowTitle(), "language": "diff"},
+                           self)
         return menu
 
     # Jumping ------------------------------------------------------------

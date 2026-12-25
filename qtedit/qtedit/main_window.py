@@ -50,7 +50,7 @@ from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import html_relocator
 from qtedit import places_dnd
-from qtedit import js_macros, key_modes, macro_api, macros, named_blocks
+from qtedit import js_macros, key_modes, macro_api, macros, named_blocks, share
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit.toolbox.folder_template_dialog import FolderTemplateDialog
@@ -2735,6 +2735,10 @@ class MainWindow(QMainWindow):
         if editor.filepath and vcs.repo_root(editor.filepath):
             insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
         menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
+        # share/sources/editor.js: "Share .." at the end.
+        share.add_menu(menu, "Share ..", lambda: share.editor_content(editor),
+                       lambda: side_buttons.share_meta(self, editor), self,
+                       message=lambda text: self.notifier.send(text, share.CATEGORY))
         menu.exec(editor.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
