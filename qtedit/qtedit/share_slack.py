@@ -24,7 +24,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QRadioButton, QVBoxLayout)
 
@@ -313,6 +313,7 @@ class ShareDialog(QDialog):
         preview = QPlainTextEdit(content)
         preview.setReadOnly(True)
         preview.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        preview.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         layout.addWidget(preview, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)
