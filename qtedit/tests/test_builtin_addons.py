@@ -197,7 +197,8 @@ class TrackChangesTestCase(_Base):
         from unittest import mock
         from qtedit import share
         shared = []
-        with mock.patch.dict(share.MODULES, {"t": share.ShareModule("t", "Test", lambda *a: shared.append(a))}):
+        with mock.patch.dict(share.MODULES, {"t": share.ShareModule("t", "Test", lambda *a: shared.append(a))},
+                             clear=True):
             panel = self.tracker.show_changes(1)
             share_actions = panel.share_button.menu().actions()
             self.assertEqual([a.text() for a in share_actions], ["Test"])

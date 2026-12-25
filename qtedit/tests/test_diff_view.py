@@ -104,8 +104,10 @@ class DiffWindowTestCase(unittest.TestCase):
         menu = self.window.build_context_menu()
         self.addCleanup(menu.deleteLater)
         items = {a.text(): a for a in menu.actions() if not a.isSeparator()}
-        self.assertEqual(list(items)[-5:], ["View Whitespace", "View Indentation Guides", "View Line Numbers",
-                                            "View EOL Markers", "Word Wrap"])
+        # The toggles, then Share once a sharing tool is registered.
+        toggles = [name for name in items if name != "Share"][-5:]
+        self.assertEqual(toggles, ["View Whitespace", "View Indentation Guides", "View Line Numbers",
+                                   "View EOL Markers", "Word Wrap"])
         wrap = items["Word Wrap"]
         self.assertEqual(wrap.isChecked(), bool(self.v.wrapMode()))
         wrap.trigger()
