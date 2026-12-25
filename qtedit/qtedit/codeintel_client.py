@@ -128,6 +128,13 @@ class CodeIntelClient(QObject):
             callback=callback,
         )
 
+    def buffer_symbols(self, path, text, language, callback):
+        """Komodo IDE's getSymbolsInBuffer: callback gets the response,
+        whose "symbols" are the buffer's symbol tree (None: a language
+        codeintel can't scan)."""
+        return self.request("get-buffer-symbols", path=path, text=text, language=language,
+                            env=self._env(), callback=callback)
+
     def trg_from_pos(self, path, pos, callback, implicit=False, **kwargs):
         """kwargs: text (the buffer's current text) and language; with
         "curr-pos", the nearest trigger before pos (preceding_trg_from_pos)."""

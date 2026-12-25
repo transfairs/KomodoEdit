@@ -604,6 +604,18 @@ class EditorStatusBar(QStatusBar):
         menus_layout.addWidget(self._language_button)
         self.addPermanentWidget(menus)
 
+    def add_message_widget(self, widget):
+        """Something for statusbar-message-deck-default, after the
+        breadcrumbs, sharing the panel's width with them (flex="1" both,
+        like Komodo IDE's symbol list)."""
+        # The breadcrumbs are the first of the (non-permanent) widgets.
+        self._message_widgets = getattr(self, "_message_widgets", 0) + 1
+        self.insertWidget(self._message_widgets, widget, 1)
+
+    def remove_message_widget(self, widget):
+        self.removeWidget(widget)
+        self._message_widgets = max(0, getattr(self, "_message_widgets", 0) - 1)
+
     _message = ""
 
     def showMessage(self, text, timeout=0):

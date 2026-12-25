@@ -18,6 +18,7 @@ import codeintel3.accessor
 import codeintel3.buffer
 import codeintel3.common
 import codeintel3.indexer
+import codeintel3.symbols
 import codeintel3.udl
 from codeintel3.database.database import Database, DatabaseError
 import codeintel3.environment
@@ -986,6 +987,24 @@ class CoreHandler(CommandHandler):
         html = buf.to_html(title=request.get("title"), **flags)
         driver.send(request=request,
                     html=html)
+
+    def do_get_buffer_symbols(self, request, driver):
+        """Komodo IDE's getSymbolsInBuffer for a citadel language: the
+        classes, functions, variables and imports of the buffer, out of
+        a fresh scan of the given text. symbols is None for a language
+        codeintel can't scan."""
+        buf = driver.get_buffer(request)
+        if not driver.mgr.is_citadel_lang(buf.lang) or not hasattr(buf, "scan"):
+            driver.send(request=request, symbols=None)
+            return
+        buf.scan(skip_scan_time_check=True)
+        tree = buf.tree
+        error = None
+        for file_elem in tree.iter("file"):
+            error = file_elem.get("error") or error
+        driver.send(request=request,
+                    symbols=codeintel3.symbols.symbols_from_tree(tree),
+                    error=error)
 
 Driver._default_handler = CoreHandler()
 

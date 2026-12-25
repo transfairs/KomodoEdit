@@ -1,0 +1,9 @@
+{
+  "id": "codeintel@activestate.com",
+  "name": "Code Intelligence",
+  "version": "1.0",
+  "description": "Provides code intelligence: the Symbol Browser and section jumps of Komodo IDE.",
+  "creator": "ActiveState",
+  "api": 1,
+  "main": "main.py"
+}
