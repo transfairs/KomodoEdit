@@ -68,6 +68,8 @@ from qtedit import refactoring
 from qtedit.refactoring import controller as refactoring_controller
 from qtedit import rxx
 from qtedit import ishell
+from qtedit import httpinspector
+from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
 from qtedit import keybindings
 from qtedit import mapped_uris
@@ -311,6 +313,8 @@ class MainWindow(QMainWindow):
         self._build_vcs()
         self._build_debugger()
         ishell.ensure_registered()
+        httpinspector.ensure_registered()
+        httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
         self._restore_workspace()
@@ -672,7 +676,7 @@ class MainWindow(QMainWindow):
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
         self._menu_builder.build(self.menuBar(), refactoring.insert_menu(publishing.insert_menu(ishell.insert_menu(
-                                     rxx.insert_menu(scc.insert_menu(load_menus()))))),
+                                     httpinspector.insert_menu(rxx.insert_menu(scc.insert_menu(load_menus())))))),
                                  extra_menus=[("View", debugger_controller.MENU)])
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
@@ -1155,6 +1159,7 @@ class MainWindow(QMainWindow):
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
             "cmd_toolsRx": Command(self._rx_toolkit),
+            httpinspector.COMMAND: Command(self._http_inspector),
             # Tools > Interactive Shell (ishell/)
             "cmd_startInteractiveShell": Command(lambda: self.shells().start()),
             "cmd_toggleInteractiveShell": Command(
@@ -2312,6 +2317,11 @@ class MainWindow(QMainWindow):
         if path:
             tail.watch_file(path, self)
 
+    def _http_inspector(self):
+        """cmd_httpInspector: ko.httpinspector.open() (httpinspector/window.py)."""
+        from qtedit.httpinspector import window as http_window
+        return http_window.open_http_inspector(self)
+
     def _rx_toolkit(self):
         """cmd_toolsRx: ko.launch.rxToolkit() (rxx/window.py)."""
         from qtedit.rxx import window as rx_window
@@ -2564,6 +2574,18 @@ class MainWindow(QMainWindow):
         if getattr(self, "_publishing", None) is None:
             self._publishing = publishing_window.PublishingController(self, get_global_prefs())
         return self._publishing
+
+    def _close_http_inspector(self):
+        """With the last Komodo window the HTTP Inspector window goes too
+        (it isn't one of Komodo's windows; the proxy runs on)."""
+        from qtedit.httpinspector import window as http_window
+        inspector = http_window.current_window()
+        if inspector is None:
+            return
+        others = [w for w in QApplication.topLevelWidgets()
+                  if isinstance(w, MainWindow) and w is not self and w.isVisible()]
+        if not others:
+            inspector.close()
 
     def refactoring(self):
         """This window's Refactoring commands (refactoring/controller.py)."""
@@ -5824,6 +5846,7 @@ class MainWindow(QMainWindow):
         self.shells().shutdown()
         self.publishing().close_dialogs()
         self.refactoring().close_dialogs()
+        self._close_http_inspector()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:
