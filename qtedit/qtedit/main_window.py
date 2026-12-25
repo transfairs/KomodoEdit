@@ -50,7 +50,7 @@ from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import html_relocator
 from qtedit import places_dnd
-from qtedit import key_modes, macro_api, macros, named_blocks
+from qtedit import js_macros, key_modes, macro_api, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit.toolbox.folder_template_dialog import FolderTemplateDialog
@@ -1645,8 +1645,12 @@ class MainWindow(QMainWindow):
                 return bool(macro_api.run_python(code, api, name))
             if language != "javascript":
                 raise macros.MacroError(f"Userscripts written in '{language}' aren't supported.")
-            return macros.run(code, target, lambda command_id: self._run_command_id(command_id),
-                              focus=lambda: target is not None and QWidget.setFocus(target))
+            if macros.is_recording(code):
+                return macros.run(code, target, lambda command_id: self._run_command_id(command_id),
+                                  focus=lambda: target is not None and QWidget.setFocus(target))
+            api = macro_api.KomodoAPI(self._macro_host(), item, target,
+                                      subject=subject, topic=None if subject is None else "")
+            return js_macros.run(code, api, name, invoke_tool=self.invoke_tool)
         except macros.MacroError as exc:
             title = f"There was a problem executing the userscript: {name}" if name else \
                 "There was a problem executing the userscript."

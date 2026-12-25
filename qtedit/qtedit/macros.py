@@ -4,7 +4,8 @@ Komodo records a macro as JavaScript: the commands run while recording
 (`ko.commands.doCommand('cmd_x')`) and the text typed in between
 (`komodo.view.selection = '...';`). qtedit records the same text, so a
 macro saved to the toolbox is a Komodo macro, and runs the statements
-such a recording consists of. Other JavaScript can't run in qtedit.
+such a recording consists of here; any other JavaScript macro runs on
+Qt's JavaScript engine (js_macros.py), Python macros in macro_api.py.
 
 In Komodo the editor's movement and deletion keys are commands too
 (cmd_left, cmd_backSmart, ...); qtedit's editor handles those keys
@@ -266,6 +267,18 @@ def parse(code):
         else:
             raise MacroError(f"qtedit can only run recorded macros; line {number} is not one: {line.strip()}")
     return steps
+
+
+def is_recording(code):
+    """Whether run() takes the macro: an add-on's replacement, or only
+    the statements a recording consists of."""
+    if normalize_script(code) in SCRIPTS:
+        return True
+    try:
+        parse(code)
+    except MacroError:
+        return False
+    return True
 
 
 def run(code, editor, run_command, focus=None):

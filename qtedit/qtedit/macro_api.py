@@ -389,6 +389,9 @@ class KomodoAPI:
         self.koDoc = self.document = self.view.koDoc if self.view is not None else None
         self.macro = Part(item) if item is not None else None
         self.subject, self.topic, self.data = subject, topic, data
+        # Run for a trigger or notification: the macro gets subject,
+        # topic and data.
+        self.observer = subject is not None or bool(topic)
         self.components = _Unavailable("komodo.components")
         self.domdocument = _Unavailable("komodo.domdocument")
         self.window = None
@@ -462,7 +465,7 @@ def run_python(code, api, name=None):
     filename = f"<macro {name}>" if name else "<macro>"
     module = _python_module(api)
     macro_globals = {"__name__": "__komodo_macro__", "komodo": module, "window": api.window}
-    if api.topic or api.subject is not None:
+    if api.observer:
         # Komodo left `subject` out for trigger macros (topic null);
         # they get it here, as JavaScript macros did.
         macro_globals.update(subject=api.subject, topic=api.topic, data=api.data)
