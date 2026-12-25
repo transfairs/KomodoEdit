@@ -105,6 +105,9 @@ LEFT = [
                "Open Unit Testing Dialog"),
         Button("buttonInteractiveShell", "cmd_startInteractiveShell", ".ishell-icon > .box-inherit:before",
                "Shell", "Start an Interactive Shell", kind="menu-button"),
+        # modules/profiler/content/profiler-overlay.xul (insertafter="buttonInteractiveShell").
+        Button("buttonCodeProfiler", "cmd_openProfiler", ".profiler-icon > .box-inherit:before",
+               "Code Profiler", "Open Code Profiler interface", kind="menu-button"),
         Button("buttonRxToolkit", "cmd_toolsRx", ".rx-icon:before", "Rx", "Rx Toolkit"),
         # modules/httpinspector/content/overlay.xul.
         Button("httpInspectorButton", "cmd_httpInspector", ".http-inspector:before", "HTTP Inspector",

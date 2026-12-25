@@ -3,12 +3,14 @@ and its Debug menu, for one window: sessions get a bottom pane tab each,
 breakpoints are shared by all windows."""
 
 import os
+import shutil
+import tempfile
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QStandardPaths
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QStandardPaths, Signal
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 
-from qtedit import userdata
+from qtedit import profiler, userdata
 from qtedit.debugger import adapters, base, breakpoints, dialogs, listener
 from qtedit.debugger.markers import EditorBreakpoints, editor_path
 from qtedit.debugger.panes import BreakpointsPane, SessionPane
@@ -25,6 +27,8 @@ MENU = {
     "children": [
         {"type": "menuitem", "label": "Go/Continue", "accesskey": "G", "command": "cmd_dbgGo"},
         {"type": "menuitem", "label": "Run Without Debugging", "accesskey": "R", "command": "cmd_dbgRun"},
+        # The Code Profiler's (profiler-overlay.xul, insertafter="menu_dbgRun").
+        dict(profiler.DEBUG_ITEM),
         {"type": "menuitem", "label": "Break Now", "accesskey": "B", "command": "cmd_dbgBreakNow"},
         {"type": "menuitem", "label": "Stop", "accesskey": "S", "command": "cmd_dbgStop"},
         {"type": "menuitem", "label": "Detach", "accesskey": "h", "command": "cmd_dbgDetach"},
@@ -189,6 +193,66 @@ class PlainRunSession(base.DebugSession):
         callback(False, "not debugging")
 
 
+class ProfileRunSession(PlainRunSession):
+    """Start Code Profiling: the script under Python's cProfile or with
+    Xdebug's profiler (xdebug.mode=profile, and Xdebug 2's
+    profiler_enable), its profile opened in the Code Profiler when it
+    ends (koInvokeInterpreters' INVOKE_PROFILE)."""
+
+    profiling = True
+    profileReady = Signal(str, bytes)  # name, profile data
+
+    def __init__(self, language, prefs=None, parent=None):
+        super().__init__(language, prefs, parent)
+        self.output_dir = None
+
+    def _profile_file(self):
+        if self.language == "Python3":
+            return os.path.join(self.output_dir, "profile.pstats")
+        names = sorted(n for n in os.listdir(self.output_dir) if n.startswith("cachegrind.out"))
+        return os.path.join(self.output_dir, names[-1]) if names else None
+
+    def command(self):
+        config = self.config
+        self.output_dir = tempfile.mkdtemp(prefix="qtedit-profile-")
+        if self.language == "Python3":
+            program = self._interpreter("Python3") or "python3"
+            return program, config.interpreter_args + [
+                "-m", "cProfile", "-o", os.path.join(self.output_dir, "profile.pstats"),
+                config.path] + config.args
+        program = self._interpreter("PHP") or "php"
+        directory = self.output_dir
+        return program, config.interpreter_args + [
+            "-dxdebug.mode=profile", "-dxdebug.start_with_request=yes",
+            f"-dxdebug.output_dir={directory}", "-dxdebug.profiler_output_name=cachegrind.out.%p",
+            # Xdebug 2.
+            "-dxdebug.profiler_enable=1", f"-dxdebug.profiler_output_dir={directory}",
+            config.path] + config.args
+
+    def _finished(self, code, _status):
+        path = None
+        if self.output_dir is not None and os.path.isdir(self.output_dir):
+            path = self._profile_file()
+        data = None
+        if path and os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                data = None
+        if self.output_dir is not None:
+            shutil.rmtree(self.output_dir, ignore_errors=True)
+            self.output_dir = None
+        if data:
+            self.output.emit("Code profiling data written, opening the Code Profiler.\n", "console")
+        else:
+            hint = " (is Xdebug installed for this PHP?)" if self.language == "PHP" else ""
+            self.output.emit(f"No code profiling data was written{hint}.\n", "console")
+        super()._finished(code, _status)
+        if data:
+            self.profileReady.emit(os.path.basename(self.config.path), data)
+
+
 def _on_listener_pref_changed(name):
     if name in listener.PREFS:
         from qtedit.prefs import get_global_prefs
@@ -234,6 +298,7 @@ class DebugController(QObject):
             "cmd_dbgGo": Command(lambda: self.go(), enabled=lambda: stopped() or has_file()),
             "cmd_dbgGoSkipDialog": Command(lambda: self.go(skip_dialog=True)),
             "cmd_dbgRun": Command(self.run_without_debugging, enabled=has_file),
+            profiler.COMMAND_PROFILE: Command(self.start_profiling, enabled=has_file),
             "cmd_dbgBreakNow": Command(self.break_now, enabled=running),
             "cmd_dbgStop": Command(self.stop, enabled=alive),
             "cmd_dbgDetach": Command(self.detach, enabled=alive),
@@ -328,6 +393,10 @@ class DebugController(QObject):
     def run_without_debugging(self):
         self.start(plain=True)
 
+    def start_profiling(self):
+        """cmd_dbgProfile: ko.dbg.invocation.profileScript."""
+        return self.start(plain=True, profile=True)
+
     # Starting ------------------------------------------------------------------
 
     def _options_for(self, editor):
@@ -350,7 +419,7 @@ class DebugController(QObject):
         editor.prefs.set(OPTIONS_PREF, options)
         return options
 
-    def start(self, skip_dialog=True, stop_on_entry=False, plain=False, new_session=False):
+    def start(self, skip_dialog=True, stop_on_entry=False, plain=False, new_session=False, profile=False):
         editor = self.window._editor()
         path = editor_path(editor)
         if path is None:
@@ -371,6 +440,11 @@ class DebugController(QObject):
                 self.window, "Debugging",
                 f"Komodo can debug Python, Go, Ruby, PHP and Node.js; this file is {language or 'unknown'}.")
             return None
+        if profile and language not in profiler.LANGUAGES:
+            from qtedit import dialogs as ko_dialogs
+            ko_dialogs.alert(self._global_prefs, "Komodo does not support profiling for this language.",
+                             title="Profiling Error", parent=self.window)
+            return None
         config = dialogs.options_to_config(options)
         config.stop_on_entry = stop_on_entry
         if not plain and not new_session:
@@ -383,7 +457,10 @@ class DebugController(QObject):
                         f"{os.path.basename(config.path)} is being debugged already.", 5000)
                     return None
         prefs = getattr(editor, "prefs", None)
-        if plain:
+        if profile:
+            session = ProfileRunSession(language, prefs)
+            session.profileReady.connect(self._profile_ready)
+        elif plain:
             session = PlainRunSession(language, prefs)
         elif language == "PHP":
             from qtedit.debugger.dbgp import DbgpSession
@@ -432,7 +509,9 @@ class DebugController(QObject):
                 (f"Breakpoint at {os.path.basename(path)}, line {line}: {message}\n" if path
                  else f"Exception breakpoint {message}\n"), "console"))
         label = os.path.basename(config.path)
-        if getattr(session, "plain_run", False):
+        if getattr(session, "profiling", False):
+            label += " (profile)"
+        elif getattr(session, "plain_run", False):
             label += " (run)"
         self.window.bottom_pane.add_widget(pane.widget_id, label, pane, "play")
         self.panes.append(pane)
@@ -535,8 +614,17 @@ class DebugController(QObject):
         text += "\n\nThe port and who may connect are set in Preferences > Debugger."
         QMessageBox.information(self.window, "Debugger Listener Status", text)
 
+    def _profile_ready(self, name, data):
+        """A local profiling run ended: its profile, without asking."""
+        from qtedit.profiler import window as profiler_window
+        return profiler_window.open_profiler(self.window, self._global_prefs, data=data, name=name)
+
     def accept_remote(self, socket, buffer, init):
         """A program's debugger connected to the listener."""
+        if init.get("type") == "code_profiling":
+            # Komodo's Xdebug sending a profile, not a session.
+            from qtedit.profiler import remote
+            return remote.fetch(socket, buffer, init, self.window, self._global_prefs)
         from qtedit.debugger.dbgp import DbgpSession
         session = DbgpSession(self._global_prefs, remote=True)
         config = session.attach_remote(socket, buffer, init, bool(

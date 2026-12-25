@@ -55,6 +55,10 @@ DEFAULT_PREFS = {
     "debuggerListenerPort": 9003,
     "debuggerListenerRemote": False,
     "debuggerRemoteBreakOnFirstLine": True,
+    # The Code Profiler's remote requests (profiler/, the Debugger panel):
+    # ask, as ko.dialogs.yesNo does for an unset doNotAsk pref.
+    "donotask_allow_remote_profiling": False,
+    "donotask_action_allow_remote_profiling": "",
 }
 
 # Defaults add-ons declare (prefs.xml / install.rdf's default prefs),

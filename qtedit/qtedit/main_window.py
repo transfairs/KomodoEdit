@@ -69,6 +69,7 @@ from qtedit.refactoring import controller as refactoring_controller
 from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
+from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
 from qtedit import keybindings
@@ -314,6 +315,7 @@ class MainWindow(QMainWindow):
         self._build_debugger()
         ishell.ensure_registered()
         httpinspector.ensure_registered()
+        profiler.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -675,8 +677,9 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), refactoring.insert_menu(publishing.insert_menu(ishell.insert_menu(
-                                     httpinspector.insert_menu(rxx.insert_menu(scc.insert_menu(load_menus())))))),
+        self._menu_builder.build(self.menuBar(), profiler.insert_menu(refactoring.insert_menu(publishing.insert_menu(
+                                     ishell.insert_menu(httpinspector.insert_menu(rxx.insert_menu(scc.insert_menu(
+                                         load_menus()))))))),
                                  extra_menus=[("View", debugger_controller.MENU)])
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
@@ -1160,6 +1163,9 @@ class MainWindow(QMainWindow):
             "cmd_toolsWatchFile": Command(self._watch_file),
             "cmd_toolsRx": Command(self._rx_toolkit),
             httpinspector.COMMAND: Command(self._http_inspector),
+            # Tools > Code Profiler (profiler/)
+            profiler.COMMAND_OPEN: Command(self._open_profiler),
+            profiler.COMMAND_OPEN_SAVED: Command(self._open_saved_profile),
             # Tools > Interactive Shell (ishell/)
             "cmd_startInteractiveShell": Command(lambda: self.shells().start()),
             "cmd_toggleInteractiveShell": Command(
@@ -1812,6 +1818,7 @@ class MainWindow(QMainWindow):
             "historyRecentLocations": self._fill_recent_locations_menu,
             "tabPicker": self._fill_tabs_and_sidebars_menu,
             "buttonInteractiveShell": self._fill_shell_button_menu,
+            "buttonCodeProfiler": self._fill_profiler_button_menu,
         }, parent=self)
         self._toolbar = toolbar
         self.notifier = notify.Notifier(
@@ -1909,6 +1916,17 @@ class MainWindow(QMainWindow):
             action = menu.addAction(ishell.LANGUAGES[name].label)
             action.setEnabled(shells.can_start(name))
             action.triggered.connect(lambda _c=False, n=name: self._run_command_id(ishell.start_command(n)))
+
+    def _fill_profiler_button_menu(self, menu):
+        """The Code Profiler button's popup (profiler-overlay.xul)."""
+        for label, tooltip, command_id in (
+                ("Open Profile", "Open an existing code profile data file.", profiler.COMMAND_OPEN_SAVED),
+                ("Start Code Profiling", "Start Code Profiling", profiler.COMMAND_PROFILE)):
+            action = menu.addAction(label)
+            action.setToolTip(tooltip)
+            command = self._commands.get(command_id)
+            action.setEnabled(command is not None and (command.enabled is None or bool(command.enabled())))
+            action.triggered.connect(lambda _c=False, c=command_id: self._run_command_id(c))
 
     def _fill_recent_locations_menu(self, menu):
         """history.js init_popup_menu_recent_locations: forward locations,
@@ -2574,6 +2592,24 @@ class MainWindow(QMainWindow):
         if getattr(self, "_publishing", None) is None:
             self._publishing = publishing_window.PublishingController(self, get_global_prefs())
         return self._publishing
+
+    def _open_profiler(self):
+        """cmd_openProfiler: ko.profiler.openProfiler (profiler/window.py)."""
+        from qtedit.profiler import window as profiler_window
+        return profiler_window.open_profiler(self, get_global_prefs())
+
+    def _open_saved_profile(self):
+        """cmd_openSavedProfile: ko.profiler.openSavedProfile."""
+        from qtedit.profiler import window as profiler_window
+        return profiler_window.open_saved_profile(self, get_global_prefs())
+
+    def _close_profilers(self):
+        """The Code Profiler windows close with the last Komodo window."""
+        from qtedit.profiler import window as profiler_window
+        others = [w for w in QApplication.topLevelWidgets()
+                  if isinstance(w, MainWindow) and w is not self and w.isVisible()]
+        if not others:
+            profiler_window.close_all()
 
     def _close_http_inspector(self):
         """With the last Komodo window the HTTP Inspector window goes too
@@ -5847,6 +5883,7 @@ class MainWindow(QMainWindow):
         self.publishing().close_dialogs()
         self.refactoring().close_dialogs()
         self._close_http_inspector()
+        self._close_profilers()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:

@@ -85,9 +85,13 @@ PANEL = {"tag": "window", "attrs": {"id": "debuggerPrefWindow", "orient": "verti
 
 def register_prefs():
     """Preferences > Debugger, after Commando (Komodo IDE's place)."""
-    from qtedit import prefs_panels
+    from qtedit import prefs_panels, profiler
+    vbox = PANEL["children"][0]["children"]
+    if profiler.PREF_GROUP not in vbox:
+        # profiler-pref-overlay.xul's Code Profiling group.
+        vbox.append(profiler.PREF_GROUP)
     prefs_panels.register_panel(dict(PANEL_ENTRY), PANEL, after="commandoItem")
-    prefs_panels.SUPPORTED_PREFS.update(PREFS)
+    prefs_panels.SUPPORTED_PREFS.update(PREFS + profiler.PREFS)
 
 
 class DbgpListener(QObject):
