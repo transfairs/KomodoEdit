@@ -380,6 +380,11 @@ class Commando(QFrame):
         self._build()
         for scope in scopes:
             self.register_scope(scope)
+        # The add-ons' scopes (Addon.register_scope).
+        from qtedit import commando_scopes
+        for scope in list(commando_scopes.ADDON_SCOPES.values()):
+            if scope.id not in self.scopes:
+                self.register_scope(scope)
 
     # -- UI -------------------------------------------------------------
 
@@ -501,6 +506,21 @@ class Commando(QFrame):
                     break
         if self.scope is None or self.sorted_scopes()[0] is scope:
             self._select_scope(scope.id)
+
+    def unregister_scope(self, scope_id):
+        """commando unregisterScope."""
+        scope = self.scopes.pop(scope_id, None)
+        if scope is None:
+            return
+        if self.quick_scope == scope_id:
+            self.quick_scope = None
+        if self.scope is scope:
+            self.scope = None
+            if self.isVisible():
+                self.hide()
+            remaining = self.sorted_scopes()
+            if remaining:
+                self._select_scope(remaining[0].id)
 
     def sorted_scopes(self):
         """The scope menulist's order: weighted scopes first, then by name."""

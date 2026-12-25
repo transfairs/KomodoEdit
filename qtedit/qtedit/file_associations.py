@@ -122,11 +122,18 @@ def _load():
     return _tables
 
 
-def suggest_language_for_file(path):
+def language_tables(prefs=None):
+    """The association tables in effect, for suggest_language_for_file
+    off the main thread (where the prefs are not to be read)."""
+    return _tables_with_diffs(prefs)
+
+
+def suggest_language_for_file(path, tables=None):
     """suggestLanguageForFile: Komodo's language name for a file name, or
     "" if it has no association. The longest compound extension wins
-    ("foo.html.erb" tries "html.erb" before "erb")."""
-    _from_pattern, from_ext_or_basename, from_other = _tables_with_diffs()
+    ("foo.html.erb" tries "html.erb" before "erb"). tables: from
+    language_tables(), else the current ones."""
+    _from_pattern, from_ext_or_basename, from_other = tables if tables is not None else _tables_with_diffs()
     basename = os.path.basename(path).lower()
     parts = basename.split(".")[1:]
     exts = [".".join(parts[i:]) for i in range(len(parts))]

@@ -2735,6 +2735,7 @@ class MainWindow(QMainWindow):
         if editor.filepath and vcs.repo_root(editor.filepath):
             insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
         menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
+        addons.manager().add_context_items(menu, "editorContextMenu", self)
         # share/sources/editor.js: "Share .." at the end.
         share.add_menu(menu, "Share ..", lambda: share.editor_content(editor),
                        lambda: side_buttons.share_meta(self, editor), self,

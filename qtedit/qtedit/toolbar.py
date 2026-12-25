@@ -774,7 +774,11 @@ class KomodoToolbar(QToolBar):
             for group in groups:
                 for button in group.buttons:
                     shown = not is_hidden(prefs, button)
-                    tool = self.buttons[button.id]
+                    tool = self.buttons.get(button.id)
+                    if tool is None:
+                        # Registered since, and button_added hasn't come here
+                        # (a toolbar the add-on manager doesn't know).
+                        continue
                     tool.setVisible(shown)
                     # The dropmarkers have no label and keep their arrow.
                     tool.setToolButtonStyle(style if button.glyph else Qt.ToolButtonStyle.ToolButtonIconOnly)
@@ -974,7 +978,9 @@ class KomodoToolbar(QToolBar):
         for _row_id, _title, groups in ROWS:
             for group in groups:
                 for button in group.buttons:
-                    tool = self.buttons[button.id]
+                    tool = self.buttons.get(button.id)
+                    if tool is None:
+                        continue
                     # Overflown buttons keep their state for the overflow
                     # menu and for when they come back.
                     if not tool.isVisibleTo(self) and tool not in self._overflown:

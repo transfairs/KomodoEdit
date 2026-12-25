@@ -81,6 +81,10 @@ EVENTS = {
 
 # Where an add-on's menu items can go: the menubar menus by Komodo id
 # (popup ids work too, as in ko/menu's contexts).
+# Context menus add-ons can put items in (ko/menu contexts): built when
+# they open.
+CONTEXT_MENUS = ("editorContextMenu",)
+
 MENU_ALIASES = {
     "popup_file": "menu_file", "popup_edit": "menu_edit", "popup_sourcecode": "menu_code",
     "naviation_menupopup": "navigation_menu", "popup_view": "menu_view",
@@ -514,6 +518,21 @@ class Addon:
         self._cleanups[("share", name)] = lambda: (
             share_module.MODULES.get(name) is not None and share_module.MODULES[name].share is share
             and share_module.unregister(name))
+
+    def register_scope(self, id, name, handler, icon=("fontawesome", "code"), description="",
+                       invisible=False, weight=None):
+        """commando registerScope: a Commando scope in every window.
+        handler: search(commando, query, uuid, done) and select(commando,
+        results), as qtedit.commando_scopes' scopes; icon: (kind, name)
+        of a ko-svg icon; invisible: not in the scope list (opened by
+        the add-on itself)."""
+        from qtedit import commando_scopes
+        from qtedit.commando import Scope
+        scope = Scope(id, name, handler, tuple(icon), description=description, weight=weight,
+                      invisible=invisible)
+        commando_scopes.register_addon_scope(scope)
+        self._cleanups[("scope", id)] = lambda: commando_scopes.unregister_addon_scope(id, scope)
+        return scope
 
     def unregister_button(self, id):
         if id in self._buttons:
@@ -984,12 +1003,25 @@ class AddonManager:
                     action.deleteLater()
 
     def _add_menu(self, window, addon, entry):
-        from PySide6.QtGui import QAction
         from PySide6.QtWidgets import QMenu
+        if entry.menu in CONTEXT_MENUS:
+            return  # added each time the context menu opens (add_context_items)
         menu = window.menuBar().findChild(QMenu, entry.menu)
         if menu is None:
             log.warning("%s: no menu '%s' for '%s'", addon.id, entry.menu, entry.entry_id)
             return
+        self._insert_menu_entry(window, menu, addon, entry)
+
+    def add_context_items(self, menu, popup_id, window):
+        """The add-ons' items for a context menu (editorContextMenu) that
+        is about to open, built afresh each time like the menu itself."""
+        for addon in self.active_addons():
+            for entry in addon._menus.values():
+                if entry.menu == popup_id:
+                    self._insert_menu_entry(window, menu, addon, entry, context=True)
+
+    def _insert_menu_entry(self, window, menu, addon, entry, context=False):
+        from PySide6.QtGui import QAction
         action = QAction(entry.label, menu)
         action.setObjectName(_menu_object_name(addon, entry))
         if entry.separator:
@@ -1003,6 +1035,12 @@ class AddonManager:
             if command is not None and command.checked is not None:
                 action.setCheckable(True)
             action.triggered.connect(lambda _c=False, c=command_id: window._run_command_id(c))
+            if context and command is not None and command.enabled is not None:
+                # (A menubar menu refreshes its items' states as it opens.)
+                try:
+                    action.setEnabled(bool(command.enabled()))
+                except Exception:
+                    log.exception("%s: enabled check of %s failed", addon.id, command_id)
             from qtedit import keybindings
             labels = keybindings.current().active_keys(command_id)
             if labels:

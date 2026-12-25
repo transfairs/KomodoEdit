@@ -37,7 +37,7 @@ class EverythingScope:
 
     def _scopes(self, c):
         return {sid: s for sid, s in c.scopes.items()
-                if "scope-combined" not in sid and sid not in self.EXCLUDED}
+                if "scope-combined" not in sid and sid not in self.EXCLUDED and not s.invisible}
 
     def search(self, c, query, uuid, done):
         subscope = c.subscope
@@ -909,8 +909,34 @@ class BookmarksScope:
             QTimer.singleShot(0, c.window, focus)
 
 
+# Scopes add-ons registered (Addon.register_scope): id -> Scope.
+ADDON_SCOPES = {}
+
+
+def register_addon_scope(scope):
+    """A scope for every window's Commando, the ones made already too."""
+    from qtedit import windows
+    ADDON_SCOPES[scope.id] = scope
+    for window in windows.open_windows():
+        commando = getattr(window, "_commando", None)
+        if commando is not None:
+            commando.register_scope(scope)
+
+
+def unregister_addon_scope(scope_id, scope=None):
+    from qtedit import windows
+    if scope is not None and ADDON_SCOPES.get(scope_id) is not scope:
+        return
+    ADDON_SCOPES.pop(scope_id, None)
+    for window in windows.open_windows():
+        commando = getattr(window, "_commando", None)
+        if commando is not None:
+            commando.unregister_scope(scope_id)
+
+
 def default_scopes():
-    """The scopes Komodo Edit registers, as their bootstrap.js do."""
+    """The scopes Komodo Edit registers, as their bootstrap.js do (the
+    add-ons' ones every Commando adds itself)."""
     return [
         Scope("scope-combined", "Everything", EverythingScope(), ("icomoon", "search3"),
               description="Access all scopes at once", weight=100, quickscope=True),

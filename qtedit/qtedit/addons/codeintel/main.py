@@ -8,6 +8,8 @@ symbols of a document (qtedit.symbols).
 - The Symbol List (symbollist.js): the caret's scope in the statusbar,
   next to the breadcrumbs, opening a filterable menu of the symbols;
   Navigation > Show Symbol List.
+- Find References (findreferences.js): the uses of the symbol at the
+  caret under a directory, in Commando's Symbol References scope.
 - Jump to Next/Previous Section (jumpsections.js) in the Navigation
   menu, F8 in the Legacy scheme.
 
@@ -16,7 +18,7 @@ Edit had them too).
 """
 from qtedit import symbols
 
-from . import symbolbrowser, symbollist
+from . import findreferences, symbolbrowser, symbollist
 
 # prefs.p.xml's codeintel defaults (Komodo IDE).
 PREF_DEFAULTS = {
@@ -26,6 +28,7 @@ PREF_DEFAULTS = {
     "codeintel.symbollist.showall": False,
     "codeintel.symbollist.max_filesize": 100000,
     "codeintel.jumpsections.enabled": True,
+    "codeintel.findreferences.enabled": True,
     "codeintel.symbolbrowser.debounce_delay": 200,
     "codeintel.symbolbrowser.scope_update_delay": 500,
     "codeintel.symbolbrowser.code_update_delay": 2000,
@@ -55,12 +58,15 @@ def activate(addon):
         _start_jumpsections(addon)
     if addon.prefs.get("codeintel.symbollist.enabled", True):
         symbollist.start(addon)
+    if addon.prefs.get("codeintel.findreferences.enabled", True):
+        findreferences.start(addon)
 
 
 def deactivate(addon):
     global _addon
     symbolbrowser.stop(addon)
     symbollist.stop(addon)
+    findreferences.stop(addon)
     _addon = None
 
 

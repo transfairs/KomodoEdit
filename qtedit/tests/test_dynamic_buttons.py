@@ -3,6 +3,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStatusBar, QWidget  # noqa: E402
 
 from qtedit import lint, preview, side_buttons, toolbar  # noqa: E402
@@ -25,7 +26,12 @@ class DynamicToolbarTestCase(unittest.TestCase):
         self.window.show()
 
     def tearDown(self):
+        # Gone for good, or its timer goes on updating the bar from the
+        # (global) toolbar rows in later tests.
+        self.bar._timer.stop()
+        self.window.close()
         self.window.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         del toolbar.DYNAMIC[:]
         toolbar.DYNAMIC.extend(self._saved)
 
