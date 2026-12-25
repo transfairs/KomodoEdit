@@ -118,6 +118,15 @@ class LifecycleTestCase(_Base):
         self.assertIsNot(one.addon.module, module)
         self.assertEqual(self.prefs.get(addons.DISABLED_PREF), [])
 
+    def test_share_tool_goes_with_the_addon(self):
+        from qtedit import share
+        write_addon(self.user, "sharer@t", body="addon.register_share('paste', 'Paste Bin', lambda *a: None)")
+        with mock.patch.dict(share.MODULES, clear=True):
+            self.manager.start()
+            self.assertEqual(share.MODULES["paste"].label, "Paste Bin")
+            self.manager.disable("sharer@t")
+            self.assertNotIn("paste", share.MODULES)
+
     def test_disabled_ones_stay_off(self):
         write_addon(self.user, "one@t")
         self.prefs.set(addons.DISABLED_PREF, ["one@t"])

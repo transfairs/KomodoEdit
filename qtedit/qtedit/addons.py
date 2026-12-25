@@ -505,6 +505,16 @@ class Addon:
         self._cleanups[("dynamic button", id)] = lambda: (
             spec in toolbar.DYNAMIC and toolbar.unregister_dynamic(id))
 
+    def register_share(self, name, label, share):
+        """ko/share register: a sharing tool in every Share menu;
+        share(content, meta, parent) gets the text, {"title", "language"}
+        and the window or dialog it was chosen in."""
+        from qtedit import share as share_module
+        share_module.register(name, label, share)
+        self._cleanups[("share", name)] = lambda: (
+            share_module.MODULES.get(name) is not None and share_module.MODULES[name].share is share
+            and share_module.unregister(name))
+
     def unregister_button(self, id):
         if id in self._buttons:
             from qtedit import toolbar
