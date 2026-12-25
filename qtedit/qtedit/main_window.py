@@ -62,6 +62,7 @@ from qtedit import printing
 from qtedit import run
 from qtedit.split_tabs import SplitTabs
 from qtedit import tail
+from qtedit import rxx
 from qtedit.repo_watch import RepoWatcher
 from qtedit import keybindings
 from qtedit import mapped_uris
@@ -663,7 +664,7 @@ class MainWindow(QMainWindow):
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), scc.insert_menu(load_menus()),
+        self._menu_builder.build(self.menuBar(), rxx.insert_menu(scc.insert_menu(load_menus())),
                                  extra_menus=[("View", debugger_controller.MENU)])
         templates_menu = self.menuBar().findChild(QMenu, "menu_project_templates")
         if templates_menu is not None:
@@ -1139,6 +1140,7 @@ class MainWindow(QMainWindow):
                for flag in troubleshooting.MENU_FLAGS.values()},
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
+            "cmd_toolsRx": Command(self._rx_toolkit),
             "menu_compareFiles": Command(self._compare_files),
             "cmd_toolsRunCommand": Command(lambda: self._runner.show_dialog()),
             # Tools > Macros
@@ -2247,6 +2249,11 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Open File", start)
         if path:
             tail.watch_file(path, self)
+
+    def _rx_toolkit(self):
+        """cmd_toolsRx: ko.launch.rxToolkit() (rxx/window.py)."""
+        from qtedit.rxx import window as rx_window
+        return rx_window.open_rx_toolkit(self)
 
     def _compare_files(self):
         """Tools > Compare Files...: compare.xul, then the diff window."""

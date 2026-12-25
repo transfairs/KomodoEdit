@@ -16,7 +16,7 @@ thread (find_in_files_ui.py).
 import re
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -144,6 +144,15 @@ def regex_escape(edit):
         edit.setFocus()
 
 
+def escape_for_textbox(text, crlf=False):
+    """find2 _escape_for_textbox: Rx's LF line ends in the view's style,
+    then C escapes for a single-line field (every one, where Komodo's
+    String.replace did the first)."""
+    if crlf:
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    return text.replace("\n", "\\n").replace("\r", "\\r")
+
+
 def _glyph_for(selector):
     content = komodo_stylesheet().value(selector, "content")
     return icons.css_glyph(content) if content else "?"
@@ -239,12 +248,22 @@ class FindFrame(QWidget):
         self._pattern_shortcuts = self._regex_shortcuts_button()
         self._opt_regex.toggled.connect(self._pattern_shortcuts.setVisible)
         self._pattern_shortcuts.setVisible(False)
+        # #open-in-rx-btn (Komodo IDE, #if WITH_RX).
+        self._open_in_rx_btn = QToolButton()
+        self._open_in_rx_btn.setObjectName("open-in-rx-btn")
+        self._open_in_rx_btn.setToolTip("Open in Rx")
+        self._open_in_rx_btn.setIcon(icons.glyph(_glyph_for(".rx-icon:before"), 16))
+        self._open_in_rx_btn.setAutoRaise(True)
+        self._open_in_rx_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._open_in_rx_btn.setShortcut(QKeySequence("Alt+/"))
+        self._open_in_rx_btn.clicked.connect(self.open_in_rx)
         find_options = QWidget()
         find_options.setObjectName("find-options")
         options_layout = QHBoxLayout(find_options)
         options_layout.setContentsMargins(0, 0, 0, 0)
         options_layout.setSpacing(0)
-        for widget in (self._pattern_shortcuts, self._opt_case, self._opt_word, self._opt_multiline, self._opt_regex):
+        for widget in (self._pattern_shortcuts, self._opt_case, self._opt_word, self._opt_multiline, self._opt_regex,
+                       self._open_in_rx_btn):
             options_layout.addWidget(widget)
 
         self._find_next_btn = _glyph_button("find-next-btn", "Find Next")
@@ -417,6 +436,27 @@ class FindFrame(QWidget):
         self.show()
         self._pattern.setFocus()
         self._pattern.selectAll()
+
+    def open_in_rx(self):
+        """find2 open_in_rx: the pattern (and replacement) in the Rx
+        Toolkit, modally, on the selection or the file; what comes back
+        goes into the fields, the pattern as a regex."""
+        from qtedit.rxx import window as rx_window
+        regex = self._pattern.text()
+        replacing = self._opt_repl.isChecked()
+        replacement = self._repl.text() if replacing else None
+        editor = self._editor
+        result = rx_window.open_rx_toolkit(
+            None, mode="replace-all" if replacing else "match-all", regex=regex, replacement=replacement,
+            search_text=rx_window.search_text_for(editor), match_case=self._case_sensitive(), modal=True,
+            flag_multiline=True)
+        crlf = editor is not None and editor.eOLMode() == 0  # SC_EOL_CRLF
+        if result.get("regex") is not None and result["regex"] != regex:
+            self._opt_regex.setChecked(True)
+            self._pattern.setText(escape_for_textbox(result["regex"], crlf))
+        if replacing and result.get("replacement") is not None and result["replacement"] != replacement:
+            self._repl.setText(escape_for_textbox(result["replacement"], crlf))
+        self._pattern.setFocus()
 
     def set_pattern(self, pattern):
         if pattern:

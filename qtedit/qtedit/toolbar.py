@@ -98,6 +98,10 @@ LEFT = [
         Button("debugStepOutButton", "cmd_dbgStepOut", ".debug-stepout-icon:before", "Step Out",
                "Step out"),
     ]),
+    # Komodo IDE's #side-bottom-toolbar (#if WITH_RX).
+    Group("toolsToolbarGroup", [
+        Button("buttonRxToolkit", "cmd_toolsRx", ".rx-icon:before", "Rx", "Rx Toolkit"),
+    ]),
 ]
 RIGHT = [
     Group("macro-toolbaritem1", [
