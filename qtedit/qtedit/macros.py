@@ -108,6 +108,14 @@ class MacroRecorder(QObject):
         self.mode = STOPPED
         self.current_macro = []
         self._text = ""
+        self._suspended = 0
+
+    def suspend(self):
+        """suspendRecording: what a running macro does isn't recorded."""
+        self._suspended += 1
+
+    def resume(self):
+        self._suspended = max(0, self._suspended - 1)
 
     def start(self):
         if self.mode != PAUSED:
@@ -139,13 +147,13 @@ class MacroRecorder(QObject):
             self._text = ""
 
     def append_command(self, command):
-        if self.mode != RECORDING or command in NOT_RECORDED:
+        if self.mode != RECORDING or command in NOT_RECORDED or self._suspended:
             return
         self._finish_text()
         self.current_macro.append(f"ko.commands.doCommand('{command}')\n")
 
     def record_key(self, char):
-        if self.mode == RECORDING:
+        if self.mode == RECORDING and not self._suspended:
             self._text += char
 
     def record_typed(self, ch):

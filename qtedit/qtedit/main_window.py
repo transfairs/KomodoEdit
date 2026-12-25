@@ -50,7 +50,7 @@ from qtedit import diff_view
 from qtedit import help_menu
 from qtedit import html_relocator
 from qtedit import places_dnd
-from qtedit import key_modes, macros, named_blocks
+from qtedit import key_modes, macro_api, macros, named_blocks
 from qtedit.defn_choice import DefinitionChoiceDialog
 from qtedit.toolbox.template_choice import TemplateChoiceDialog
 from qtedit.toolbox.folder_template_dialog import FolderTemplateDialog
@@ -1591,19 +1591,76 @@ class MainWindow(QMainWindow):
         return self._macro_recorder.mode == macros.STOPPED and bool(self._macro_recorder.current_macro)
 
     def _run_macro(self, code, name=None):
-        """executeMacro: a recorded (Komodo JavaScript) macro."""
-        editor = self._editor()
+        """executeMacro on code without a toolbox item: the macro being
+        recorded or the last one (Komodo JavaScript)."""
+        self._execute_macro_code(code, "javascript", name=name)
+
+    def run_macro_item(self, item, editor=None, subject=None):
+        """ko.projects.executeMacro: the toolbox macro `item`; True when
+        it answers true (a trigger macro cancelling). An async macro runs
+        after a moment and answers False, as in Komodo."""
+        language = (item.data.get("language") or "JavaScript").lower()
+        is_async = str(item.data.get("async", "")).lower() in ("1", "true")
+        if self._macro_recorder.mode == macros.RECORDING:
+            is_async = False  # bug 79081
+        if is_async and (language == "javascript" or subject is not None):
+            QTimer.singleShot(10, self, lambda: self._execute_macro_code(
+                item.value, language, item, editor, subject))
+            return False
+        return self._execute_macro_code(item.value, language, item, editor, subject)
+
+    def _macro_host(self):
+        return macro_api.MacroHost(
+            run_command=self._run_command_id,
+            open_uri=self._open_macro_uri,
+            toolbox_trees=self._toolbox_trees,
+            current_editor=self._editor,
+            editors=lambda: [w for w in (self.tabs.widget(i) for i in range(self.tabs.count()))
+                             if isinstance(w, CodeEditor)],
+            editor_title=lambda editor: self.tabs.tabText(self.tabs.indexOf(editor)),
+            save_editor=self._save_editor,
+            set_language=self.set_view_language,
+            global_prefs=get_global_prefs(),
+            project=self._project,
+            parent=self,
+            brace_match=editor_commands.brace_match,
+            status_message=lambda message, timeout=5000: self.status_bar.showMessage(message, timeout))
+
+    def _open_macro_uri(self, uri):
+        """komodo.openURI / ko.open.URI."""
+        path = mapped_uris.uri_to_local_path(uri) if uri.startswith("file:") else uri
+        self.open_file(path)
+
+    def _execute_macro_code(self, code, language, item=None, editor=None, subject=None):
+        """_executeMacro: run the macro with recording suspended; errors
+        are reported, not answered as true (a broken presave macro
+        mustn't keep files from being saved)."""
+        name = item.name if item is not None else None
+        target = editor if isinstance(editor, CodeEditor) else self._editor()
+        self._macro_recorder.suspend()
         try:
-            macros.run(code, editor, lambda command_id: self._run_command_id(command_id),
-                       focus=lambda: editor is not None and QWidget.setFocus(editor))
+            if language == "python":
+                api = macro_api.KomodoAPI(self._macro_host(), item, target,
+                                          subject=subject, topic=None if subject is None else "")
+                return bool(macro_api.run_python(code, api, name))
+            if language != "javascript":
+                raise macros.MacroError(f"Userscripts written in '{language}' aren't supported.")
+            return macros.run(code, target, lambda command_id: self._run_command_id(command_id),
+                              focus=lambda: target is not None and QWidget.setFocus(target))
         except macros.MacroError as exc:
-            alert(get_global_prefs(), f"Error running macro{f' {name!r}' if name else ''}: {exc}", parent=self)
+            title = f"There was a problem executing the userscript: {name}" if name else \
+                "There was a problem executing the userscript."
+            alert(get_global_prefs(), title, str(exc), parent=self)
+            return False
+        finally:
+            self._macro_recorder.resume()
 
     def call_hooked_macros(self, trigger, editor=None):
         """MacroEventHandler.callHookedMacros: run the toolbox macros
         hooked to `trigger` (unless triggering_macros_enabled is off),
-        on `editor` if given; True as soon as one returns true, which
-        cancels a save, close or shutdown."""
+        on `editor` if given (for trigger_postclose, the closed file's
+        path); True as soon as one returns true, which cancels a save,
+        close or shutdown."""
         if not get_global_prefs().get("triggering_macros_enabled"):
             return False
         if trigger == "trigger_postopen" and not getattr(self, "_macros_started", False):
@@ -1611,21 +1668,27 @@ class MainWindow(QMainWindow):
         if getattr(self, "_trigger_trees", None) is None:
             self._trigger_trees = self._abbreviation_trees()
         for item in toolbox_model.hooked_macros(self._trigger_trees, trigger):
-            target = editor if isinstance(editor, CodeEditor) else self._editor()
-            try:
-                if macros.run(item.value, target, lambda command_id: self._run_command_id(command_id),
-                              focus=lambda: target is not None and QWidget.setFocus(target)):
-                    return True
-            except macros.MacroError as exc:
-                alert(get_global_prefs(), f"Error running macro {item.name!r}: {exc}", parent=self)
+            target = editor if isinstance(editor, CodeEditor) else None
+            subject = None
+            if editor is not None:
+                subject = macro_api.View(self._macro_host(), editor) if target is not None else editor
+            if self.run_macro_item(item, target, subject):
+                return True
         return False
 
     def _edit_macro_properties(self, item):
-        """The macro's Triggers tab (macroProperties.xul)."""
+        """macroProperties.xul: language, Run in background, triggers."""
         dialog = MacroPropertiesDialog(item, self)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted:
-                toolbox_model.set_item_fields(item.path, dialog.fields())
+                fields = dialog.fields()
+                toolbox_model.set_item_fields(item.path, fields)
+                item.data.update(fields)
+                for i in range(self.tabs.count()):
+                    editor = self.tabs.widget(i)
+                    if editor.toolbox_item is not None and editor.toolbox_item.path == item.path:
+                        editor.toolbox_item.data.update(fields)
+                        editor.set_lexer_by_name(fields["language"])  # SwitchLanguage
                 self._refresh_toolbox()
         finally:
             dialog.deleteLater()
@@ -3595,7 +3658,7 @@ class MainWindow(QMainWindow):
             item = next((i for i in toolbox_model.scan_toolbox(os.path.dirname(oncreate)).items
                          if i.path == oncreate), None)
             if item is not None and item.type == toolbox_model.MACRO:
-                self._run_macro(item.value, item.name)
+                self.run_macro_item(item)
                 self._refresh_toolbox()
         return project
 
@@ -4463,7 +4526,7 @@ class MainWindow(QMainWindow):
         elif item.type == toolbox_model.COMMAND:
             self._run_toolbox_command(item)
         elif item.type == toolbox_model.MACRO:
-            self._run_macro(item.value, item.name)
+            self.run_macro_item(item)
         elif item.type == toolbox_model.TEMPLATE:
             self._use_template(item)
         elif item.type == toolbox_model.FOLDER_TEMPLATE:
@@ -5116,7 +5179,7 @@ class MainWindow(QMainWindow):
         editor.setSavePoint()
         editor.toolbox_item = item
         if item.type == toolbox_model.MACRO:
-            editor.set_lexer_by_name("JavaScript")
+            editor.set_lexer_by_name(item.data.get("language") or "JavaScript")
         elif item.type == toolbox_model.TEMPLATE and item.language:
             editor.set_lexer_by_name(item.language)
         kind = {toolbox_model.MACRO: "Macro", toolbox_model.TEMPLATE: "Template"}.get(item.type, "Snippet")

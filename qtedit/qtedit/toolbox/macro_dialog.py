@@ -1,7 +1,9 @@
-"""A macro's Triggers tab (project/macroProperties.xul): whether it runs
-on a Komodo event, which one, and its rank among the macros hooked to it.
-The "system notification" trigger (a Mozilla observer topic) has no
-counterpart in qtedit and is left out."""
+"""A macro's properties (project/macroProperties.xul): the Userscript
+tab's language and Run in background (its text is edited in an editor
+tab), and the Triggers tab: whether it runs on a Komodo event, which
+one, and its rank among the macros hooked to it. The "system
+notification" trigger (a Mozilla observer topic) has no counterpart in
+qtedit and is left out."""
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -38,6 +40,27 @@ class MacroPropertiesDialog(QDialog):
         self.setWindowTitle(f"{item.name} Properties")
         data = item.data
         tabs = QTabWidget()
+        script_page = QWidget()
+        tabs.addTab(script_page, "Userscript")
+        script_layout = QVBoxLayout(script_page)
+        script_layout.addWidget(QLabel(item.name))
+        language_row = QHBoxLayout()
+        language_row.addWidget(QLabel("Language:"))
+        self._languages = QButtonGroup(self)
+        self._language_radios = {}
+        language = data.get("language") or "JavaScript"
+        for name, label in (("Python", "&Python"), ("JavaScript", "&JavaScript")):
+            radio = QRadioButton(label)
+            radio.setChecked(name == language)
+            self._languages.addButton(radio)
+            self._language_radios[name] = radio
+            language_row.addWidget(radio)
+        language_row.addStretch(1)
+        script_layout.addLayout(language_row)
+        self.run_in_background = QCheckBox("Run in &background")
+        self.run_in_background.setChecked(_truthy(data.get("async")))
+        script_layout.addWidget(self.run_in_background)
+        script_layout.addStretch(1)
         page = QWidget()
         tabs.addTab(page, "Triggers")
         layout = QVBoxLayout(page)
@@ -84,12 +107,16 @@ class MacroPropertiesDialog(QDialog):
             radio.setEnabled(on)
         self.rank.setEnabled(on)
 
+    def language(self):
+        return next(name for name, radio in self._language_radios.items() if radio.isChecked())
+
     def trigger(self):
         return next(name for name, radio in self._radios.items() if radio.isChecked())
 
     def fields(self):
         """The tool fields peMacro.js stores (rank only when given)."""
-        result = {"trigger_enabled": self.enabled.isChecked(), "trigger": self.trigger()}
+        result = {"trigger_enabled": self.enabled.isChecked(), "trigger": self.trigger(),
+                  "language": self.language(), "async": self.run_in_background.isChecked()}
         text = self.rank.text().strip()
         result["rank"] = int(text) if text.lstrip("-").isdigit() else None
         return result

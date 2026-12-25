@@ -138,8 +138,6 @@ def _parse_item(path):
         return None  # clean-format commands and macros aren't read here
     if item_type == SNIPPET and "language" not in data:
         data["language"] = abbreviation_language(path)
-    if item_type == MACRO and data.get("language", "JavaScript") != "JavaScript":
-        return None  # Python macros need Komodo's XPCOM API
     value = data.get("value") or [""]
     return ToolboxItem(
         name=data.get("name", os.path.basename(path)),
