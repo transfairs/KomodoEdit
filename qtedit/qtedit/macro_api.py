@@ -605,8 +605,10 @@ def run_python(code, api, name=None):
         try:
             compiled = compile_python(code, filename)
         except SyntaxError as exc:
+            # Komodo ran Python macros on Python 2.
+            hint = "\nqtedit runs Python macros on Python 3; Komodo's were Python 2."
             raise MacroError(f"Line {exc.lineno}: {exc.msg}"
-                             + (f"\n{exc.text.rstrip()}" if exc.text else "")) from exc
+                             + (f"\n{exc.text.rstrip()}" if exc.text else "") + hint) from exc
         exec(compiled, macro_globals)
         try:
             return macro_globals["_code"]()
