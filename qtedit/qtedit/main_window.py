@@ -2647,9 +2647,10 @@ class MainWindow(QMainWindow):
             widget.status_changed(directories)
 
     def scc_color(self, path):
-        """The scc color of a local file (from the cached status, asked
-        for in the background), or None."""
-        if not path or remotefiles.is_remote(path):
+        """The scc color of a local file, or of a remote one that remote
+        Subversion handles (from the cached status, asked for in the
+        background), or None."""
+        if not path or (remotefiles.is_remote(path) and not scc_controller.remote_handled(path)):
             return None
         return scc_service.service().color(path)
 

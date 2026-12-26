@@ -1,7 +1,8 @@
 """The user interface of Komodo IDE's source code control (scc/ and the
 places, projects and views parts that show the file status), on the
 backends of qtedit/scc_backends/ (git, Mercurial, Bazaar, Subversion,
-CVS, Perforce):
+CVS, Perforce, and Subversion over SSH for remote files, Komodo IDE's
+remotesvn extension):
 
 - service.py: the file status of the directories shown, checked in a
   worker thread, and the commands' worker threads;
@@ -55,12 +56,15 @@ _registered = False
 
 
 def register_backends():
-    """The six systems, each once (a test may have put its own in)."""
-    from qtedit.scc_backends import bzr, cvs, git, hg, p4, svn
+    """The six systems and remote Subversion, each once (a test may have
+    put its own in)."""
+    from qtedit.scc_backends import bzr, cvs, git, hg, p4, svn, svn_remote
     for module in (git, hg, bzr, svn, cvs, p4):
         name = module.__name__.rsplit(".", 1)[-1]
         if base.backend(name) is None:
             module.register()
+    if base.backend(svn_remote.SvnRemoteBackend.name) is None:
+        svn_remote.register()
 
 
 def _controller(window):

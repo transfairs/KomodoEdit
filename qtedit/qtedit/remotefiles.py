@@ -795,6 +795,80 @@ class _SSHConnection(Connection):
     def _ping(self):
         raise NotImplementedError
 
+    def is_open(self):
+        """Whether the transport is up (no request is made, unlike alive())."""
+        return self._transport is not None and self._transport.is_active()
+
+    def run_command(self, command, data=None, timeout=None, on_output=None, on_channel=None):
+        """koISSHConnection.runCommand: the command run by the server's
+        shell, `data` (bytes) as its input. Returns (exit status, stdout
+        bytes, stderr bytes). on_output(bytes) gets stdout as it comes;
+        on_channel(channel) is told the channel (closing it stops the
+        command). `timeout` is how long the command may stay silent
+        (default: the connection timeout). Safe to call from several
+        threads: each call has a channel of its own."""
+        import paramiko
+        timeout = self.timeout if timeout is None else timeout
+        try:
+            channel = self._transport.open_session(timeout=self.timeout)
+        except (paramiko.SSHException, OSError, AttributeError) as exc:
+            raise RemoteError(str(exc) or exc.__class__.__name__) from None
+        if on_channel is not None:
+            on_channel(channel)
+        out, err = bytearray(), bytearray()
+        try:
+            channel.exec_command(command)
+            if data is not None:
+                channel.sendall(data)
+            channel.shutdown_write()
+            silent_since = time.monotonic()
+            while True:
+                got = False
+                if channel.recv_ready():
+                    chunk = channel.recv(65536)
+                    if chunk:
+                        got = True
+                        out += chunk
+                        if on_output is not None:
+                            on_output(bytes(chunk))
+                if channel.recv_stderr_ready():
+                    chunk = channel.recv_stderr(65536)
+                    if chunk:
+                        got = True
+                        err += chunk
+                if got:
+                    silent_since = time.monotonic()
+                    continue
+                if channel.exit_status_ready() or channel.closed:
+                    break
+                if time.monotonic() - silent_since > timeout:
+                    raise RemoteError(f"The command on {self.hostname} timed out.")
+                channel.status_event.wait(0.05)
+            # What is still buffered after the exit status.
+            channel.settimeout(self.timeout)
+            for receive, buffer in ((channel.recv, out), (channel.recv_stderr, err)):
+                while True:
+                    try:
+                        chunk = receive(65536)
+                    except (socket.timeout, TimeoutError, OSError):
+                        break
+                    if not chunk:
+                        break
+                    buffer += chunk
+                    if receive == channel.recv and on_output is not None:
+                        on_output(bytes(chunk))
+            status = channel.recv_exit_status() if channel.exit_status_ready() else -1
+            return status, bytes(out), bytes(err)
+        except RemoteError:
+            raise
+        except Exception as exc:  # noqa: BLE001 (paramiko.SSHException, OSError)
+            raise RemoteError(str(exc) or exc.__class__.__name__) from None
+        finally:
+            try:
+                channel.close()
+            except Exception:  # noqa: BLE001
+                pass
+
     def close(self):
         if self._transport is not None:
             try:
@@ -1365,6 +1439,47 @@ class RemoteService:
             raise RemoteError(f"Not a remote file: {uri}")
         connection = self.connect(location, location.path)
         return connection, connection.fix_path(location.path or "~"), location
+
+    def open_connection(self, location):
+        """The connection already open for the location, or None: no
+        login, no request (other threads may use it for commands)."""
+        if location is None or location.protocol not in PROTOCOLS:
+            return None
+        key = (location.protocol, location.hostname, location.effective_port, location.username)
+        connection = self._connections.get(key)
+        if connection is None:
+            return None
+        is_open = getattr(connection, "is_open", None)
+        if is_open is not None and not is_open():
+            return None
+        return connection
+
+    def cached_is_dir(self, uri):
+        """Whether a remote URI is a folder, from the listings made
+        already: True, False, or None when nothing says (no network)."""
+        location = parse_uri(uri)  # no server prefs read: the URI's own site
+        if location is None:
+            return None
+        if location.path in ("", "/"):
+            return True
+        target = location.path.rstrip("/")
+        site = location.site()
+        for connection in list(self._connections.values()):
+            if connection.protocol != location.protocol or site not in (
+                    connection.alias, connection.hostname,
+                    f"{quote(connection.username, safe='')}@{connection.hostname}",
+                    f"{quote(connection.username, safe='')}@{connection.hostname}:{connection.port}",
+                    f"{connection.hostname}:{connection.port}"):
+                continue
+            if target in connection._list_cache:
+                return True
+            parent = parent_path(target)
+            cached = connection._list_cache.get(parent)
+            if cached is not None:
+                for entry in cached[1]:
+                    if entry.name == posixpath.basename(target):
+                        return entry.is_dir
+        return None
 
     def _expire(self):
         """RemoteConnectionCache._timer_callback."""

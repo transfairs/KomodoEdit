@@ -5,7 +5,8 @@ pref-scc-svn.xul/.p.js and the git, hg and bzr overlays' pages).
 Each system's page: the integration on or off, the executable (found
 on PATH, or browsed for), the background status checks and their
 interval, the diff options; when the tool can not be run, why, with a
-link to download it and Check Again.
+link to download it and Check Again. Remote Subversion (svn over SSH
+for remote files) has a page of its own.
 """
 
 import os
@@ -55,6 +56,17 @@ for _name, *_rest in SYSTEMS:
 DEFAULTS["cvsDiffOptions"] = "-u"
 DEFAULTS["p4BackgroundCheck"] = False
 DEFAULTS["p4DiffOptions"] = "u"
+
+# Remote Subversion (Komodo IDE's remotesvn extension,
+# koSvnRemoteFileChecker._ensurePrefsExist; svnremoteDiffOptions is
+# qtedit's). Its options dialog (remotesvn_options.xul) was a copy of
+# another extension's and set nothing of it: the page below has its prefs.
+REMOTE_SVN_URL = "chrome://remotesvn/content/remotesvn_options.xul"
+REMOTE_SVN_PREFS = {
+    "svnremoteEnabled": True, "svnremoteExecutable": "svn", "svnremoteBackgroundCheck": True,
+    "svnremoteBackgroundMinutes": 15, "svnremoteRecursive": False, "svnremoteDiffOptions": "",
+}
+DEFAULTS.update(REMOTE_SVN_PREFS)
 
 PREFS = sorted(set(DEFAULTS) - {"commit_message_history", "scc_commit_max_files", "scc_history_widget_limit"}
                | {"diffDisplayStyle"})
@@ -185,6 +197,103 @@ def system_node(name, executable_label, download_label, integration_label):
             ]),
         ]),
     ])
+
+
+def remote_svn_node():
+    """Preferences > Source Code Control > Remote Subversion."""
+    name = "svnremote"
+    return _el("window", {"id": "scc-svnremote-prefs-window", "orient": "vertical"}, [
+        _el("vbox", {"id": "scc-svnremote-prefs-vbox", "flex": "1", "class": "autoscroll"}, [
+            _el("groupbox", {"orient": "vertical"}, [
+                _el("checkbox", {"id": name + "Enabled", "pref": "true", "label": "Remote SVN Integration"}),
+                _el("description", {"id": "svnremoteDescription"},
+                    text="Subversion for files opened over SFTP or SCP: svn runs on the server, in the "
+                         "working copy there."),
+                _el("description", {"id": name + "NotFunctional", "style": "font-weight: bold;",
+                                    "collapsed": "true"}, text=""),
+                _el("hbox", {"align": "center"}, [
+                    _el("label", {"value": "SVN command on the server: "}),
+                    _el("textbox", {"id": name + "Executable", "pref": "true", "flex": "1"}),
+                ]),
+                _el("separator", {"class": "thin"}),
+                _el("checkbox", {"id": name + "BackgroundCheck", "pref": "true",
+                                 "label": "Check for status changes from outside of Komodo"}),
+                _el("vbox", {"style": "padding-left: 20px;"}, [
+                    _el("hbox", {"align": "center"}, [
+                        _el("label", {"value": "Check every "}),
+                        _el("textbox", {"id": name + "BackgroundMinutes", "pref": "true", "size": "3"}),
+                        _el("label", {"value": " minutes"}),
+                    ]),
+                    _el("checkbox", {"id": name + "Recursive", "pref": "true", "label": "Do recursive status checks"}),
+                ]),
+                _el("separator", {"class": "thin"}),
+                _el("hbox", {"align": "center"}, [
+                    _el("label", {"value": "Diff options"}),
+                    _el("textbox", {"id": name + "DiffOptions", "pref": "true", "flex": "1"}),
+                ]),
+            ]),
+        ]),
+    ])
+
+
+class RemoteSvnPanelScript(QObject):
+    """The Remote Subversion page: the controls follow the integration
+    and background check boxes; without SSH support (paramiko) it says
+    why the integration is off."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self._hooked = False
+
+    def e(self, element_id):
+        return self.panel.elements.get(element_id)
+
+    def loaded(self):
+        if not self._hooked:
+            self._hooked = True
+            for suffix in ("Enabled", "BackgroundCheck"):
+                box = self.e("svnremote" + suffix)
+                if box is not None:
+                    box.toggled.connect(lambda _on: self.update_enabled())
+        self.update_not_functional()
+        self.update_enabled()
+
+    @staticmethod
+    def is_functional():
+        from qtedit.scc_backends import base
+        backend = base.backend("svn_remote")
+        if backend is None:
+            from qtedit.scc_backends.svn_remote import SvnRemoteBackend
+            backend = SvnRemoteBackend()
+        return backend.is_functional, backend.reason_not_functional
+
+    def update_not_functional(self):
+        functional, reason = self.is_functional()
+        label = self.e("svnremoteNotFunctional")
+        enabled = self.e("svnremoteEnabled")
+        if enabled is not None:
+            enabled.setEnabled(functional)
+        if label is not None:
+            label.setVisible(not functional)
+            if not functional:
+                label.setText(f"Remote SVN integration has been disabled in Komodo because {reason}.")
+
+    def update_enabled(self):
+        enabled_box = self.e("svnremoteEnabled")
+        on = enabled_box is None or (enabled_box.isChecked() and enabled_box.isEnabled())
+        for suffix in ("Executable", "BackgroundCheck", "Recursive", "DiffOptions"):
+            widget = self.e("svnremote" + suffix)
+            if widget is not None:
+                widget.setEnabled(on)
+        background = self.e("svnremoteBackgroundCheck")
+        minutes = self.e("svnremoteBackgroundMinutes")
+        if minutes is not None:
+            minutes.setEnabled(on and (background is None or background.isChecked()))
+
+    def applied(self):
+        from qtedit.scc_ui.service import service
+        service().invalidate()
 
 
 class SystemPanelScript(QObject):
@@ -387,12 +496,16 @@ def register():
     entry = dict(PANEL_ENTRY)
     entry["children"] = [{"label": label, "id": f"scc{name.capitalize()}Item", "url": url}
                          for name, label, url, *_rest in SYSTEMS]
+    entry["children"].append({"label": "Remote Subversion", "id": "sccSvnremoteItem", "url": REMOTE_SVN_URL})
     prefs_panels.register_panel(entry, main_node(), after="serversItem")
     ui = prefs_panels.load_ui()
     for name, _label, url, executable_label, download_label, _download, integration in SYSTEMS:
         prefs_panels.REGISTERED_URLS.add(url)
         ui["panels"][url] = system_node(name, executable_label, download_label, integration)
         prefs_panels.PANEL_SCRIPTS[os.path.basename(url)] = SystemPanelScript
+    prefs_panels.REGISTERED_URLS.add(REMOTE_SVN_URL)
+    ui["panels"][REMOTE_SVN_URL] = remote_svn_node()
+    prefs_panels.PANEL_SCRIPTS[os.path.basename(REMOTE_SVN_URL)] = RemoteSvnPanelScript
     prefs_panels.SUPPORTED_PREFS.update(PREFS)
     prefs_panels.SUPPORTED_PREFS.update(name + suffix for name, *_r in SYSTEMS
                                         for suffix in ("Enabled", "Executable", "BackgroundCheck",

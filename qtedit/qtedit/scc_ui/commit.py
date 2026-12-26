@@ -18,7 +18,6 @@ Komodo bugs not copied:
   (it needs --allow-empty-message).
 """
 
-import os
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont
@@ -259,7 +258,7 @@ class CommitView(QWidget):
         self.selection.blockSignals(False)
 
     def _add_file(self, entry):
-        item = QListWidgetItem(entry.relative_path or os.path.basename(entry.path))
+        item = QListWidgetItem(entry.relative_path or base.path_basename(entry.path))
         item.setData(PATH_ROLE, entry.path)
         item.setData(KIND_ROLE, "file")
         item.setToolTip(f"{entry.label}: {entry.path}")
@@ -287,7 +286,7 @@ class CommitView(QWidget):
 
         def done(result, error):
             if self.backend is backend and request == self._diff_request:
-                self.load_diff(result if error is None else error_text(error), os.path.dirname(entry.path))
+                self.load_diff(result if error is None else error_text(error), base.path_dirname(entry.path))
         run_async(lambda _o: backend.diff([entry.path], "", ""), done, backend)
 
     def load_diff(self, diff, cwd=None):

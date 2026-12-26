@@ -18,13 +18,16 @@ also clears the backends' caches) and in the background, every
 <name>BackgroundMinutes for the systems whose <name>BackgroundCheck is
 on.
 
+Remote files (sftp:// and scp:// URIs) are checked by the backends that
+work on them (remote Subversion, svn_remote.py); their cache keys are
+the URIs, normalized but not case folded.
+
 Komodo bugs not copied: an untracked folder of a checkout counted as
 under version control; a conflicted file that was also edited showed
 the edit color.
 """
 
 import logging
-import os
 import queue
 import threading
 import time
@@ -41,7 +44,16 @@ MAX_DIRECTORIES = 2000
 
 
 def norm(path):
-    return os.path.normcase(os.path.normpath(path))
+    """The cache key of a path (a remote URI keeps its case)."""
+    return base.path_key(path)
+
+
+def _dirname(path):
+    return base.path_dirname(path)
+
+
+def _isdir(path):
+    return bool(base.path_isdir(path))
 
 
 def active_backends():
@@ -158,16 +170,16 @@ class StatusService(QObject):
             directory = self._dirs.get(p)
             if directory is not None:
                 return self._dir_info(directory)
-            parent = self._dirs.get(os.path.dirname(p))
+            parent = self._dirs.get(_dirname(p))
         if parent is not None:
             if parent.name is None:
                 return None
-            if request and os.path.isdir(path):
+            if request and _isdir(path):
                 # A folder's own record says whether it is controlled.
                 self.request(path)
             return base.base_scc_info(sccDirType=parent.name)
         if request:
-            self.request(path if os.path.isdir(path) else os.path.dirname(path))
+            self.request(path if _isdir(path) else _dirname(path))
         return None
 
     def cached_info(self, path):
@@ -181,9 +193,9 @@ class StatusService(QObject):
             info = self._infos.get(p)
             if info is not None:
                 return info
-            known = os.path.dirname(p) in self._dirs
+            known = _dirname(p) in self._dirs
         if not known:
-            self.request(os.path.dirname(path))
+            self.request(_dirname(path))
         return None
 
     @staticmethod
@@ -212,14 +224,14 @@ class StatusService(QObject):
             return None
         p = norm(path)
         with self._lock:
-            directory = self._dirs.get(p) or self._dirs.get(os.path.dirname(p))
+            directory = self._dirs.get(p) or self._dirs.get(_dirname(p))
         return directory.root if directory is not None else None
 
     def known(self, path):
         """Whether the directory (of a file) was checked."""
         p = norm(path)
         with self._lock:
-            return p in self._dirs or os.path.dirname(p) in self._dirs
+            return p in self._dirs or _dirname(p) in self._dirs
 
     def is_idle(self):
         with self._lock:
@@ -262,7 +274,7 @@ class StatusService(QObject):
             return
         r = norm(root)
         with self._lock:
-            below = [d for d in self._dirs if d == r or d.startswith(r.rstrip(os.sep) + os.sep)]
+            below = [d for d in self._dirs if base.path_under(d, r)]
         if r not in below:
             below.append(root)
         self.refresh(below, forced)
@@ -278,8 +290,9 @@ class StatusService(QObject):
 
     def activation_check(self):
         """The window became active: the known directories again, for the
-        systems with background checking (Komodo's on-focus check)."""
-        self._recheck(lambda backend, age: backend.background_check)
+        systems with background checking (Komodo's on-focus check; not
+        for remote Subversion, whose checker left it out)."""
+        self._recheck(lambda backend, age: backend.background_check and backend.check_on_activation)
 
     def background_check(self):
         """Every minute: what is older than its system's
@@ -333,6 +346,8 @@ class StatusService(QObject):
         """KoSCCChecker.updateSCCInfo for one directory (worker thread)."""
         best = None
         for backend in active_backends():
+            if not backend.handles(directory):
+                continue
             try:
                 root = backend.get_root(directory)
             except Exception:
@@ -350,7 +365,7 @@ class StatusService(QObject):
                 status = {}
         d = norm(directory)
         with self._lock:
-            for key in [k for k in self._infos if os.path.dirname(k) == d or k == d]:
+            for key in [k for k in self._infos if _dirname(k) == d or k == d]:
                 del self._infos[key]
             if best is None:
                 self._dirs[d] = _Directory(time.monotonic(), None, None)

@@ -19,6 +19,7 @@ stopped from another thread with ``abort()``.
 """
 
 import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -145,6 +146,87 @@ def local_path(location):
     return location
 
 
+# Remote paths (sftp://site/path URIs, the files of remotefiles.py): the
+# path helpers below take local paths and such URIs alike.
+
+def is_remote(path):
+    from qtedit import remotefiles
+    return remotefiles.is_remote(path)
+
+
+def split_remote(uri):
+    """(scheme://site, path on the server) of a remote URI ("/" for
+    none); the path is unquoted."""
+    from qtedit import remotefiles
+    site = remotefiles.server_of(uri)
+    if site is None:
+        return None, None
+    return site, unquote(uri[len(site):]) or "/"
+
+
+def remote_uri(site, path):
+    """The URI of a path on the server of site (scheme://site)."""
+    from urllib.parse import quote
+    return site + "/" + quote(path.lstrip("/"), safe="/~")
+
+
+def path_norm(path):
+    """os.path.normpath; a remote URI loses its trailing slash."""
+    if is_remote(path):
+        site, rest = split_remote(path)
+        rest = posixpath.normpath(rest) if rest else "/"
+        if rest.startswith("//"):
+            rest = "/" + rest.lstrip("/")
+        return remote_uri(site, rest)
+    return os.path.normpath(path)
+
+
+def path_key(path):
+    """The key of a path in caches: normcase'd and normalized (a remote
+    URI as path_norm has it)."""
+    if is_remote(path):
+        return path_norm(path)
+    return os.path.normcase(os.path.normpath(path))
+
+
+def path_dirname(path):
+    if is_remote(path):
+        site, rest = split_remote(path_norm(path))
+        return remote_uri(site, posixpath.dirname(rest) or "/")
+    return os.path.dirname(path)
+
+
+def path_basename(path):
+    if is_remote(path):
+        return posixpath.basename(split_remote(path_norm(path))[1])
+    return os.path.basename(path)
+
+
+def path_join(directory, *names):
+    if is_remote(directory):
+        site, rest = split_remote(directory)
+        return path_norm(remote_uri(site, posixpath.join(rest, *[n.replace(os.sep, "/") for n in names])))
+    return os.path.join(directory, *names)
+
+
+def path_isdir(path):
+    """Whether the path is a folder: for a remote URI only from what was
+    listed already (None when that does not say)."""
+    if is_remote(path):
+        from qtedit import remotefiles
+        return remotefiles.service().cached_is_dir(path)
+    return os.path.isdir(path)
+
+
+def path_under(path, directory):
+    """Whether path is directory or inside it."""
+    if is_remote(path) != is_remote(directory):
+        return False
+    path, directory = path_key(path), path_key(directory)
+    sep = "/" if is_remote(path) else os.sep
+    return path == directory or path.startswith(directory.rstrip(sep) + sep)
+
+
 def common_base(paths):
     """getCommonBaseAndRelativePathsFromURIs: (base directory, paths
     relative to it). A single directory is its own base."""
@@ -205,6 +287,15 @@ class SCCBackend:
     # Komodo's file status ranking weight (higher wins when two checkers
     # claim a file).
     ranking_weight = 0
+    # The prefs' prefix (<prefix>Enabled, <prefix>Executable, ...): the
+    # name unless set.
+    pref_prefix = None
+    # Whether the backend works on remote files (sftp:// and scp:// URIs)
+    # instead of local paths.
+    remote = False
+    # Whether the window becoming active checks its directories again
+    # (Komodo's REASON_ONFOCUS_CHECK).
+    check_on_activation = True
 
     def __init__(self, prefs=None):
         """prefs: a callable returning the global PrefSet (so pref changes
@@ -223,9 +314,18 @@ class SCCBackend:
         from qtedit.prefs import get_global_prefs
         return get_global_prefs()
 
+    @property
+    def prefix(self):
+        return self.pref_prefix or self.name
+
     def pref(self, suffix, default=None):
         """The backend's own pref, e.g. pref("Executable") -> gitExecutable."""
-        return self.prefs.get(self.name + suffix, default)
+        return self.prefs.get(self.prefix + suffix, default)
+
+    def handles(self, path):
+        """Whether the path is of the kind this backend works on (local,
+        or remote for a remote backend); not whether it is controlled."""
+        return bool(path) and is_remote(path) == self.remote
 
     @property
     def enabled(self):
@@ -282,8 +382,7 @@ class SCCBackend:
         if name == "supports_command":
             return "Yes" if data in self.supported_commands else ""
         if name == "external_diff":
-            return "1" if self.pref("_uses_externaldiff", False) or self.prefs.get(
-                self.name + "_uses_externaldiff", False) else ""
+            return "1" if self.pref("_uses_externaldiff", False) else ""
         if name == "cmdline_arg_for_diff_revision":
             return str(data)
         if name == "supports_checkout_url":
@@ -539,10 +638,12 @@ def backend_for_path(path, only_enabled=True) -> Optional[SCCBackend]:
     for candidate in _registry.backends:
         if only_enabled and not candidate.enabled:
             continue
+        if not candidate.handles(path):
+            continue
         root = candidate.get_root(path)
         if root is None:
             continue
-        depth = len(os.path.normpath(root))
+        depth = len(path_norm(root))
         if depth > best_depth:
             best, best_depth = candidate, depth
     return best

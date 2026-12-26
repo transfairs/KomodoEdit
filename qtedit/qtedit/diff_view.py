@@ -108,7 +108,11 @@ def file_pos_from_diff_pos(lines, diff_line, diff_col):
 
 def resolve_path(path, cwd=None):
     """An existing local file for a path in a diff: as is, below cwd, or
-    with leading parts stripped (git's a/ and b/, patch -p)."""
+    with leading parts stripped (git's a/ and b/, patch -p). A remote
+    file's URI (remote Subversion's Index: lines) is kept as it is."""
+    from qtedit import remotefiles
+    if remotefiles.is_remote(path):
+        return path
     if os.path.isabs(path):
         return path if os.path.exists(path) else None
     if cwd:

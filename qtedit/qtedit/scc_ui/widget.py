@@ -6,11 +6,10 @@ repository. It reloads when shown, when the Places directory or the
 current file changes and after SCC commands.
 """
 
-import os
-
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QStackedWidget, QTabWidget, QVBoxLayout, QWidget
 
+from qtedit.scc_backends import base
 from qtedit.scc_ui import common
 from qtedit.scc_ui.commit import CommitView
 from qtedit.scc_ui.history import HistoryView
@@ -127,9 +126,7 @@ class VersionControlWidget(QWidget):
     def status_changed(self, directories):
         """file_status: something below the root changed."""
         root = self.current_root
-        if root and any(d == os.path.normcase(os.path.normpath(root))
-                        or d.startswith(os.path.normcase(os.path.normpath(root)).rstrip(os.sep) + os.sep)
-                        for d in directories):
+        if root and any(base.path_under(d, root) for d in directories):
             if self.shown() and TABS[self.tabs.currentIndex()] == "commit":
                 self.commit.reload()
         elif root is None and self.shown():

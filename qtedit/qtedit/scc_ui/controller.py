@@ -15,6 +15,10 @@ qtedit's own git tools (Blame, Branches, Resolve Conflicts, Abort
 Merge, scc.py) follow Komodo's items in the File menu's Source Code
 Control submenu.
 
+Remote files (sftp:// and scp:// URIs) take part when a backend works on
+them (remote Subversion, scc_backends/svn_remote.py): as the current
+file, the Places folder and in the Places menu.
+
 Komodo bugs not copied:
 - Pull with Rebase pulled without rebasing;
 - the web service: Bitbucket remotes made bitbucket.com links, ssh://
@@ -204,17 +208,29 @@ def is_local(path):
     return bool(path) and not remotefiles.is_remote(path)
 
 
+def remote_handled(path):
+    """A remote file an active backend works on (remote Subversion)."""
+    if not path or not remotefiles.is_remote(path):
+        return False
+    # Only the remote backends are looked at (this runs as rows are painted).
+    return any(b.remote and b.handles(path) and b.enabled and b.is_functional for b in base.backends())
+
+
+def usable(path):
+    """A local path, or a remote one a backend works on."""
+    return is_local(path) or remote_handled(path)
+
+
 def under(path, directory):
     """Whether path is directory or inside it."""
-    path, directory = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(directory))
-    return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
+    return base.path_under(path, directory)
 
 
 def diff_options(backend):
     """_getDiffOptions: p4 only uses its options for Komodo's own diff."""
     prefs = common.prefs()
     if backend.name != "p4" or prefs.get("p4_diff_type", "komododiff") == "komododiff":
-        return prefs.get(backend.name + "DiffOptions", "") or ""
+        return prefs.get(backend.prefix + "DiffOptions", "") or ""
     return ""
 
 
@@ -274,7 +290,7 @@ def places_status(info, backend, is_folder):
         status["revert"] = has_scc and (need_sync or action != "")
         status["commit"] = has_scc and action != "" and (not need_sync or action == "delete")
     else:
-        folders_in_repository = name in ("cvs", "svn")
+        folders_in_repository = name in ("cvs", "svn", "svn_remote")
         foldercmd_ok = True if folders_in_repository else can_scc
         status["add"] = can_scc and not has_scc and folders_in_repository and supports("add")
         for command in ("update", "pull", "pullRebase", "push"):
@@ -282,6 +298,7 @@ def places_status(info, backend, is_folder):
         for command in ("diff", "revert", "commit"):
             status[command] = foldercmd_ok and has_scc
         # Komodo's dummy service made these false outside a checkout.
+        # (A checkout goes to a local folder.)
         status["checkout"] = (backend is None and any(
             b.get_value("supports_command", "checkout") == "Yes" for b in active_backends())) or supports("checkout")
         status["clone"] = not has_scc and any(
@@ -316,11 +333,13 @@ class SCCController(QObject):
     def current_file(self):
         editor = self.window._editor()
         path = getattr(editor, "filepath", None) if editor is not None else None
-        return path if is_local(path) else None
+        return path if usable(path) else None
 
     def place(self):
         places = getattr(self.window, "_places", None)
         path = places.place() if places is not None else None
+        if remote_handled(path):
+            return path
         return path if is_local(path) and os.path.isdir(path) else None
 
     def context_path(self):
@@ -424,7 +443,7 @@ class SCCController(QObject):
         for path in paths:
             info = self.service.info(path)
             name = scc_type(info)
-            if os.path.isdir(path) and not name:
+            if base.path_isdir(path) and not name:
                 # Folders lag behind in the status: the current system.
                 current = self.current_backend()
                 name = current.name if current is not None else ""
@@ -556,12 +575,12 @@ class SCCController(QObject):
     def handle_changes(self, text, paths):
         """_handleChanges: files an update added or removed, for the
         current project, and the merge conflicts to open."""
-        base_dir = paths[0] if paths and os.path.isdir(paths[0]) else os.path.dirname(paths[0]) if paths else ""
+        base_dir = paths[0] if paths and base.path_isdir(paths[0]) else base.path_dirname(paths[0]) if paths else ""
         conflicts, removed, added = [], [], []
         project = getattr(self.window, "_project", None)
         from qtedit.projects import model as project_model
         for match in CHANGES_PATTERN.finditer(text):
-            path = os.path.join(base_dir, match.group(3))
+            path = base.path_join(base_dir, match.group(3))
             if match.group(1) == "C":
                 conflicts.append(path)
             elif match.group(1) == "D":
@@ -619,10 +638,12 @@ class SCCController(QObject):
             options += " " + additional_options
         external = backend.get_value("external_diff", "")
         if len(paths) == 1:
-            cwd = paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0])
+            cwd = paths[0] if base.path_isdir(paths[0]) else base.path_dirname(paths[0])
+        elif all(is_local(p) for p in paths):
+            cwd = base.common_base(paths)[0] or None
         else:
-            cwd = base.common_base(paths) or None
-        title = f"{backend.name} diff: " + ", ".join(os.path.basename(p.rstrip(os.sep)) for p in paths)
+            cwd = base.path_dirname(paths[0])
+        title = f"{backend.name} diff: " + ", ".join(base.path_basename(base.path_norm(p)) for p in paths)
 
         def done(result, error):
             try:
@@ -666,16 +687,17 @@ class SCCController(QObject):
             names = set()
             folders = []
             for path in paths:
-                directory = os.path.dirname(path)
+                directory = base.path_dirname(path)
                 chain = []
                 backend = None
                 for _depth in range(4):
-                    backend = next((b for b in active_backends() if b.get_root(directory)), None)
+                    backend = next((b for b in active_backends() if b.handles(directory) and b.get_root(directory)),
+                                   None)
                     if backend is not None and self._controlled(backend, directory):
                         break
                     chain.append(directory)
                     backend = None
-                    directory = os.path.dirname(directory)
+                    directory = base.path_dirname(directory)
                 if backend is None:
                     raise base.SCCError("Failed: No parent directory is under SCC control")
                 names.add(backend.name)
@@ -713,7 +735,9 @@ class SCCController(QObject):
         """Whether the directory itself is known to its system (not
         untracked)."""
         try:
-            info = backend.file_status(directory).get(os.path.normpath(directory))
+            status = backend.file_status(directory)
+            key = base.path_key(directory)
+            info = next((v for k, v in status.items() if base.path_key(k) == key), None)
         except Exception:
             return False
         return info is None or bool(info.get("sccType"))
@@ -762,10 +786,12 @@ class SCCController(QObject):
         """Komodo's "SCC" event: the status of what a command touched."""
         directories = set()
         for path in paths:
-            if os.path.isdir(path):
+            is_dir = base.path_isdir(path)
+            if is_dir or (is_dir is None and remotefiles.is_remote(path)):
+                # (A remote path may be a folder: both then.)
                 self.service.refresh_below(path)
-            else:
-                directories.add(os.path.dirname(path))
+            if not is_dir:
+                directories.add(base.path_dirname(path))
         if directories:
             self.service.refresh(sorted(directories), forced=False)
         self._web_services.clear()
@@ -777,7 +803,7 @@ class SCCController(QObject):
         (Revert Changes, which says so) modified ones too."""
         for editor in self.window._all_code_editors():
             path = getattr(editor, "filepath", None)
-            if not is_local(path) or not os.path.isfile(path):
+            if not usable(path) or (is_local(path) and not os.path.isfile(path)):
                 continue
             if not any(under(path, p) for p in paths):
                 continue
@@ -849,8 +875,8 @@ class SCCController(QObject):
         file = self.current_file()
         place = self.place()
         relevant = [d for d in directories
-                    if (file and os.path.normcase(os.path.dirname(file)) == d)
-                    or (place and os.path.normcase(os.path.normpath(place)) == d)]
+                    if (file and base.path_key(base.path_dirname(file)) == d)
+                    or (place and base.path_key(place) == d)]
         root = self._count_root
         if relevant or (root and any(under(d, root) for d in directories)):
             self.schedule_update()
@@ -968,7 +994,7 @@ class SCCController(QObject):
                               parent=self.window)
                 return
             self.window.check_disk_files()
-            root = self.service.root_for(path) or os.path.dirname(path)
+            root = self.service.root_for(path) or base.path_dirname(path)
             self.status_changed([root])
             self._refresh_blames()
             self.update_statusbar()
@@ -982,16 +1008,20 @@ class SCCController(QObject):
         sub = menu.addMenu("Source Code Control")
         sub.setObjectName("placesContextMenu_sccMenu")
         overall = {}
-        enabled = bool(paths) and all(is_local(p) for p in paths) and bool(active_backends())
+        enabled = bool(paths) and all(usable(p) for p in paths) and bool(active_backends())
+        remote = any(remotefiles.is_remote(p) for p in paths)
         kinds = {}
         if enabled:
             for path in paths:
-                is_folder = os.path.isdir(path)
+                is_folder = bool(base.path_isdir(path))
                 kinds[path] = is_folder
                 info = self.service.info(path)
                 backend = self.service.backend_for(path)
                 for key, on in places_status(info, backend, is_folder).items():
                     overall[key] = overall.get(key, False) or bool(on)
+            if remote:
+                # A checkout or clone goes to a local folder.
+                overall["checkout"] = overall["clone"] = False
         for entry in PLACES_ITEMS:
             if entry is None:
                 sub.addSeparator()

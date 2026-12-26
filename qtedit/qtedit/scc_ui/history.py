@@ -11,7 +11,6 @@ web service (GitHub, Bitbucket) when there is one. The pane's tabs
 show the last scc_history_widget_limit revisions unless filtered.
 """
 
-import os
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction, QGuiApplication
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QLabel, 
                                QVBoxLayout, QWidget)
 
 from qtedit import dialogs
+from qtedit.scc_backends import base
 from qtedit.scc_ui import common
 from qtedit.scc_ui.service import error_text, run_async
 
@@ -264,9 +264,9 @@ class HistoryView(QWidget):
                 self.tree.topLevelItem(0).setSelected(True)
                 self.tree.setCurrentItem(self.tree.topLevelItem(0))
         if self.local_revision == "?":
-            title = "History for " + os.path.basename(path.rstrip(os.sep))
+            title = "History for " + base.path_basename(base.path_norm(path))
         else:
-            title = os.path.basename(path.rstrip(os.sep)) + " : local revision is " + self.local_revision
+            title = base.path_basename(base.path_norm(path)) + " : local revision is " + self.local_revision
         self.title = title
         if not self.embedded:
             self.window().setWindowTitle(title)
@@ -358,7 +358,7 @@ class HistoryView(QWidget):
             # Only the diff asked for last (a click while one loads).
             if backend is self.backend and request == self._diff_request:
                 self.diff_pane.load_diff(result if error is None else error_text(error),
-                                         filepath if os.path.isdir(filepath or "") else os.path.dirname(filepath))
+                                         filepath if base.path_isdir(filepath or "") else base.path_dirname(filepath))
         if diff_to_local:
             return run_async(lambda _o: backend.diff([path1], options, ""), done, backend)
         return run_async(lambda _o: backend.diff_revisions(path1, version1, path2, version2, filepath, options, ""),

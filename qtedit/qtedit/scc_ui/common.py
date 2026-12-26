@@ -23,7 +23,10 @@ LOG_SEPARATOR = "\n" + "-" * 67 + "\n"
 
 
 def display_path(path):
-    return os.path.normpath(path) if path else ""
+    if not path:
+        return ""
+    from qtedit import remotefiles
+    return path if remotefiles.is_remote(path) else os.path.normpath(path)
 
 
 def prefs():
