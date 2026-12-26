@@ -2,6 +2,8 @@
 State Tool, its subcommands, the project's scripts (for run) and secrets
 (for secrets get and set).
 
+The binary and the State Tool's environment come from qtedit/state/
+(Komodo IDE's modules/state tool.js, which this scope used too).
 The State Tool's own login (`state auth`) is used: Komodo passed the API
 and private keys of its ActiveState Platform account and its own
 ACTIVESTATE_CLI_CONFIGDIR, which qtedit has no account for.
@@ -28,26 +30,22 @@ import json
 
 from qtedit import shell_scope
 from qtedit.shell_scope import common
+from qtedit.state import tool
 
-PREF = "statetoolDefaultbinary"
-VERBOSE_PREF = "state.verbose"
+PREF = tool.PREF
+VERBOSE_PREF = tool.VERBOSE_PREF
 
 
 def state(window=None):
+    """The State Tool's binary (qtedit/state/tool.py's pref), the current
+    file's or project's setting first."""
     window = window or shell_scope.active_window()
     return shell_scope.project_pref(window, PREF, "") or common.tool(window, PREF, "state")
 
 
 def env():
     """getEnv without credentials: never "already activated"."""
-    result = {"ACTIVESTATE_ACTIVATED": "", "ACTIVESTATE_ACTIVATED_ID": ""}
-    try:
-        from qtedit.prefs import get_global_prefs
-        if get_global_prefs().get(VERBOSE_PREF, False):
-            result["VERBOSE"] = "true"
-    except Exception:  # no prefs yet (tests, early start): not verbose
-        pass
-    return result
+    return tool.env_overrides()
 
 
 def items_from(text):

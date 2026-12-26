@@ -224,3 +224,4 @@ binding cmd_SCCrevert Ctrl+K V
 binding cmd_SCCcheckout Ctrl+K K
 binding cmd_SCChistory Alt+Shift+C
 binding cmd_SCCupdate Meta+T
+binding cmd_openProjectwizard Meta+Shift+N

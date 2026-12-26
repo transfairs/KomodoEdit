@@ -265,3 +265,4 @@ binding cmd_SCCrevert Ctrl+K V
 binding cmd_SCCupdate Ctrl+K U
 binding cmd_SCCcheckout Ctrl+K K
 binding cmd_SCCcommit Alt+Meta+3
+binding cmd_openProjectwizard Meta+Shift+N

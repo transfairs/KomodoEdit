@@ -202,6 +202,13 @@ _SCC = {
 IDE_BINDINGS = {name: list(_SCC.get(name, [])) for name in _SCC}
 IDE_BINDINGS["Default.p.kkf"].insert(0, "binding cmd_historicPaste Ctrl+Shift+V")
 IDE_BINDINGS["Mac.p.kkf"].insert(0, "binding cmd_historicPaste Meta+Shift+V")
+# Komodo IDE's project wizard took cmd_newProject's keys (a later binding
+# replaces the one it collides with).
+for _name, _keys in (("Default.p.kkf", "Ctrl+Alt+N"), ("VSCode.p.kkf", "Ctrl+Alt+N"), ("Mac.p.kkf", "Meta+Ctrl+N"),
+                     ("VSCode-mac.p.kkf", "Meta+Ctrl+N"), ("Atom-mac.p.kkf", "Meta+Shift+N"),
+                     ("Eclipse-mac.p.kkf", "Meta+Shift+N"), ("IntelliJ-mac.p.kkf", "Meta+Shift+N"),
+                     ("Legacy-mac.p.kkf", "Meta+Shift+N"), ("Sublime-mac.p.kkf", "Meta+Shift+N")):
+    IDE_BINDINGS.setdefault(_name, []).append("binding cmd_openProjectwizard " + _keys)
 # Komodo's PLATFORM values
 PLATFORMS = {"linux": "linux", "win": "win", "darwin": "darwin"}
 

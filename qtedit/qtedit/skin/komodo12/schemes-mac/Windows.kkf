@@ -237,3 +237,4 @@ binding cmd_SCCupdate Ctrl+K U
 binding cmd_SCCadd_File Ctrl+K A
 binding cmd_SCCcommit Ctrl+K C
 binding cmd_SCCcheckout Ctrl+K K
+binding cmd_openProjectwizard Ctrl+Alt+N

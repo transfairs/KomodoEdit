@@ -7,6 +7,10 @@ empty value removes the variable and $NAME / $(NAME) refer to the
 variables so far (KoEnvironUtils.MergeEnvironmentStrings). Without
 overrides, /usr/local/bin is appended to PATH on Linux and macOS
 (userEnvironmentAllowImplicitPATHAdditions, Komodo bug 80656).
+
+On top come the variables of an activated State Tool runtime (Komodo
+IDE's modules/state: `state activate` for a project or place with an
+activestate.yaml), set by qtedit/state/ with set_activated_environment.
 """
 import os
 import re
@@ -39,6 +43,21 @@ def _startup_environment(environ):
 
 
 STARTUP_ENVIRONMENT = _startup_environment(os.environ)
+
+
+# The activated State Tool runtime's variables (qtedit/state/).
+_ACTIVATED = {}
+
+
+def set_activated_environment(env):
+    """The variables of the activated State Tool runtime, for every
+    process qtedit starts; None or {} when none is active."""
+    _ACTIVATED.clear()
+    _ACTIVATED.update({normalize_name(k): str(v) for k, v in (env or {}).items() if k})
+
+
+def activated_environment():
+    return dict(_ACTIVATED)
 
 
 def normalize_name(name):
@@ -101,6 +120,9 @@ def user_environment(prefs=None, startup=None):
         # Komodo checks the merged environment, not the override lines: any
         # override with a PATH left counts as a PATH override.
         have_path_override = "PATH" in env
+    if _ACTIVATED:
+        env.update(_ACTIVATED)
+        have_path_override = have_path_override or "PATH" in _ACTIVATED
     platform = "linux" if sys.platform.startswith("linux") else sys.platform
     additions = _IMPLICIT_PATH_ADDITIONS.get(platform, [])
     if (additions and not have_path_override

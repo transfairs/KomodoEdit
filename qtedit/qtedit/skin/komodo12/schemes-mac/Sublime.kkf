@@ -276,3 +276,5 @@ binding cmd_dmgRun F7
 #binding cmd_stopMacroMode Ctrl+K )
 #binding cmd_executeLastMacro Ctrl+K _
 #binding cmd_startMacroMode Ctrl+K (
+# Komodo IDE
+binding cmd_openProjectwizard Meta+Shift+N

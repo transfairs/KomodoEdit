@@ -71,6 +71,8 @@ from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
+from qtedit import projectwizard
+from qtedit import state as state_tool_module
 from qtedit.formatters import view as formatters
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
@@ -332,6 +334,8 @@ class MainWindow(QMainWindow):
         scc_ui.ensure_registered()
         scc_ui.warn_at_startup(self)
         shell_scope.ensure_registered()
+        projectwizard.ensure_registered()
+        state_tool_module.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -697,10 +701,12 @@ class MainWindow(QMainWindow):
             formatters.CODE_MENU_ID: self._fill_format_menu,
             formatters.CONTEXT_MENU_ID: self._fill_format_menu,
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), formatters.insert_menu(profiler.insert_menu(refactoring.insert_menu(
-                                     publishing.insert_menu(ishell.insert_menu(httpinspector.insert_menu(
-                                         rxx.insert_menu(scc_controller.insert_menu(load_menus())))))))),
-                                 extra_menus=[("View", debugger_controller.MENU)])
+        menu_nodes = scc_controller.insert_menu(load_menus())
+        for insert in (rxx.insert_menu, httpinspector.insert_menu, ishell.insert_menu, publishing.insert_menu,
+                       refactoring.insert_menu, profiler.insert_menu, formatters.insert_menu,
+                       projectwizard.insert_menu):
+            menu_nodes = insert(menu_nodes)
+        self._menu_builder.build(self.menuBar(), menu_nodes, extra_menus=[("View", debugger_controller.MENU)])
         # scc.css .scc-menu: the disabled items of File > Source Code
         # Control are hidden.
         scc_menu = self.menuBar().findChild(QMenu, scc_controller.MENU_ID)
@@ -1150,6 +1156,8 @@ class MainWindow(QMainWindow):
             "cmd_openProject": Command(self.open_project),
             "cmd_openProjectNewWindow": Command(self._open_project_new_window),
             "cmd_newProject": Command(self.new_project),
+            # Komodo IDE's project wizard (modules/projectwizard).
+            projectwizard.COMMAND: Command(lambda: projectwizard.open_wizard(self)),
             "createKoLangExtProject": Command(self._create_ext_gen_project),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
             "cmd_closeAllProjects": Command(self.close_all_projects, enabled=has_project),
@@ -2600,6 +2608,15 @@ class MainWindow(QMainWindow):
             self.check_disk_files()
             self.source_control().refresh_blames()
 
+    def state_tool(self):
+        """This window's StateTool (state/controller.py): Komodo IDE's
+        State Tool integration (runtime activation, the State Tool button,
+        scripts, secrets)."""
+        if getattr(self, "_state_tool", None) is None:
+            from qtedit.state.controller import StateTool
+            self._state_tool = StateTool(self)
+        return self._state_tool
+
     def scc_ui(self):
         """This window's SCCController (scc_ui/controller.py): Komodo
         IDE's source code control commands, menus and dialogs."""
@@ -2938,7 +2955,8 @@ class MainWindow(QMainWindow):
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
         self._places.place_changed.connect(lambda _place: (self._watch_repository(),
-                                                           self.scc_ui().schedule_update()))
+                                                           self.scc_ui().schedule_update(),
+                                                           self.state_tool().refresh()))
         self._places.filter_model.status_provider = lambda path: self.publishing().status_mark(path)
         self._places.filter_model.scc_color_provider = self.scc_color
         self._places.tree.files_dropped.connect(self.places_drop)
@@ -4110,6 +4128,7 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         self._watch_repository()
         self.scc_ui().schedule_update()
+        self.state_tool().refresh()
 
     def close_all_projects(self):
         """cmd_closeAllProjects; False if one was not closed."""
@@ -4196,6 +4215,8 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         self._watch_repository()
         self.scc_ui().schedule_update()
+        # modules/state: project_opened activates the project's runtime.
+        self.state_tool().project_opened()
         if restore:
             self._restore_session()
 
@@ -4335,6 +4356,8 @@ class MainWindow(QMainWindow):
                         return False
                     for editor in editors:
                         self._close_tab(self.tabs.indexOf(editor), offer_to_save=False)
+        if project is self._project:
+            self.state_tool().project_closing(project)
         self._projects.remove(project)
         mru.add(get_global_prefs(), mru.PROJECT_LIST, os.path.abspath(project.path))
         if project is self._project:
@@ -4344,6 +4367,8 @@ class MainWindow(QMainWindow):
         self._refresh_toolbox()
         self._watch_repository()
         self.scc_ui().schedule_update()
+        if not closing_window:
+            self.state_tool().refresh()
         return True
 
     def _show_project_context_menu(self, pos):
@@ -6187,6 +6212,7 @@ class MainWindow(QMainWindow):
             index = self.tabs.indexOf(editor)
         if self._ui_started():
             addons.manager().emit("view_opened", self, editor)
+        self.state_tool().view_opened(editor)
         return index
 
     def _ui_started(self):
@@ -7229,6 +7255,7 @@ class MainWindow(QMainWindow):
                   and get_global_prefs().get("select_most_recent_buffer_on_buffer_close") else None)
         if self._ui_started() and not isinstance(widget, QuickStartView):
             addons.manager().emit("view_closed", self, widget)
+        self.state_tool().view_closed(widget)
         if widget.filepath and not self._doc_peers(widget):
             # Closed without saving: the changes are discarded.
             autosave.remove(widget.filepath)
