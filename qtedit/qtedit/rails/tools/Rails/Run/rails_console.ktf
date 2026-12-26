@@ -1,0 +1,20 @@
+// komodo tool: rails console
+// ==========================
+// async: 0
+// icon: chrome://famfamfamsilk/skin/icons/application_osx_terminal.png
+// language: JavaScript
+// rank: 100
+// trigger: trigger_postopen
+// trigger_enabled: 0
+// type: macro
+// version: 1.0.13
+// ==========================
+(function() {
+    // The console in a console window of its own (with Rails 1 on macOS,
+    // script/console with the Ruby installation's irb).
+    try {
+        ko.extensions.rails.launchRailsConsole(window);
+    } catch(ex) {
+        alert(ex + "\n");
+    }
+})();

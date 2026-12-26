@@ -72,7 +72,7 @@ from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
 from qtedit import projectwizard
-from qtedit import perldevkit, tcldevkit
+from qtedit import perldevkit, rails, tcldevkit
 import qtedit.tutorials as tutorials
 from qtedit.tutorials import data_files as tutorial_files
 from qtedit import state as state_tool_module
@@ -323,6 +323,7 @@ class MainWindow(QMainWindow):
         # the toolbar is built.
         perldevkit.ensure_registered()
         tcldevkit.ensure_registered()
+        rails.ensure_registered()
         self._build_menu()
         self._build_places(project_dir)
         self._build_dbexplorer()
@@ -713,7 +714,7 @@ class MainWindow(QMainWindow):
         for insert in (rxx.insert_menu, httpinspector.insert_menu, ishell.insert_menu, publishing.insert_menu,
                        refactoring.insert_menu, profiler.insert_menu, formatters.insert_menu,
                        projectwizard.insert_menu, tutorials.insert_menu, perldevkit.insert_menu,
-                       tcldevkit.insert_menu):
+                       tcldevkit.insert_menu, rails.insert_menu):
             menu_nodes = insert(menu_nodes)
         self._menu_builder.build(self.menuBar(), menu_nodes, extra_menus=[("View", debugger_controller.MENU)])
         # scc.css .scc-menu: the disabled items of File > Source Code
@@ -1170,6 +1171,8 @@ class MainWindow(QMainWindow):
             # Komodo IDE's project wizard (modules/projectwizard).
             projectwizard.COMMAND: Command(lambda: projectwizard.open_wizard(self)),
             "createKoLangExtProject": Command(self._create_ext_gen_project),
+            # Komodo IDE's Rails module (rails/)
+            **rails.commands(self),
             "cmd_closeProject": Command(self.close_project, enabled=has_project),
             "cmd_closeAllProjects": Command(self.close_all_projects, enabled=has_project),
             "cmd_saveProject": Command(self._save_project, enabled=self._project_dirty),
@@ -2697,6 +2700,10 @@ class MainWindow(QMainWindow):
         if getattr(self, "_debugger", None) is None:
             self._debugger = debugger_controller.DebugController(self)
         return self._debugger
+
+    def rails(self):
+        """This window's Rails module (rails/actions.py)."""
+        return rails.controller(self)
 
     def publishing(self):
         """This window's Publishing (publishing/window.py)."""
@@ -5267,7 +5274,7 @@ class MainWindow(QMainWindow):
             action.setEnabled(not in_menu)
             action.triggered.connect(lambda _c=False, k=kind: self.toolbox_new(target, k))
 
-    def _fill_toolbox_import_menu(self, menu, target):
+    def _fill_toolbox_import_menu(self, menu, target, cog=False):
         menu.addAction("Import Files from File System").triggered.connect(
             lambda: self.toolbox_import(target, "files"))
         menu.addAction("Import Folder from File System").triggered.connect(
@@ -5275,13 +5282,47 @@ class MainWindow(QMainWindow):
         menu.addAction("Import Package...").triggered.connect(lambda: self.toolbox_import(target, "package"))
         menu.addAction("Import kpz Package From Web").triggered.connect(
             lambda: self.toolbox_import(target, "web"))
+        # toolbox2ContextMenu_import<Framework>Tools; the cog menu's
+        # offer the current project's toolbox (importFramework_common).
+        frameworks = toolbox_ops.framework_tools()
+        if frameworks:
+            menu.addSeparator()
+            for name, label, _folder in frameworks:
+                action = menu.addAction(label)
+                action.setObjectName(f"toolbox2ContextMenu_import{name}Tools")
+                action.triggered.connect(
+                    lambda _c=False, n=name: self.toolbox_import_framework(n, None if cog else target))
+            menu.addSeparator()
 
     def _fill_toolbox_cog_menu(self, menu):
         """_fixCogPopupmenu: the Add items, then Import, for the
         standard toolbox."""
         self._fill_toolbox_add_menu(menu, self._toolbox_root)
         menu.addSeparator()
-        self._fill_toolbox_import_menu(menu.addMenu("Import"), self._toolbox_root)
+        self._fill_toolbox_import_menu(menu.addMenu("Import"), self._toolbox_root, cog=True)
+
+    def toolbox_import_framework(self, name, destination=None, ask=None):
+        """importFramework_common: a framework's tools (Komodo IDE's
+        src/tools/<name>) into `destination`; without one, into the
+        current project's toolbox if the user wants, else the standard
+        toolbox. The destination, or None when it failed."""
+        if destination is None and self._project is not None:
+            ask = ask or (lambda: custom_buttons(
+                get_global_prefs(), "Install in currently open projects toolbox?  If you click \"No\" they will "
+                "be installed in your main toolbox.", ["OK", "No"], "OK",
+                title="Install framework tools in Toolbox", parent=self))
+            if ask() == "OK":
+                destination = os.path.join(self._project.base_dir, ".komodotools")
+        destination = destination or self._toolbox_root
+        self.status_bar.showMessage(f"Importing {name} tools ...", 5000)
+        try:
+            os.makedirs(destination, exist_ok=True)
+            result = toolbox_ops.import_framework(name, destination)
+        except (OSError, toolbox_ops.ToolboxError) as exc:
+            alert(get_global_prefs(), f"Could not copy tools.  {exc}", parent=self)
+            return None
+        self._refresh_toolbox()
+        return result
 
     def _open_url_in_tab(self, url):
         """invoke_openURLInTab: a browser view."""

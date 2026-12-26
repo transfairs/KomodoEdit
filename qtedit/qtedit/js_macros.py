@@ -5,9 +5,10 @@ A macro runs as Komodo ran it, the body of
 `function (komodo[, subject, topic, data])`, with Komodo's globals
 around it: `ko` (the parts of Komodo's ko namespace macros used:
 commands, views.manager, open, statusBar, dialogs, interpolate, macros,
-toolbox2, projects, filepicker, prefs, logging, markers), Components
-as komodo.components has it, alert/confirm/prompt, setTimeout and
-friends, and require() for the Komodo SDK modules. ko/editor and
+toolbox2, projects, filepicker, prefs, logging, markers, and the
+extensions registered with register_extension, ko.extensions.rails),
+Components as komodo.components has it, alert/confirm/prompt,
+setTimeout and friends, and require() for the Komodo SDK modules. ko/editor and
 ko/views are Komodo's own sdk/editor.js and sdk/views.js, loaded from
 the Komodo tree; the modules that were XPCOM underneath (ko/prefs,
 ko/dialogs, notify/notify, ko/logging, ...) are written here.
@@ -17,6 +18,9 @@ Python object asks the bridge for each property, which answers a value
 or "method", and calls go back the same way. Out parameters (SciMoz's
 getLine(line, out)) get their .value set. JavaScript functions don't
 cross into Python, except as timer callbacks, which stay in JavaScript.
+A Python method returning ArgUpdates sets properties on the objects
+passed to it. The global object (`window`) and cyclic references reach
+Python as None.
 """
 import inspect
 import logging
@@ -68,13 +72,25 @@ _PRELUDE = r"""
         for (var k in v) o[k] = fromPy(v[k]);
         return o;
     }
-    function toPy(v) {
+    // The global object (Komodo's `window`, which macros pass along as
+    // the "editor" argument) and objects met again on the way down
+    // (cycles) arrive as null.
+    function toPy(v, seen) {
         if (v === undefined || typeof v === "function" && v[HANDLE] === undefined) return null;
         if (v === null || typeof v !== "object" && typeof v !== "function") return v;
         if (v[HANDLE] !== undefined) return {__handle: v[HANDLE]};
-        if (Array.isArray(v)) return v.map(toPy);
-        var o = {};
-        for (var k in v) o[k] = toPy(v[k]);
+        if (v === global) return null;
+        seen = seen || [];
+        if (seen.indexOf(v) >= 0) return null;
+        seen.push(v);
+        var o;
+        if (Array.isArray(v)) {
+            o = v.map(function (item) { return toPy(item, seen); });
+        } else {
+            o = {};
+            for (var k in v) o[k] = toPy(v[k], seen);
+        }
+        seen.pop();
         return o;
     }
     function result(r, args) {
@@ -86,12 +102,22 @@ _PRELUDE = r"""
             });
             return fromPy(r.__ret);
         }
+        if (r !== null && typeof r === "object" && r.__assign !== undefined) {
+            // ArgUpdates: properties set on the objects passed in.
+            r.__assign.forEach(function (pair) {
+                var arg = args[pair[0]];
+                if (arg === null || typeof arg !== "object") return;
+                var values = fromPy(pair[1]);
+                for (var k in values) arg[k] = values[k];
+            });
+            return fromPy(r.__ret);
+        }
         return fromPy(r);
     }
     function wrapFunction(h) {
         var f = function () {
             var args = slice.call(arguments);
-            return result(bridge.apply(h, args.map(toPy)), args);
+            return result(bridge.apply(h, args.map(function (a) { return toPy(a); })), args);
         };
         f[HANDLE] = h;
         return f;
@@ -110,7 +136,7 @@ _PRELUDE = r"""
                 if (r !== null && typeof r === "object" && r.__method) {
                     methods[name] = function () {
                         var args = slice.call(arguments);
-                        return result(bridge.call(h, name, args.map(toPy)), args);
+                        return result(bridge.call(h, name, args.map(function (a) { return toPy(a); })), args);
                     };
                     return methods[name];
                 }
@@ -197,6 +223,26 @@ def _quiet_qml_warnings():
 _UNDEFINED = {"__undefined": True}
 
 
+class ArgUpdates:
+    """What a Python method returns to set properties on the objects a
+    macro passed it (Komodo's API filled in objects like that:
+    ko.extensions.rails.setup_associated_paths_env(obj)): `ret` is the
+    return value, `updates` {argument index: {name: value}}."""
+
+    def __init__(self, ret=None, updates=None):
+        self.ret = ret
+        self.updates = updates or {}
+
+
+# ko.extensions in macros: name -> factory(runner) giving the object
+# (an add-on's or Komodo IDE module's macro API, ko.extensions.rails).
+EXTENSIONS = {}
+
+
+def register_extension(name, factory):
+    EXTENSIONS[name] = factory
+
+
 def _is_method(value):
     return inspect.ismethod(value) or inspect.isfunction(value) or inspect.isbuiltin(value)
 
@@ -223,6 +269,9 @@ class _Bridge(QObject):
     def to_js(self, value):
         if value is None or isinstance(value, (bool, int, float, str)):
             return value
+        if isinstance(value, ArgUpdates):
+            return {"__ret": self.to_js(value.ret),
+                    "__assign": [[int(i), self.to_js(dict(v))] for i, v in value.updates.items()]}
         if isinstance(value, (list, tuple)):
             return [self.to_js(v) for v in value]
         if isinstance(value, dict):
@@ -457,6 +506,7 @@ class _Ko:
         self.logging = _logging_module()
         self.markers = _Namespace(**MARKERS)
         self.prefs = macro_api.Prefs(host.global_prefs) if host.global_prefs is not None else None
+        self.extensions = _Namespace(**{name: factory(runner) for name, factory in EXTENSIONS.items()})
 
     def _status_message(self, message, category=None, timeout=5000, *args):
         if self._runner.host.status_message is not None:

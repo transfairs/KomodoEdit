@@ -312,6 +312,32 @@ def import_directory(parent, folder):
     return destination
 
 
+# Framework toolboxes (importFramework_<name>, importFramework_common):
+# the tools Komodo IDE shipped in src/tools/<name>, offered in the Import
+# menus as "<name> Tools", in toolboxPanel.p.xul's order.
+FRAMEWORK_ORDER = ("Django", "Flask", "Rails", "Drupal", "WordPress", "Laravel")
+_framework_tools = {}  # name -> (label, folder)
+
+
+def register_framework_tools(name, label, folder):
+    _framework_tools[name] = (label, folder)
+
+
+def framework_tools():
+    """[(name, label, folder)] of the registered framework toolboxes."""
+    def order(name):
+        return (FRAMEWORK_ORDER.index(name) if name in FRAMEWORK_ORDER else len(FRAMEWORK_ORDER), name)
+    return [(name,) + _framework_tools[name] for name in sorted(_framework_tools, key=order)]
+
+
+def import_framework(name, destination):
+    """importFramework_common: the framework's tool folder copied into
+    `destination` (merged with one of the same name)."""
+    if name not in _framework_tools:
+        raise ToolboxError(f"There are no {name} tools.")
+    return import_directory(destination, _framework_tools[name][1])
+
+
 # Komodo 5 packages (importV5Package, koMigrateV5Toolboxes) -------------
 
 def import_v5_package(parent, kpz_path):

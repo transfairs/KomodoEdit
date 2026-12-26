@@ -456,7 +456,12 @@ class DebugController(QObject):
                     self.window.status_bar.showMessage(
                         f"{os.path.basename(config.path)} is being debugged already.", 5000)
                     return None
-        prefs = getattr(editor, "prefs", None)
+        return self.launch(language, config, getattr(editor, "prefs", None), plain=plain, profile=profile)
+
+    def launch(self, language, config, prefs=None, plain=False, profile=False):
+        """A session for a LaunchConfig of that language (start() for
+        the current file; the Rails tools' debug rails app for the
+        project's server): its pane, None when it can't start."""
         if profile:
             session = ProfileRunSession(language, prefs)
             session.profileReady.connect(self._profile_ready)

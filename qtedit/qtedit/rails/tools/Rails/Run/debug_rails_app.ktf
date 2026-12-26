@@ -1,0 +1,20 @@
+// komodo tool: debug rails app
+// ============================
+// async: 0
+// icon: chrome://famfamfamsilk/skin/icons/bug_go.png
+// language: JavaScript
+// rank: 100
+// trigger: trigger_postopen
+// trigger_enabled: 0
+// type: macro
+// version: 1.0.13
+// ============================
+(function() {
+    // The project's server under the debugger (Ruby's debug gem), in a
+    // debug session tab.
+    try {
+        ko.extensions.rails.debugRailsApp(window);
+    } catch(ex) {
+        alert(ex + "\n");
+    }
+})();

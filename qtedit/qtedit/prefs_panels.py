@@ -231,11 +231,13 @@ def register_panel(entry, node, after=None):
     ui["panels"][entry["url"]] = node
 
 
-def register_child_panel(entry, node, parent_ids, after=None):
+def register_child_panel(entry, node, parent_ids, after=None, tree="tree"):
     """A page of qtedit's own under a tree entry (a pref overlay's
     <treechildren id="perlItemChildren">): below the first entry of
     `parent_ids` that exists, after its child `after` (else last).
-    Registering again replaces it. Returns the parent's id, or None."""
+    Registering again replaces it. Returns the parent's id, or None.
+    tree="project_tree" puts it in the project preferences' tree
+    (an overlay of project.xul)."""
     ui = load_ui()
     REGISTERED_URLS.add(entry["url"])
     ui["panels"][entry["url"]] = node
@@ -249,7 +251,7 @@ def register_child_panel(entry, node, parent_ids, after=None):
                 return found
         return None
     for parent_id in parent_ids:
-        parent = find(ui["tree"], parent_id)
+        parent = find(ui.get(tree) or [], parent_id)
         if parent is None:
             continue
         children = [e for e in parent.get("children") or [] if e.get("id") != entry.get("id")]
