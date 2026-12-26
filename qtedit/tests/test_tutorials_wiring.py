@@ -59,6 +59,12 @@ class TutorialsWiringTestCase(unittest.TestCase):
         self.window._open_snippet_editor(item)
         self.assertEqual(self.window.tabs.count(), count + 1)
 
+    def test_focus_mode_callout_element(self):
+        host = tutorials.controller(self.window).host
+        button = host.find_element("#sdk_button_toggleLeftPanetoggleFocusMode")
+        self.assertIsNotNone(button)
+        self.assertEqual(button.objectName(), "toggleFocusMode")
+
 
 if __name__ == "__main__":
     unittest.main()

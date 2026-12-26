@@ -25,6 +25,8 @@ ELEMENT_ALIASES = {
     "toolbox_side": "side-top-toolbar",
     "notification-widget": "notification-widget-textbox",
     "notification-widget-default-text": "notification-widget-textbox",
+    # The Focus Mode add-on's toolbar button (ko/button's sdk_button_ id).
+    "sdk_button_toggleLeftPanetoggleFocusMode": "toggleFocusMode",
 }
 _ID_RE = re.compile(r"#([\w-]+)")
 # validateEnableToolbars' elements.
