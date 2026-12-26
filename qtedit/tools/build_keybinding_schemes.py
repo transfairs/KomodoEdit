@@ -8,6 +8,10 @@ The .p.kkf files know "# #if PLATFORM == ...", "# #else", "# #endif" and
 "# #include"; like Komodo's preprocessor this blanks the directive lines
 and those left out, so line numbers stay. On macOS the "-mac" variants
 replace the others (Mac.p.kkf becomes Default, Default.p.kkf Windows).
+
+Bindings of Komodo IDE's commands that Komodo Edit's schemes don't have
+(IDE_BINDINGS, from Komodo IDE's own .p.kkf) go at the end of a scheme,
+so the lines before keep their numbers.
 """
 import os
 import re
@@ -33,6 +37,11 @@ FILES = {
     "other": [("Default.p.kkf", "Default.kkf"), ("IntelliJ.p.kkf", "IntelliJ.kkf"), ("Sublime.p.kkf", "Sublime.kkf"),
               ("Atom.p.kkf", "Atom.kkf"), ("Eclipse.p.kkf", "Eclipse.kkf"), ("VSCode.p.kkf", "VSCode.kkf"),
               ("Legacy.p.kkf", "Legacy.kkf")],
+}
+# Komodo IDE's bindings for the IDE features qtedit has, by source.
+IDE_BINDINGS = {
+    "Default.p.kkf": ["binding cmd_historicPaste Ctrl+Shift+V"],
+    "Mac.p.kkf": ["binding cmd_historicPaste Meta+Shift+V"],
 }
 # Komodo's PLATFORM values
 PLATFORMS = {"linux": "linux", "win": "win", "darwin": "darwin"}
@@ -82,7 +91,10 @@ def build_platform(platform, dest, source_dir=SOURCE_DIR):
     done = {}
     for source, name in files:
         with open(os.path.join(source_dir, source), encoding="utf-8", newline="") as f:
-            done[name] = preprocess(f.read(), PLATFORMS[platform], done)
+            text = preprocess(f.read(), PLATFORMS[platform], done)
+        if source in IDE_BINDINGS:
+            text += "# Komodo IDE\n" + "".join(line + "\n" for line in IDE_BINDINGS[source])
+        done[name] = text
     os.makedirs(dest, exist_ok=True)
     for name, text in done.items():
         with open(os.path.join(dest, name), "w", encoding="utf-8", newline="") as f:

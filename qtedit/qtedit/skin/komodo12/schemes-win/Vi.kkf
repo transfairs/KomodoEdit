@@ -226,6 +226,8 @@ binding cmd_scope-packages Ctrl+P
 binding cmd_refactoring_renameVariable Ctrl+K Ctrl+V
 binding cmd_refactoring_extractMethod Ctrl+K Ctrl+M
 
+# Komodo IDE
+binding cmd_historicPaste Ctrl+Shift+V
 
 #VI key bindings for Komodo
 

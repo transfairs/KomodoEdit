@@ -70,6 +70,7 @@ from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
+from qtedit import clipboard_manager
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -319,6 +320,7 @@ class MainWindow(QMainWindow):
         httpinspector.ensure_registered()
         profiler.ensure_registered()
         dbexplorer.ensure_registered()
+        clipboard_manager.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -1164,6 +1166,11 @@ class MainWindow(QMainWindow):
                for flag in troubleshooting.MENU_FLAGS.values()},
             # Tools
             "cmd_toolsWatchFile": Command(self._watch_file),
+            # Komodo IDE's Clipboard Manager (clipboard_manager.py)
+            clipboard_manager.COMMAND_PASTE: Command(
+                lambda: clipboard_manager.open_popup(self._editor()),
+                enabled=lambda: self._editor() is not None),
+            clipboard_manager.COMMAND_CLEAR: Command(lambda: clipboard_manager.history().clear()),
             "cmd_toolsRx": Command(self._rx_toolkit),
             httpinspector.COMMAND: Command(self._http_inspector),
             # Tools > Code Profiler (profiler/)
