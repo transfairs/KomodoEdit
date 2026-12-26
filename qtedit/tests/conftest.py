@@ -47,6 +47,24 @@ if sys.platform.startswith("win"):
 
     tempfile.TemporaryDirectory.cleanup = _cleanup_after_deferred_deletes
 
+# No network: a connection to anything but this machine fails at once
+# (remote Subversion's background status check, for one, would otherwise
+# try the fake hosts of the remote file tests, such as example.org).
+import socket as _socket  # noqa: E402
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", ""}
+_create_connection = _socket.create_connection
+
+
+def _local_create_connection(address, *args, **kwargs):
+    host = address[0] if address else ""
+    if host not in _LOCAL_HOSTS and not str(host).startswith("127."):
+        raise OSError(f"tests: no network connections ({host})")
+    return _create_connection(address, *args, **kwargs)
+
+
+_socket.create_connection = _local_create_connection
+
 # Server passwords never reach the user's keyring: qtedits started by a
 # test get none (the null backend), this process one in memory.
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
