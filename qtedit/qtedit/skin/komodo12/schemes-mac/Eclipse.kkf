@@ -254,3 +254,14 @@ binding cmd_refactoring_extractMethod Alt+Meta+M
 #binding cmd_startIncrementalSearch Meta+F
 #binding cmd_bookmarkGotoPrevious  Shift+F2
 #binding cmd_bookmarkGotoNext  F2 
+# Komodo IDE
+binding cmd_SCCadd_File Ctrl+K A
+binding cmd_SCCcommit Ctrl+K C
+binding cmd_SCCdiff Ctrl+K D
+binding cmd_SCChistory Ctrl+K H
+binding cmd_SCCedit Ctrl+K E
+binding cmd_SCCremove_File Ctrl+K O
+binding cmd_SCCrevert Ctrl+K V
+binding cmd_SCCupdate Ctrl+K U
+binding cmd_SCCcheckout Ctrl+K K
+binding cmd_SCCcommit Alt+Meta+3

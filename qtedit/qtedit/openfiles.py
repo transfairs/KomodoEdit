@@ -290,13 +290,15 @@ class OpenFilesDelegate(QStyledItemDelegate):
     SPLIT_MARGIN = 10
     SPLIT_PADDING = 5
 
-    def __init__(self, view, icon_for):
+    def __init__(self, view, icon_for, color=None):
         super().__init__(view)
         self._view = view
         self._icon_for = icon_for
         css = komodo_stylesheet()
         self.hovered_row = -1
         self._text = QColor(css.value("page.widget", "color", "#ffffff"))
+        # path -> QColor or None: the file's scc status color (scc_ui).
+        self.color = color
         self._selected_bg = QColor(css.value('richlistitem[selected="true"]', "background", "#3f8aff"))
         self._selected_text = QColor(css.value('richlistitem[selected="true"]', "color", "#ffffff"))
         self._disabled_opacity = float(css.value('[disabled="true"]', "opacity", 0.5))
@@ -381,7 +383,11 @@ class OpenFilesDelegate(QStyledItemDelegate):
         metrics = QFontMetricsF(font)
         baseline = gecko_baseline(row.top(), row.height(), font)
         painter.setFont(font)
-        painter.setPen(self._selected_text if selected else self._text)
+        text_color = self._selected_text if selected else self._text
+        scc_color = self.color(view.path) if self.color is not None and view.path else None
+        if isinstance(scc_color, QColor):
+            text_color = scc_color
+        painter.setPen(text_color)
         close_left = self.close_rect(rect, kind).left()
         x = row.left() + self.TITLE_X
         title = metrics.elidedText(view.title, Qt.TextElideMode.ElideRight, close_left - x)
@@ -573,9 +579,10 @@ class OpenFilesView(QWidget):
     context_menu_requested = Signal(int, object)  # tab index, global pos
     files_dropped = Signal(list)  # paths dropped on the list, to open
 
-    def __init__(self, tabs, prefs, describe, icon_for, project_dir=lambda: None, parent=None):
+    def __init__(self, tabs, prefs, describe, icon_for, project_dir=lambda: None, parent=None, color=None):
         """describe(widget) -> dict(title, path, language, is_editor,
-        dirty) for a tab's widget; icon_for(OpenView) -> QIcon."""
+        dirty) for a tab's widget; icon_for(OpenView) -> QIcon; color(path)
+        -> QColor or None, a file's source code control status color."""
         super().__init__(parent)
         self.setObjectName("openfilesWrapper")
         self._tabs = tabs
@@ -610,7 +617,7 @@ class OpenFilesView(QWidget):
 
         self._list = _OpenFilesList()
         self._list.setObjectName("openfilesListbox")
-        self._delegate = OpenFilesDelegate(self._list, icon_for)
+        self._delegate = OpenFilesDelegate(self._list, icon_for, color)
         self._list.setItemDelegate(self._delegate)
         self._list.itemClicked.connect(self._on_item_clicked)
         self._list.close_clicked.connect(self._on_close_clicked)
@@ -894,6 +901,10 @@ class OpenFilesView(QWidget):
         if view is not None:
             self.context_menu_requested.emit(self._tabs.indexOf(view.widget),
                                              self._list.viewport().mapToGlobal(pos))
+
+    def repaint_rows(self):
+        """The rows are painted again (a file's scc status changed)."""
+        self._list.viewport().update()
 
 
 # Measured in Komodo 12.10: the header is 32px, 1px taller than

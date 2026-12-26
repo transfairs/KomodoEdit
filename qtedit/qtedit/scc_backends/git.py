@@ -454,6 +454,10 @@ class GitBackend(base.SCCBackend):
         options = base.split_options(options)
         if "--cached" in options or "--staged" in options:
             return options
+        if any(not option.startswith("-") for option in options):
+            # A revision (the history's diff with the local copy): the
+            # work tree against it, not it against HEAD.
+            return options
         return options + (["HEAD"] if self._has_head(cwd) else ["--cached"])
 
     def diff(self, paths, options="", external=""):

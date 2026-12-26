@@ -231,3 +231,13 @@ binding cmd_invokeHyperlink Ctrl+Shift+G
 
 #binding cmd_addNextWordToCaretSet Ctrl+K Ctrl+D
 #binding cmd_removePrevWordInCaretSet Ctrl+K Ctrl+D
+# Komodo IDE
+binding cmd_SCCedit Ctrl+C E
+binding cmd_SCCremove_File Ctrl+C O
+binding cmd_SCCdiff Ctrl+C D
+binding cmd_SCChistory Ctrl+C H
+binding cmd_SCCrevert Ctrl+C V
+binding cmd_SCCupdate Ctrl+C U
+binding cmd_SCCadd_File Ctrl+C A
+binding cmd_SCCcommit Ctrl+C C
+binding cmd_SCCcheckout Ctrl+C K

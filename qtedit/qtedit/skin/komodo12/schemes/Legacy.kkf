@@ -241,3 +241,13 @@ binding cmd_refactoring_renameVariable Ctrl+K Ctrl+M
 binding cmd_addNextWordToCaretSet Ctrl+D
 binding cmd_removePrevWordInCaretSet Ctrl+Shift+D
 
+# Komodo IDE
+binding cmd_SCCedit Ctrl+K E
+binding cmd_SCCremove_File Ctrl+K O
+binding cmd_SCCdiff Ctrl+K D
+binding cmd_SCChistory Ctrl+K H
+binding cmd_SCCrevert Ctrl+K V
+binding cmd_SCCupdate Ctrl+K U
+binding cmd_SCCadd_File Ctrl+K A
+binding cmd_SCCcommit Ctrl+K C
+binding cmd_SCCcheckout Ctrl+K K

@@ -1,5 +1,6 @@
-"""Notices when a git repository changes on disk, so the Git panel and
-the blame margins follow commits, checkouts and stages made outside
+"""Notices when a git repository changes on disk, so the file status
+(scc_ui's status service: Places, the tabs, the Version Control pane)
+and the blame margins follow commits, checkouts and stages made outside
 qtedit.
 
 Komodo IDE's file status service did this with file notifications plus

@@ -1,10 +1,10 @@
-"""File > Source Control for one window: blame, the file's diff,
-branches and merge conflicts (git, through vcs.py).
+"""qtedit's git tools for one window: blame, branches and merge
+conflicts (git, through vcs.py).
 
-Komodo Edit 12.10 has no source control. Komodo IDE kept its Source
-Control submenu in the File menu after Refresh Status (which refreshes
-the file status), so qtedit's goes there too, and into the editor's
-context menu.
+Komodo IDE has none of them; they follow Komodo's items in File >
+Source Code Control and in the editor's Source Code Control menu
+(scc_ui/controller.py has the menus and Komodo's commands, whose Show
+Changes replaced the git-only Diff that was here).
 """
 import os
 
@@ -15,39 +15,6 @@ from qtedit import vcs
 from qtedit.blame import Blame
 from qtedit.menus import Command
 from qtedit.scc_dialogs import BranchesDialog, ConflictWindow
-
-MENU = {
-    "type": "menu", "id": "menu_scc", "label": "Source Control", "accesskey": "o",
-    "children": [
-        {"type": "menuitem", "label": "Diff", "accesskey": "D", "command": "cmd_SCCdiff"},
-        {"type": "menuitem", "label": "Blame", "accesskey": "B", "command": "cmd_SCCblame"},
-        {"type": "separator"},
-        {"type": "menuitem", "label": "Branches...", "accesskey": "r", "command": "cmd_SCCbranches"},
-        {"type": "menuitem", "label": "Resolve Conflicts...", "accesskey": "C",
-         "command": "cmd_SCCresolveConflicts"},
-        {"type": "menuitem", "label": "Abort Merge", "accesskey": "A", "command": "cmd_SCCmergeAbort"},
-    ],
-}
-# Where it goes: after this item of the File menu, and of the editor's
-# context menu (for files in a repository).
-FILE_MENU_ANCHOR = "menu_refreshStatus"
-EDITOR_CONTEXT_ANCHOR = "editor_context_quick_bookmarks_menu"
-
-
-def insert_menu(nodes):
-    """menus.json's menubar nodes with the Source Control submenu in
-    the File menu (a copy where changed)."""
-    result = []
-    for node in nodes:
-        if node.get("id") == "menu_file":
-            children = []
-            for child in node["children"]:
-                children.append(child)
-                if child.get("id") == FILE_MENU_ANCHOR:
-                    children.append(MENU)
-            node = dict(node, children=children)
-        result.append(node)
-    return result
 
 
 class SourceControl(QObject):
@@ -83,7 +50,6 @@ class SourceControl(QObject):
 
     def commands(self):
         return {
-            "cmd_SCCdiff": Command(self.diff, enabled=self._file_in_repo),
             "cmd_SCCblame": Command(self.toggle_blame, enabled=self._file_in_repo,
                                     checked=self.blame_shown),
             "cmd_SCCbranches": Command(self.branches, enabled=lambda: self.root() is not None),
@@ -98,17 +64,6 @@ class SourceControl(QObject):
     def _merging(self):
         root = self.root()
         return root is not None and vcs.merge_in_progress(root)
-
-    # Diff -----------------------------------------------------------------------------
-
-    def diff(self):
-        _editor, path = self._file()
-        root = vcs.repo_root(path) if path else None
-        if root is None:
-            return
-        rel = vcs.relative_path(root, path)
-        text = vcs.git_diff_head(root, rel)
-        self.window.show_diff_window(text or "(no changes)", f"Diff: {rel}", cwd=root)
 
     # Blame ----------------------------------------------------------------------------
 
@@ -164,7 +119,9 @@ class SourceControl(QObject):
     def work_tree_changed(self):
         """Files may have changed on disk (checkout, merge, abort)."""
         self.window.check_disk_files()
-        self.window._refresh_vcs()
+        root = self.root()
+        if root:
+            self.window.scc_ui().status_changed([root])
         self.refresh_blames()
 
     def _merge_conflicts(self, root, paths):

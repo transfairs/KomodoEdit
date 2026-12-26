@@ -163,9 +163,7 @@ class VcsTestCase(GitEnv, unittest.TestCase):
         self.assertIn("a.txt", output)  # in the locale's words
         self.assertTrue(vcs.merge_in_progress(self.root))
         self.assertEqual(vcs.conflicted_files(self.root), ["a.txt"])
-        status = {s.path: s for s in vcs.git_status(self.root)}
-        self.assertTrue(status["a.txt"].is_conflicted)
-        self.assertFalse(status["a.txt"].is_staged)
+        self.assertIn("UU a.txt", self.git("status", "--porcelain"))
         with open(os.path.join(self.root, "a.txt")) as f:
             self.assertTrue(conflicts.has_conflicts(f.read()))
         self.assertTrue(vcs.git_merge_abort(self.root)[0])
@@ -178,8 +176,7 @@ class VcsTestCase(GitEnv, unittest.TestCase):
         self.assertEqual(vcs.conflicted_files(self.root), [])
         with open(os.path.join(self.root, "a.txt")) as f:
             self.assertEqual(f.read(), "one\nTWO (feature)\nthree\n")
-        ok, out = vcs.git_commit(self.root, "merged")
-        self.assertTrue(ok, out)
+        self.git("commit", "-q", "-m", "merged")
         self.assertFalse(vcs.merge_in_progress(self.root))
 
 

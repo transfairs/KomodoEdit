@@ -94,6 +94,21 @@ class KomodoTabBar(QTabBar):
         # setTabData doesn't lay the tabs out again; setTabText does.
         self.setTabText(index, self.tabText(index))
 
+    def scc_color(self, index):
+        data = self.tabData(index)
+        return data.get("scc_color") if isinstance(data, dict) else None
+
+    def set_scc_color(self, index, color):
+        """The tab's label in the file's source code control status
+        color (Komodo IDE's tab scc attributes), None for the usual."""
+        if self.scc_color(index) == color:
+            return
+        data = self.tabData(index)
+        data = dict(data) if isinstance(data, dict) else {}
+        data["scc_color"] = color
+        self.setTabData(index, data)
+        self.update(self.tabRect(index))
+
     def _lock_width(self, index):
         return LOCK_SIZE + LOCK_MARGIN if self.is_read_only(index) else 0
 
@@ -149,7 +164,7 @@ class KomodoTabBar(QTabBar):
             # Only then: tabSizeHint gives the rounded advance, which can
             # be a fraction short of what elidedText measures.
             text = self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, right - x)
-        painter.setPen(self._text_color)
+        painter.setPen(self.scc_color(index) or self._text_color)
         painter.drawText(QRect(x, rect.top(), right - x, rect.height()),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
         if self.is_read_only(index):

@@ -592,6 +592,18 @@ class EditorStatusBar(QStatusBar):
         self._language_button.setMenu(QMenu(self._language_button))
         self.language_menu_filler = None
         self._language_button.menu().aboutToShow.connect(self._fill_language_menu)
+        # Komodo IDE's statusbar-scc: the current file's branch, with the
+        # repository's branches to switch to (scc.js loadStatusbar).
+        self.scc_button = StatusbarMenuButton()
+        self.scc_button.setObjectName("statusbar-scc")
+        self.scc_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.scc_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.scc_button.setIcon(icons.icon("code-fork"))
+        self.scc_button.setToolTip("Source Code Control Branch")
+        self.scc_button.setMenu(QMenu(self.scc_button))
+        self.scc_menu_filler = None  # MainWindow: SCCController.fill_branch_menu(menu)
+        self.scc_button.menu().aboutToShow.connect(self._fill_scc_menu)
+        self.scc_button.setVisible(False)
         # XUL statusbarpanels sit edge to edge, but QStatusBar spaces its
         # items (and resets any spacing set on its layout), so the
         # position panel and the two menu panels share one container.
@@ -602,6 +614,7 @@ class EditorStatusBar(QStatusBar):
         menus_layout.addWidget(pos_info)
         menus_layout.addWidget(self._encoding_button)
         menus_layout.addWidget(self._language_button)
+        menus_layout.addWidget(self.scc_button)
         self.addPermanentWidget(menus)
 
     def add_message_widget(self, widget):
@@ -651,6 +664,12 @@ class EditorStatusBar(QStatusBar):
         menu.clear()
         if self.language_menu_filler is not None:
             self.language_menu_filler(menu)
+
+    def _fill_scc_menu(self):
+        menu = self.scc_button.menu()
+        menu.clear()
+        if self.scc_menu_filler is not None:
+            self.scc_menu_filler(menu)
 
     def set_editor(self, editor):
         if self._editor is not None:

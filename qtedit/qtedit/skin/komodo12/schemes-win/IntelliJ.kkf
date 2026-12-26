@@ -237,4 +237,13 @@ binding cmd_focusmode   Ctrl+Shift+F12
 #binding cmd_jumpToNextSection F8 
 #binding cmd_jumpToPreviousSection  Shift+F8
 #binding cmd_lineTransposeUp  Alt+Up
-#binding cmd_lineTransposeDown  Alt+Down
+#binding cmd_lineTransposeDown  Alt+Down# Komodo IDE
+binding cmd_SCCedit Ctrl+K E
+binding cmd_SCCremove_File Ctrl+K O
+binding cmd_SCCdiff Ctrl+K D
+binding cmd_SCCrevert Ctrl+K V
+binding cmd_SCCadd_File Ctrl+K A
+binding cmd_SCCcommit Ctrl+K C
+binding cmd_SCCcheckout Ctrl+K K
+binding cmd_SCChistory Alt+Shift+C
+binding cmd_SCCupdate Ctrl+T

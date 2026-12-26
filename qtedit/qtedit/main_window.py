@@ -9,7 +9,7 @@ import zipfile
 
 from PySide6.QtCore import QEvent, QFile, QMimeData, QModelIndex, QPoint, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPixmap,
-                           QStandardItem, QStandardItemModel)
+                           QStandardItem)
 from pyside6_scintilla import Scintilla
 from PySide6.QtWidgets import (
     QApplication,
@@ -96,7 +96,8 @@ from qtedit.prefs import PrefSet, get_document_store, get_global_prefs
 from qtedit.prefs_dialog import PreferencesDialog
 from qtedit.projects import model as project_model
 from qtedit.projects import package as project_package
-from qtedit.projects.tree_model import IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, build_project_model
+from qtedit.projects.tree_model import (IS_FILE_ROLE, NODE_ROLE, PROJECT_PATH_ROLE, ProjectsTreeModel,
+                                        build_project_model)
 from qtedit import session
 from qtedit.skin.css import komodo_stylesheet
 from qtedit.quickstart import QuickStartView
@@ -104,8 +105,10 @@ from qtedit.tabbar import CLOSE_SIZE, KomodoTabBar
 from qtedit.dialogs import (SaveModifiedDialog, alert, custom_buttons, prompt, select_from_list, yes_no,
                             yes_no_cancel)
 from qtedit.statusbar import CLASSIC_PREF as CLASSIC_STATUSBAR_PREF, EditorStatusBar, file_icon
-from qtedit import scc, vcs
-from qtedit.vcs_dock import VCSPanel
+from qtedit import scc, scc_ui, vcs
+from qtedit.scc_ui import controller as scc_controller
+from qtedit.scc_ui import service as scc_service
+from qtedit.scc_ui.widget import LABEL as SCC_WIDGET_LABEL, WIDGET_ID as SCC_WIDGET_ID, VersionControlWidget
 from qtedit.openfiles import LABEL as OPEN_FILES_LABEL, OpenFilesView
 from qtedit.openfiles import PREF_SHOW_TAB_BAR as OPEN_FILES_SHOW_TAB_BAR
 from qtedit.places import PLACE_PREF, TRACK_CURRENT_TAB_PREF, PlacesPanel
@@ -279,6 +282,7 @@ class MainWindow(QMainWindow):
         crumbs.show_in_places_requested.connect(self._show_folder_in_places)
         crumbs.file_menu_requested.connect(lambda pos: self._show_tab_context_menu(self.tabs.currentIndex(), pos))
         self.status_bar.language_menu_filler = self._fill_view_as_language_menu
+        self.status_bar.scc_menu_filler = lambda menu: self.scc_ui().fill_branch_menu(menu)
         self.status_bar.encoding_changer = self.change_encoding
 
         self._isearch_bar = IncrementalSearchBar(self)
@@ -325,6 +329,8 @@ class MainWindow(QMainWindow):
         runinline.ensure_registered()
         devdocs.ensure_registered()
         formatters.ensure_registered()
+        scc_ui.ensure_registered()
+        scc_ui.warn_at_startup(self)
         shell_scope.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
@@ -693,8 +699,13 @@ class MainWindow(QMainWindow):
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
         self._menu_builder.build(self.menuBar(), formatters.insert_menu(profiler.insert_menu(refactoring.insert_menu(
                                      publishing.insert_menu(ishell.insert_menu(httpinspector.insert_menu(
-                                         rxx.insert_menu(scc.insert_menu(load_menus())))))))),
+                                         rxx.insert_menu(scc_controller.insert_menu(load_menus())))))))),
                                  extra_menus=[("View", debugger_controller.MENU)])
+        # scc.css .scc-menu: the disabled items of File > Source Code
+        # Control are hidden.
+        scc_menu = self.menuBar().findChild(QMenu, scc_controller.MENU_ID)
+        if scc_menu is not None:
+            scc_menu.aboutToShow.connect(lambda m=scc_menu: scc_controller.hide_disabled(m))
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
             shell_menu.aboutToShow.connect(self._update_shell_menu)
@@ -1234,6 +1245,7 @@ class MainWindow(QMainWindow):
             self._commands[command_id] = Command(run_, enabled=enabled_)
         for command_id, (run_, enabled_) in self.refactoring().commands().items():
             self._commands[command_id] = Command(run_, enabled=enabled_)
+        self._commands.update(self.scc_ui().commands())
         self._commands.update(self.source_control().commands())
         for command_id, url in help_menu.URLS.items():
             self._commands[command_id] = Command(lambda u=url: help_menu.open_url(u))
@@ -2484,6 +2496,8 @@ class MainWindow(QMainWindow):
         self._find_bar.set_editor(self._editor())
         self._isearch_bar.set_editor(self._editor())
         self.status_bar.set_editor(self._editor())
+        # scc.js: the status bar's branch and the toolbar button follow.
+        self.scc_ui().schedule_update()
         # places.js handle_current_view_changed
         editor = self._editor()
         if editor is not None:
@@ -2556,47 +2570,74 @@ class MainWindow(QMainWindow):
         )
 
     def _build_vcs(self):
-        # Source control isn't part of Komodo Edit; Komodo IDE shows it as
-        # a side-pane widget, so it lives in the left pane here.
-        self._vcs_panel = None
-        self.left_pane.add_widget("scc-widget", "Git", QWidget(), "code-fork", visible=False)
-        # Commits, checkouts and stages made outside qtedit show up too.
+        """Komodo IDE's Version Control pane (scc widget, bottom pane) and
+        the watch on the current git repository: commits, checkouts and
+        stages made outside qtedit show up too."""
+        self._scc_widget = VersionControlWidget(self.scc_ui())
+        self.bottom_pane.add_widget(SCC_WIDGET_ID, SCC_WIDGET_LABEL, self._scc_widget, "code-fork",
+                                    visible=True)
         self._repo_watcher = RepoWatcher(self)
         self._repo_watcher.changed.connect(self._on_repo_changed)
+        self._watch_repository()
 
-    def _refresh_vcs(self):
-        if self._project is not None and vcs.is_git_repo(self._project.base_dir):
-            if self._vcs_panel is None or self._vcs_panel.base_dir != self._project.base_dir:
-                self._vcs_panel = VCSPanel(self._project.base_dir, self)
-                self._vcs_panel.diff_requested.connect(self._show_diff)
-                scc_ = self.source_control()
-                root = vcs.repo_root(self._project.base_dir) or self._project.base_dir
-                self._vcs_panel.branches_requested.connect(lambda r=root: scc_.branches(r))
-                self._vcs_panel.conflict_requested.connect(lambda rel, r=root: scc_.open_conflict(r, rel))
-                self._vcs_panel.abort_merge_requested.connect(lambda r=root: scc_.abort_merge(r))
-                self._vcs_panel.committed.connect(scc_.refresh_blames)
-                self.pane_with("scc-widget").set_widget("scc-widget", self._vcs_panel)
-            else:
-                self._vcs_panel.refresh()
-            self._repo_watcher.watch(vcs.repo_root(self._project.base_dir))
-            self.pane_with("scc-widget").set_widget_visible("scc-widget", True)
-        else:
-            self._repo_watcher.watch(None)
-            self.pane_with("scc-widget").set_widget_visible("scc-widget", False)
+    def _watch_repository(self):
+        """The git repository of the project (else of the current place)
+        is watched for changes made outside qtedit."""
+        if getattr(self, "_repo_watcher", None) is None:
+            return
+        directory = self._project.base_dir if self._project is not None else self._places.place()
+        root = None
+        if directory and not remotefiles.is_remote(directory) and os.path.isdir(directory):
+            root = vcs.repo_root(directory)
+        self._repo_watcher.watch(root)
 
     def _on_repo_changed(self, head_moved):
-        if self._vcs_panel is not None:
-            self._vcs_panel.refresh()
+        root = self._repo_watcher.root
+        if root:
+            scc_service.service().refresh_below(root)
         if head_moved:
             # A checkout or a merge may have changed open files too.
             self.check_disk_files()
             self.source_control().refresh_blames()
 
-    def _show_diff(self, path, staged):
-        """The file's git diff in the diff window (as Komodo IDE's SCC
-        diff); Reveal finds its a/ and b/ paths below the repository."""
-        diff_text = vcs.git_diff(self._project.base_dir, path, staged=staged)
-        self.show_diff_window(diff_text or "(no changes)", f"Diff: {path}", cwd=self._project.base_dir)
+    def scc_ui(self):
+        """This window's SCCController (scc_ui/controller.py): Komodo
+        IDE's source code control commands, menus and dialogs."""
+        if getattr(self, "_scc_ui", None) is None:
+            self._scc_ui = scc_controller.SCCController(self)
+        return self._scc_ui
+
+    def scc_status_changed(self, directories):
+        """The file status of these (normcased) directories changed: the
+        colors in Places, the projects tree, Open Files and the tabs
+        follow, and so does the Version Control pane."""
+        places = getattr(self, "_places", None)
+        if places is not None:
+            places.tree.viewport().update()
+            places.projects_tree.viewport().update()
+        open_files = getattr(self, "_open_files", None)
+        if open_files is not None:
+            open_files.repaint_rows()
+        for editor in self._all_code_editors():
+            self._update_scc_tab_color(editor)
+        widget = getattr(self, "_scc_widget", None)
+        if widget is not None:
+            widget.status_changed(directories)
+
+    def scc_color(self, path):
+        """The scc color of a local file (from the cached status, asked
+        for in the background), or None."""
+        if not path or remotefiles.is_remote(path):
+            return None
+        return scc_service.service().color(path)
+
+    def _update_scc_tab_color(self, editor):
+        index = self.tabs.indexOf(editor)
+        if index < 0:
+            return
+        bar = self.tabs.tabBar(index)
+        if hasattr(bar, "set_scc_color"):
+            bar.set_scc_color(self.tabs.local_index(index), self.scc_color(getattr(editor, "filepath", None)))
 
     def show_diff_window(self, diff, title="Diff", message=None, cwd=None):
         """ko.launch.diff."""
@@ -2896,7 +2937,10 @@ class MainWindow(QMainWindow):
         self._places.undo_requested.connect(self.places_undo)
         self._places.file_activated.connect(self.open_file)
         self._places.files_context_menu.connect(self._fill_places_context_menu)
+        self._places.place_changed.connect(lambda _place: (self._watch_repository(),
+                                                           self.scc_ui().schedule_update()))
         self._places.filter_model.status_provider = lambda path: self.publishing().status_mark(path)
+        self._places.filter_model.scc_color_provider = self.scc_color
         self._places.tree.files_dropped.connect(self.places_drop)
         projects_tree = self._places.projects_tree
         projects_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -2910,7 +2954,8 @@ class MainWindow(QMainWindow):
         # modules/openfiles overlay.xul: insertafter="placesViewbox".
         self._open_files = OpenFilesView(
             self.tabs, prefs, self._describe_tab, self._open_files_icon,
-            project_dir=lambda: self._project.base_dir if self._project is not None else None)
+            project_dir=lambda: self._project.base_dir if self._project is not None else None,
+            color=self.scc_color)
         self._open_files.activated.connect(self._activate_open_file)
         self._open_files.close_requested.connect(self._close_tab_widgets)
         self._open_files.close_all_requested.connect(lambda: self._commands["cmd_closeAll"].run())
@@ -2984,7 +3029,11 @@ class MainWindow(QMainWindow):
             return
         self.tabs.setCurrentIndex(index)
         menu = self._menu_builder.context_menu(
-            "tabContextMenu", self, insert=[(publishing.TAB_CONTEXT_ANCHOR, publishing.TAB_CONTEXT_MENU)])
+            "tabContextMenu", self, insert=[(scc_controller.TAB_CONTEXT_ANCHOR, scc_controller.TAB_MENU),
+                                            (publishing.TAB_CONTEXT_ANCHOR, publishing.TAB_CONTEXT_MENU)])
+        scc_menu = menu.findChild(QMenu, scc_controller.TAB_MENU_ID)
+        if scc_menu is not None:
+            scc_menu.menuAction().setVisible(self.scc_ui().file_backend() is not None)
         menu.exec(global_pos)
         menu.deleteLater()
 
@@ -3001,12 +3050,13 @@ class MainWindow(QMainWindow):
         if not in_selection:
             editor.gotoPos(position)
         insert = []
-        if editor.filepath and vcs.repo_root(editor.filepath):
-            insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
+        # scc.p.xul: the Source Code Control menu for a file under scc.
+        if self.scc_ui().file_backend() is not None:
+            insert.append((scc_controller.EDITOR_CONTEXT_ANCHOR, scc_controller.EDITOR_MENU))
         # refactoring overlay: insertbefore="editor-context-sep-extensions"
-        insert.append((scc.EDITOR_CONTEXT_ANCHOR, refactoring.context_menu_node()))
+        insert.append((scc_controller.EDITOR_CONTEXT_ANCHOR, refactoring.context_menu_node()))
         # formatters-overlay.xul: insertbefore="editor-context-sep-extensions"
-        insert.append((scc.EDITOR_CONTEXT_ANCHOR, formatters.menu_node(formatters.CONTEXT_MENU_ID)))
+        insert.append((scc_controller.EDITOR_CONTEXT_ANCHOR, formatters.menu_node(formatters.CONTEXT_MENU_ID)))
         menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
         addons.manager().add_context_items(menu, "editorContextMenu", self)
         # share/sources/editor.js: "Share .." at the end.
@@ -3223,7 +3273,7 @@ class MainWindow(QMainWindow):
         projects open (project_places.js, placesSubpanelProjects_MPV)
         every open project with its contents, the current one bold, and
         no recent ones."""
-        model = QStandardItemModel(self)
+        model = ProjectsTreeModel(self, status_color=self.scc_color)
         root = model.invisibleRootItem()
         project_icon = icons.icon("archive")
         multiple = self.multiple_project_view()
@@ -3238,7 +3288,7 @@ class MainWindow(QMainWindow):
             item.setToolTip(path)
             item.setData(path, PROJECT_PATH_ROLE)
             item.setEditable(False)
-            contents = build_project_model(project, self._git_status_map(project))
+            contents = build_project_model(project)
             while contents.rowCount():
                 item.appendRow(contents.takeRow(0))
             root.appendRow(item)
@@ -3277,15 +3327,6 @@ class MainWindow(QMainWindow):
             index = index.parent()
         path = index.data(PROJECT_PATH_ROLE) if index.isValid() else None
         return self._open_project_at(path) if path else None
-
-    def _git_status_map(self, project=None):
-        project = project or self._project
-        if project is None or not vcs.is_git_repo(project.base_dir):
-            return {}
-        return {
-            s.path: f"{s.index_code}{s.worktree_code}"
-            for s in vcs.git_status(project.base_dir)
-        }
 
     def _on_project_tree_double_clicked(self, index):
         project_path = index.data(PROJECT_PATH_ROLE)
@@ -3446,11 +3487,16 @@ class MainWindow(QMainWindow):
         menu.addAction("Replace...").triggered.connect(lambda: self.places_find(paths, replace=True))
         if single:
             menu.addAction("Rename...").triggered.connect(lambda: self._places_rename(paths[0]))
+        # Komodo IDE's places_panel.xul: placesContextMenu_separatorSCC,
+        # the Source Code Control menu, Publishing (insertafter it), then
+        # placesContextMenu_separatorDelete and Delete.
+        menu.addSeparator()
+        self.scc_ui().add_places_menu(menu, paths)
+        self.publishing().add_places_menu(menu, paths)
+        if single:
             menu.addSeparator()
             menu.addAction("Delete").triggered.connect(lambda: self._places_delete(paths[0]))
         menu.addSeparator()
-        # overlay-places-pane.xul: Publishing.
-        self.publishing().add_places_menu(menu, paths)
         menu.addAction("Refresh Status").triggered.connect(self._refresh_status)
         if single:
             menu.addAction("Show in File Manager").triggered.connect(
@@ -4062,7 +4108,8 @@ class MainWindow(QMainWindow):
         self._setup_project_prefs()
         self._show_project_tree()
         self._refresh_toolbox()
-        self._refresh_vcs()
+        self._watch_repository()
+        self.scc_ui().schedule_update()
 
     def close_all_projects(self):
         """cmd_closeAllProjects; False if one was not closed."""
@@ -4147,7 +4194,8 @@ class MainWindow(QMainWindow):
         self._places.set_place(project_model.import_dir(self._project))
         self._show_project_tree()
         self._refresh_toolbox()
-        self._refresh_vcs()
+        self._watch_repository()
+        self.scc_ui().schedule_update()
         if restore:
             self._restore_session()
 
@@ -4159,8 +4207,11 @@ class MainWindow(QMainWindow):
     def _save_project(self, project=None):
         project = project or self._project
         if project is not None:
+            if not self.scc_ui().before_project_save(project):
+                return False
             project_model.save_project(project)
             project.dirty = False
+        return True
 
     def _revert_project(self, project=None):
         """projectManager.revertProject: reload it from disk."""
@@ -4291,7 +4342,8 @@ class MainWindow(QMainWindow):
         self._setup_project_prefs()
         self._show_project_tree()
         self._refresh_toolbox()
-        self._refresh_vcs()
+        self._watch_repository()
+        self.scc_ui().schedule_update()
         return True
 
     def _show_project_context_menu(self, pos):
@@ -4346,10 +4398,16 @@ class MainWindow(QMainWindow):
         if kind in ("file", "livefolder", "folder"):
             path = project_model.file_path(self._project, node) if node.url else None
             local = path is not None and not remotefiles.is_remote(path)
+            if kind in ("file", "livefolder"):
+                self.scc_ui().add_project_menu(menu, [path] if path else [])
             item("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
                 path if os.path.isdir(path) else os.path.dirname(path))), local)
             item("Remove", lambda: self._remove_project_node(node))
             return
+        if current:
+            # project_places.js / peSCC: menu_projCtxt_SCCmenu, on the
+            # project file.
+            self.scc_ui().add_project_menu(menu, [os.path.abspath(self._project.path)])
         menu.addSeparator()
         item("Open Project", lambda: self.open_project_path(project_path), not current)
         item("Open Project In New Window",
@@ -4412,6 +4470,10 @@ class MainWindow(QMainWindow):
             item("Create Template From Project...", lambda: self._create_project_template(project))
         if kind == "folder":
             menu.addSeparator()
+        if kind in ("file", "livefolder", "project"):
+            # project_places.js / peSCC: menu_projCtxt_SCCmenu, where the
+            # Publishing menu goes (after ..._save_separator_2).
+            self.scc_ui().add_project_menu(menu, [os.path.abspath(path)] if path else [])
         local = path is not None and not remotefiles.is_remote(path)
         item("Show in File Manager", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
             path if os.path.isdir(path) else os.path.dirname(path))), local and kind != "folder")
@@ -5972,6 +6034,7 @@ class MainWindow(QMainWindow):
         self.shells().shutdown()
         self.publishing().close_dialogs()
         self.refactoring().close_dialogs()
+        self.scc_ui().close_dialogs()
         self._close_http_inspector()
         self._close_profilers()
         self._close_dbexplorer_windows()
@@ -6309,6 +6372,9 @@ class MainWindow(QMainWindow):
         if state == Qt.ApplicationState.ApplicationActive:
             self.check_disk_files()
             self._repo_watcher.check()
+            # koFileStatusService: the status is checked again when the
+            # window comes back to the front.
+            scc_service.service().activation_check()
 
     def check_disk_files(self):
         """view_checkDiskFiles: deferred, and not re-entered while its
@@ -6375,10 +6441,10 @@ class MainWindow(QMainWindow):
                               else os.path.dirname(editor.filepath))
 
     def _refresh_status(self):
-        """ko.projects.refreshStatus: refresh the file status (git) and
+        """ko.projects.refreshStatus: refresh the file status (scc) and
         the Places view; changes on disk are checked as on focus."""
-        if self._vcs_panel is not None:
-            self._vcs_panel.refresh()
+        scc_service.service().refresh(forced=True)
+        self.scc_ui().schedule_update()
         if self._project is not None:
             self._show_project_tree()
         self.check_disk_files()
@@ -6415,6 +6481,7 @@ class MainWindow(QMainWindow):
         bar = self.tabs.tabBar(index)
         if hasattr(bar, "set_read_only"):
             bar.set_read_only(self.tabs.local_index(index), read_only)
+        self._update_scc_tab_color(editor)
 
     def _background_file_check(self):
         """koFileStatusService's background check (diskBackgroundCheck):
@@ -6759,6 +6826,9 @@ class MainWindow(QMainWindow):
             return False
         if not editor.filepath:
             return self._save_editor_as(editor)
+        # Komodo IDE: a Perforce file is opened for edit first (p4 edit).
+        if not self.scc_ui().before_save(editor):
+            return False
         return self._write(editor, editor.filepath)
 
     def _save_editor_as(self, editor):

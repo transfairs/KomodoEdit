@@ -1,16 +1,19 @@
-"""File > Source Control: blame in the editor, branches, merge
-conflicts and the Git pane, in a window, against real repositories."""
+"""qtedit's git tools in File > Source Code Control: blame in the
+editor, branches, merge conflicts and the repository watch, in a
+window, against real repositories (Komodo IDE's commands are in
+test_scc_ui*.py)."""
 
 import os
 import time
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from qtedit import blame, conflicts, scc, scc_dialogs, vcs  # noqa: E402
-from qtedit.vcs_dock import PATH_ROLE, VCSPanel  # noqa: E402
+from qtedit import blame, conflicts, scc_dialogs, vcs  # noqa: E402
+from qtedit.scc_ui import controller as scc_controller  # noqa: E402
 from test_vcs import GIT, GitEnv  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
@@ -132,23 +135,6 @@ class DialogsTestCase(GitEnv, unittest.TestCase):
         self.assertEqual(vcs.conflicted_files(self.root), [])
         window.deleteLater()
 
-    def test_vcs_panel_merge_state(self):
-        self.make_conflict()
-        panel = VCSPanel(self.root)
-        self.assertEqual(panel.branch_button.text(), "Branch: main")
-        self.assertFalse(panel._merge_row.isHidden())
-        self.assertIn("1 file(s) with conflicts", panel.merge_label.text())
-        item = panel._tree.topLevelItem(0)
-        self.assertEqual(item.text(0), "conflict")
-        requested = []
-        panel.conflict_requested.connect(requested.append)
-        panel._on_double_clicked(item, 0)
-        self.assertEqual(requested, ["a.txt"])
-        vcs.git_merge_abort(self.root)
-        panel.refresh()
-        self.assertTrue(panel._merge_row.isHidden())
-        panel.deleteLater()
-
 
 @unittest.skipUnless(GIT, "git is not installed")
 class BlameTestCase(GitEnv, unittest.TestCase):
@@ -221,6 +207,19 @@ class BlameTestCase(GitEnv, unittest.TestCase):
 class WindowTestCase(GitEnv, unittest.TestCase):
     def setUp(self):
         super().setUp()
+        # The scc_ui status checks and vcs.py run git with this
+        # environment and a private HOME.
+        from qtedit.scc_backends import base
+        home = os.path.join(self.root, ".home")
+        os.makedirs(home)
+        env = dict(os.environ, HOME=home, GIT_CONFIG_SYSTEM=os.devnull)
+        patcher = mock.patch.object(base, "user_env", lambda: dict(env))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from qtedit import environ
+        patcher = mock.patch.object(environ, "STARTUP_ENVIRONMENT", dict(env))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         from qtedit.main_window import MainWindow
         self.commit("f.py", "a = 1\nb = 2\n", "first")
         self.path = os.path.join(self.root, "f.py")
@@ -240,7 +239,7 @@ class WindowTestCase(GitEnv, unittest.TestCase):
     def test_menu(self):
         file_menu = self.window.menuBar().findChild(type(self.window.menuBar().actions()[0].menu()), "menu_file")
         labels = [a.text().replace("&", "").split("\t")[0] for a in file_menu.actions()]
-        self.assertEqual(labels[labels.index("Refresh Status") + 1], "Source Control")
+        self.assertEqual(labels[labels.index("Refresh Status") + 1], "Source Code Control")
         for command_id in ("cmd_SCCdiff", "cmd_SCCblame", "cmd_SCCbranches",
                            "cmd_SCCresolveConflicts", "cmd_SCCmergeAbort"):
             self.assertIn(command_id, self.window._menu_builder.actions)
@@ -252,9 +251,9 @@ class WindowTestCase(GitEnv, unittest.TestCase):
     def test_context_menu(self):
         builder = self.window._menu_builder
         menu = builder.context_menu("editorContextMenu", self.window,
-                                    insert=[(scc.EDITOR_CONTEXT_ANCHOR, scc.MENU)])
+                                    insert=[(scc_controller.EDITOR_CONTEXT_ANCHOR, scc_controller.EDITOR_MENU)])
         nodes = [a.text().replace("&", "") for a in menu.actions()]
-        self.assertEqual(nodes[nodes.index("Quick Bookmarks") + 1], "Source Control")
+        self.assertEqual(nodes[nodes.index("Quick Bookmarks") + 1], "Source Code Control")
         menu.deleteLater()
 
     def test_blame_toggle_and_commit(self):
@@ -273,18 +272,6 @@ class WindowTestCase(GitEnv, unittest.TestCase):
         self.commands["cmd_SCCblame"].run()
         self.assertIsNone(self.scc.blame_of(editor))
         self.assertEqual(editor.marginWidthN(blame.BLAME_MARGIN), 0)
-
-    def test_diff(self):
-        editor = self.window._editor()
-        editor.insertText(0, "# new\n")
-        editor.setSavePoint()
-        with open(self.path, "w") as f:
-            f.write(editor.current_text())
-        shown = []
-        self.window.show_diff_window = lambda text, title, *a, **k: shown.append((title, text))
-        self.commands["cmd_SCCdiff"].run()
-        self.assertEqual(shown[0][0], "Diff: f.py")
-        self.assertIn("+# new", shown[0][1])
 
     def test_resolve_and_checkout_reload(self):
         self.commit("a.txt", "one\ntwo\nthree\n", "start")
@@ -315,34 +302,29 @@ class WindowTestCase(GitEnv, unittest.TestCase):
         self.assertTrue(wait_for(lambda: "c = 3" in self.window._editor().current_text(), 10))
         dialog.close()
 
-    def test_panel_follows_outside_changes(self):
+    def test_watcher_follows_outside_changes(self):
         from qtedit.projects import model as project_model
         project = project_model.create_project(os.path.join(self.root, "p.komodoproject"), "p")
         project_model.save_project(project)
         self.git("add", "p.komodoproject")
         self.git("commit", "-q", "-m", "project")
         self.assertTrue(self.window.open_project_path(project.path, skip_recent_open=True))
-        panel = self.window._vcs_panel
-        self.assertIsNotNone(panel)
         watcher = self.window._repo_watcher
         self.assertEqual(watcher.root, self.root)
         self.assertTrue(watcher.watched())
-
-        def paths():
-            return [panel._tree.topLevelItem(i).data(0, PATH_ROLE)
-                    for i in range(panel._tree.topLevelItemCount())]
-        self.assertEqual(paths(), [])
-        self.write("new.txt", "x\n")
-        self.git("add", "new.txt")  # outside qtedit
-        self.assertTrue(wait_for(lambda: paths() == ["new.txt"], 10))
-        panel._tree.topLevelItem(0).setSelected(True)
-        blames = []
-        self.scc.refresh_blames = lambda: blames.append(1)
-        self.git("commit", "-q", "-m", "outside")
-        self.assertTrue(wait_for(lambda: paths() == [] and blames, 10))
-        self.write("new.txt", "y\n")
-        watcher.check()  # what coming back to the window does
-        self.assertEqual(paths(), ["new.txt"])
+        refreshed = []
+        with mock.patch("qtedit.scc_ui.service.StatusService.refresh_below",
+                        lambda _self, root, forced=False: refreshed.append(root)):
+            self.write("new.txt", "x\n")
+            self.git("add", "new.txt")  # outside qtedit
+            self.assertTrue(wait_for(lambda: self.root in refreshed, 10))
+            blames = []
+            self.scc.refresh_blames = lambda: blames.append(1)
+            self.git("commit", "-q", "-m", "outside")
+            self.assertTrue(wait_for(lambda: blames, 10))
+            refreshed.clear()
+            watcher.check()  # what coming back to the window does
+            self.assertEqual(refreshed, [self.root])
 
     def test_watcher_stops_without_a_repository(self):
         watcher = self.window._repo_watcher

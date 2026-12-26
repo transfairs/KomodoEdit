@@ -163,7 +163,7 @@ class MultipleProjectViewTestCase(_Base):
             "Open Project In New Window", "Show Project in Places", "Make Active Project", "Close Project",
             "Save Project", "Save Project As...", "Rename Project...", "Revert Project", "Refresh Status",
             "Compare File With...", "Add", "Export Package...", "Create Template From Project...",
-            "Show in File Manager", "Remove", "Project Preferences"])
+            "Source Code Control", "Show in File Manager", "Remove", "Project Preferences"])
 
     def mpv_menu(self, project, node=None):
         menu = QMenu()
@@ -216,7 +216,7 @@ class MultipleProjectViewTestCase(_Base):
         self.assertEqual(project_model.load_project(beta.path).folders[-1].name, "Renamed")
         file_items = self.mpv_menu(beta, group.files[0])
         self.assertEqual(list(file_items), ["Open File", "Refresh Status", "Compare File With...",
-                                            "Show in File Manager", "Remove"])
+                                            "Source Code Control", "Show in File Manager", "Remove"])
         with mock.patch.object(self.window, "open_file") as opened:
             file_items["Open File"].trigger()
         opened.assert_called_once_with(path)
@@ -232,8 +232,8 @@ class MultipleProjectViewTestCase(_Base):
         beta = self.window.current_project()
         items = self.mpv_menu(alpha)
         self.assertEqual(list(items)[list(items).index("Add"):],
-                         ["Add", "Export Package...", "Create Template From Project...", "Show in File Manager",
-                          "Remove", "Project Preferences"])
+                         ["Add", "Export Package...", "Create Template From Project...", "Source Code Control",
+                          "Show in File Manager", "Remove", "Project Preferences"])
         project_model.add_group(alpha, "Docs")
         group = alpha.folders[-1]
         project_model.add_file(alpha, os.path.join(self.tmp.name, "alpha", "alpha.txt"), group)
@@ -291,7 +291,7 @@ class ProjectsContextMenuTestCase(_Base):
         current = self.menu(self.paths["alpha"], None)
         self.assertEqual(list(current), [
             "Show in Places", "Close Project", "Save Project", "Save Project As...", "Rename Project...",
-            "Revert Project", "Add", "Open Project", "Open Project In New Window",
+            "Revert Project", "Add", "Source Code Control", "Open Project", "Open Project In New Window",
             "Remove from Recent Projects", "Project Preferences"])
         self.assertTrue(current["Close Project"].isEnabled())
         self.assertFalse(current["Save Project"].isEnabled())  # not dirty
@@ -318,7 +318,7 @@ class ProjectsContextMenuTestCase(_Base):
         self.assertEqual(list(self.menu(None, group)), ["Add", "Show in File Manager", "Remove"])
         self.assertFalse(self.menu(None, group)["Show in File Manager"].isEnabled())
         file_menu = self.menu(None, group.files[0])
-        self.assertEqual(list(file_menu), ["Show in File Manager", "Remove"])
+        self.assertEqual(list(file_menu), ["Source Code Control", "Show in File Manager", "Remove"])
         self.assertTrue(file_menu["Show in File Manager"].isEnabled())
         file_menu["Remove"].trigger()
         self.assertEqual(group.files, [])

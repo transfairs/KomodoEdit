@@ -100,6 +100,9 @@ ELIDE_ROLE = Qt.ItemDataRole.UserRole + 42  # crop="start" trees elide on the le
 # color variable to draw it in, or None.
 STATUS_ROLE = Qt.ItemDataRole.UserRole + 43
 STATUS_MARK_SIZE = 10
+# The scc status color of a file row's name (scc_ui), or None; the same
+# role as the projects tree's (projects/tree_model.py).
+SCC_COLOR_ROLE = Qt.ItemDataRole.UserRole + 44
 STATUS_MARK_PADDING = 18  # padding-right: 18px
 
 
@@ -229,6 +232,7 @@ class PlacesFilterModel(QSortFilterProxyModel):
         self._includes = split_patterns(DEFAULT_INCLUDES)
         self._direction = SORT_NATURAL
         self.status_provider = None  # path -> color variable or None
+        self.scc_color_provider = None  # path -> QColor or None (scc_ui)
         self.setDynamicSortFilter(True)
 
     def set_filters(self, excludes, includes):
@@ -265,6 +269,11 @@ class PlacesFilterModel(QSortFilterProxyModel):
             if self.status_provider is None:
                 return None
             return self.status_provider(self.sourceModel().filePath(self.mapToSource(index)))
+        if role == SCC_COLOR_ROLE:
+            source = self.mapToSource(index)
+            if self.scc_color_provider is None or self.sourceModel().isDir(source):
+                return None
+            return self.scc_color_provider(self.sourceModel().filePath(source))
         if role == FOLDER_ROLE:
             return self.sourceModel().isDir(self.mapToSource(index))
         if role == Qt.ItemDataRole.DecorationRole:
@@ -415,6 +424,9 @@ class KoTreeDelegate(QStyledItemDelegate):
         color = self._text_color
         if is_container and not selected and index.data(FOLDER_ROLE):
             color = self._container_color
+        scc_color = index.data(SCC_COLOR_ROLE)
+        if isinstance(scc_color, QColor) and not index.data(FOLDER_ROLE):
+            color = scc_color  # scc.css: the file's status
         painter.setPen(color)
         text = index.data(Qt.ItemDataRole.DisplayRole) or ""
         right = rect.right()
