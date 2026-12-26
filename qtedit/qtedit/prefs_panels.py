@@ -231,6 +231,41 @@ def register_panel(entry, node, after=None):
     ui["panels"][entry["url"]] = node
 
 
+def register_child_panel(entry, node, parent_ids, after=None):
+    """A page of qtedit's own under a tree entry (a pref overlay's
+    <treechildren id="perlItemChildren">): below the first entry of
+    `parent_ids` that exists, after its child `after` (else last).
+    Registering again replaces it. Returns the parent's id, or None."""
+    ui = load_ui()
+    REGISTERED_URLS.add(entry["url"])
+    ui["panels"][entry["url"]] = node
+
+    def find(entries, wanted):
+        for item in entries:
+            if item.get("id") == wanted:
+                return item
+            found = find(item.get("children") or [], wanted)
+            if found is not None:
+                return found
+        return None
+    for parent_id in parent_ids:
+        parent = find(ui["tree"], parent_id)
+        if parent is None:
+            continue
+        children = [e for e in parent.get("children") or [] if e.get("id") != entry.get("id")]
+        index = next((i + 1 for i, e in enumerate(children) if e.get("id") == after), len(children))
+        children.insert(index, entry)
+        parent["children"] = children
+        return parent_id
+    return None
+
+
+def panel_script(url):
+    """The PANEL_SCRIPTS class of a page: by its whole URL, else by its
+    file name."""
+    return PANEL_SCRIPTS.get(url) or PANEL_SCRIPTS.get(os.path.basename(url))
+
+
 def add_overlay(owner, panel, node, before=None, after=None, parent=None):
     """Put `node` (a prefs_ui.json style {"tag", "attrs", "children"}
     tree) into a panel: before or after the element with that id, else
@@ -539,7 +574,7 @@ class Panel(QWidget):
                 label.setBuddy(self.elements[control])
             else:
                 label.setText(label.text().replace("&&", "\0").replace("&", "").replace("\0", "&"))
-        script = PANEL_SCRIPTS.get(os.path.basename(url))
+        script = panel_script(url)
         self._script = script(self) if script else None
 
     # Layout -------------------------------------------------------------

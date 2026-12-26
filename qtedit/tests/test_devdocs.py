@@ -170,7 +170,10 @@ class MainWindowTestCase(unittest.TestCase):
             window._komodo_commands()[devdocs.COMMAND].run()
         self.assertIs(open_docs.call_args.kwargs["editor"], editor)
         buttons = [b.id for g in toolbar.LEFT for b in g.buttons]
-        self.assertEqual(buttons[buttons.index("httpInspectorButton") + 1], "openDocs")
+        # The add-on's button is appended after the overlays' (the HTTP
+        # Inspector's, the Perl and Tcl Dev Kits').
+        self.assertEqual(buttons[buttons.index("httpInspectorButton") + 1:buttons.index("openDocs")],
+                         ["tb_pdkPerlMenu", "tb_tdkTclMenu"])
         self.assertEqual(devdocs.word_at_cursor(editor), "dumps")
 
 

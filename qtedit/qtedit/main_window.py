@@ -72,6 +72,7 @@ from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
 from qtedit import projectwizard
+from qtedit import perldevkit, tcldevkit
 import qtedit.tutorials as tutorials
 from qtedit.tutorials import data_files as tutorial_files
 from qtedit import state as state_tool_module
@@ -318,6 +319,10 @@ class MainWindow(QMainWindow):
         self._macro_recorder = macros.MacroRecorder(self)
         self._macro_keys = macros.KeyRecorder(self._macro_recorder, self, self.editor_key_command)
         self._macro_recorder.message.connect(lambda msg: self.status_bar.showMessage(msg, 5000))
+        # Komodo IDE's Perl and Tcl Dev Kits: their toolbar buttons before
+        # the toolbar is built.
+        perldevkit.ensure_registered()
+        tcldevkit.ensure_registered()
         self._build_menu()
         self._build_places(project_dir)
         self._build_dbexplorer()
@@ -707,7 +712,8 @@ class MainWindow(QMainWindow):
         menu_nodes = scc_controller.insert_menu(load_menus())
         for insert in (rxx.insert_menu, httpinspector.insert_menu, ishell.insert_menu, publishing.insert_menu,
                        refactoring.insert_menu, profiler.insert_menu, formatters.insert_menu,
-                       projectwizard.insert_menu, tutorials.insert_menu):
+                       projectwizard.insert_menu, tutorials.insert_menu, perldevkit.insert_menu,
+                       tcldevkit.insert_menu):
             menu_nodes = insert(menu_nodes)
         self._menu_builder.build(self.menuBar(), menu_nodes, extra_menus=[("View", debugger_controller.MENU)])
         # scc.css .scc-menu: the disabled items of File > Source Code
@@ -768,6 +774,8 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
 
     def _on_global_pref_changed(self, name):
+        if perldevkit.pref_changed(self, name) or tcldevkit.pref_changed(self, name):
+            return
         if name == keybindings.PREF:
             self._apply_keybindings()
         elif name == ACCESSKEYS_PREF:
@@ -1204,6 +1212,9 @@ class MainWindow(QMainWindow):
             clipboard_manager.COMMAND_CLEAR: Command(lambda: clipboard_manager.history().clear()),
             # Komodo IDE's tutorials (Help > Tutorials)
             **tutorials.commands(self),
+            # Komodo IDE's Perl Dev Kit and PerlApp dialog (perldevkit/), Tcl Dev Kit (tcldevkit/)
+            **perldevkit.commands(self),
+            **tcldevkit.commands(self),
             # Komodo IDE's DevDocs add-on (devdocs.py)
             devdocs.COMMAND: Command(lambda: devdocs.open_docs(get_global_prefs(), editor=self._editor())),
             # Komodo IDE's Run In-line (runinline.py)
@@ -1874,8 +1885,14 @@ class MainWindow(QMainWindow):
             "tabPicker": self._fill_tabs_and_sidebars_menu,
             "buttonInteractiveShell": self._fill_shell_button_menu,
             "buttonCodeProfiler": self._fill_profiler_button_menu,
+            perldevkit.TOOLBAR_BUTTON_ID: lambda m: perldevkit.fill_toolbar_menu(m, self._komodo_commands()),
+            tcldevkit.TOOLBAR_BUTTON_ID: lambda m: tcldevkit.fill_toolbar_menu(m, self._komodo_commands()),
         }, parent=self)
         self._toolbar = toolbar
+        # UpdateToolbarVisibility: the Dev Kits' buttons show by default
+        # while they are installed.
+        perldevkit.update_toolbar_visibility(self)
+        tcldevkit.update_toolbar_visibility(self)
         self.notifier = notify.Notifier(
             self, box=lambda: (toolbar.notification_box
                                if toolbar.notification_box.isVisibleTo(self) else None),
@@ -5007,8 +5024,9 @@ class MainWindow(QMainWindow):
 
     def add_command_to_toolbox(self, command, options):
         """Run Command's Add to Toolbox (ko.toolboxes.addCommand): the
-        command string is its name."""
-        name = command.replace(os.sep, "_").strip() or "command"
+        command string is its name, unless the options give one (the
+        PerlApp dialog's)."""
+        name = options.get("name") or command.replace(os.sep, "_").strip() or "command"
         toolbox_model.create_item(self._toolbox_root, name, toolbox_model.COMMAND, command,
                                   options.get("cwd", ""))
         self._refresh_toolbox()
