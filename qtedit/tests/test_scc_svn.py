@@ -120,7 +120,8 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual([h["revision"] for h in history], ["2", "1"])
         self.assertEqual(history[0]["message"], "Second\nline two")
         self.assertEqual(history[1]["author"], "")
-        self.assertRegex(history[0]["date"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} \(\w{3}, ")
+        # Day and month names follow the locale (Qt sets it from the system).
+        self.assertRegex(history[0]["date"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} \(\w+, ")
 
     def test_bad_xml(self):
         with self.assertRaises(base.SCCError):
