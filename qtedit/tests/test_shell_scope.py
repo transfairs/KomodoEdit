@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from PySide6.QtCore import QEventLoop, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -29,6 +29,12 @@ def spin(ms):
     loop = QEventLoop()
     QTimer.singleShot(ms, loop.quit)
     loop.exec()
+
+
+def flush_deletes():
+    """The deleteLater'd windows deleted now: left pending, their
+    deletion closes the next test's popup (the unified menu's)."""
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def wait_for(condition, timeout=5000):
@@ -90,6 +96,7 @@ SAMPLE = {
 
 class ShellScopeTestCase(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(flush_deletes)
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
         self.prefs = PrefSet()
@@ -208,6 +215,7 @@ class ShellScopeTestCase(unittest.TestCase):
 
 class NpmTestCase(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(flush_deletes)
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
         self.window = FakeWindow(self.root)
@@ -306,6 +314,7 @@ class MainWindowTestCase(unittest.TestCase):
         from qtedit import toolbar
         from qtedit.main_window import MainWindow
         window = MainWindow(restore=False)
+        self.addCleanup(flush_deletes)
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.close_without_asking)
         for name in shell_scope.TOOLS:
