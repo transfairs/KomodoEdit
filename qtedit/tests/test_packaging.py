@@ -18,12 +18,17 @@ sys.path.insert(0, os.path.join(QTEDIT_DIR, "tools"))
 import stage_komodo_data  # noqa: E402
 
 
+# Komodo's tutorial sample files: data (some of it Python 2), not qtedit's modules.
+TUTORIAL_SAMPLES = os.path.join(PACKAGE_DIR, "tutorials", "data")
+
+
 def komodo_paths_in_source():
     """(file, line, relative path) of every os.path.join(...KOMODO_ROOT,
     "literal", ...) in qtedit's own modules (the literal leading parts)."""
     found = []
     for root, dirs, files in os.walk(PACKAGE_DIR):
-        dirs[:] = [d for d in dirs if d not in ("__pycache__", "codeintel3", "SilverCity")]
+        dirs[:] = [d for d in dirs if d not in ("__pycache__", "codeintel3", "SilverCity")
+                   and os.path.join(root, d) != TUTORIAL_SAMPLES]
         for name in files:
             if not name.endswith(".py"):
                 continue

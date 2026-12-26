@@ -72,6 +72,8 @@ from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
 from qtedit import projectwizard
+import qtedit.tutorials as tutorials
+from qtedit.tutorials import data_files as tutorial_files
 from qtedit import state as state_tool_module
 from qtedit.formatters import view as formatters
 from qtedit import profiler
@@ -330,6 +332,7 @@ class MainWindow(QMainWindow):
         clipboard_manager.ensure_registered()
         runinline.ensure_registered()
         devdocs.ensure_registered()
+        tutorials.ensure_registered()
         formatters.ensure_registered()
         scc_ui.ensure_registered()
         scc_ui.warn_at_startup(self)
@@ -704,7 +707,7 @@ class MainWindow(QMainWindow):
         menu_nodes = scc_controller.insert_menu(load_menus())
         for insert in (rxx.insert_menu, httpinspector.insert_menu, ishell.insert_menu, publishing.insert_menu,
                        refactoring.insert_menu, profiler.insert_menu, formatters.insert_menu,
-                       projectwizard.insert_menu):
+                       projectwizard.insert_menu, tutorials.insert_menu):
             menu_nodes = insert(menu_nodes)
         self._menu_builder.build(self.menuBar(), menu_nodes, extra_menus=[("View", debugger_controller.MENU)])
         # scc.css .scc-menu: the disabled items of File > Source Code
@@ -1199,6 +1202,8 @@ class MainWindow(QMainWindow):
                 lambda: clipboard_manager.open_popup(self._editor()),
                 enabled=lambda: self._editor() is not None),
             clipboard_manager.COMMAND_CLEAR: Command(lambda: clipboard_manager.history().clear()),
+            # Komodo IDE's tutorials (Help > Tutorials)
+            **tutorials.commands(self),
             # Komodo IDE's DevDocs add-on (devdocs.py)
             devdocs.COMMAND: Command(lambda: devdocs.open_docs(get_global_prefs(), editor=self._editor())),
             # Komodo IDE's Run In-line (runinline.py)
@@ -4697,6 +4702,7 @@ class MainWindow(QMainWindow):
         toolbox_model.import_file_templates(self._toolbox_root)
         toolbox_model.import_abbreviations(self._toolbox_root)
         toolbox_model.import_sample_tools(self._toolbox_root)
+        tutorial_files.import_tutorials(self._toolbox_root)
         self._abbreviations = abbrev.Abbreviations(self._abbreviation_trees)
         self._session_path = os.path.join(config_dir, session.FILENAME)
 
@@ -4924,6 +4930,8 @@ class MainWindow(QMainWindow):
             self.use_folder_template(item)
         elif item.type == toolbox_model.URL:
             hyperlinks.open_url(item.value.strip())  # invoke_openURLInBrowser
+        elif item.type == toolbox_model.TUTORIAL:
+            tutorials.start_item(self, item)  # invoke_startTutorial
 
     def _insert_snippet(self, item):
         """peSnippet.js snippetInsert."""
@@ -5187,6 +5195,10 @@ class MainWindow(QMainWindow):
         if kind == toolbox_model.SNIPPET:
             add("Insert Snippet", lambda: self.invoke_tool(item), single)
             add("Edit Snippet", lambda: self._edit_toolbox_item(item), single)
+        if kind == toolbox_model.TUTORIAL:
+            add("Start Tutorial", lambda: self.invoke_tool(item), single)
+            add("Edit Tutorial", lambda: self._open_snippet_editor(item), single)
+            add("Edit Tutorial Logic", lambda: self._open_snippet_editor(tutorials.logic_item(item)), single)
         if kind not in ("standardToolbox", "folder"):
             raw = paths[0] if paths else None
             if raw and os.path.isdir(raw):
@@ -5223,8 +5235,11 @@ class MainWindow(QMainWindow):
         for label, kind in (("New Userscript...", toolbox_model.MACRO), ("New Snippet...", toolbox_model.SNIPPET),
                             ("New Command...", toolbox_model.COMMAND), ("New URL...", toolbox_model.URL),
                             ("New Template...", toolbox_model.TEMPLATE),
-                            ("New Folder Template...", toolbox_model.FOLDER_TEMPLATE)):
-            menu.addAction(icons.svg_icon(f"{kind.lower()}.svg"), label).triggered.connect(
+                            ("New Folder Template...", toolbox_model.FOLDER_TEMPLATE),
+                            ("New Tutorial...", toolbox_model.TUTORIAL)):
+            icon = (tutorial_files.tutorial_icon() if kind == toolbox_model.TUTORIAL
+                    else icons.svg_icon(f"{kind.lower()}.svg"))
+            menu.addAction(icon, label).triggered.connect(
                 lambda _c=False, k=kind: self.toolbox_new(target, k))
         menu.addSeparator()
         for label, kind in (("New Folder...", toolbox_ops.FOLDER), ("New Custom Menu", toolbox_ops.MENU),
@@ -5261,6 +5276,11 @@ class MainWindow(QMainWindow):
         ask_name = ask_name or (lambda title: QInputDialog.getText(self, title, "Name:")[0])
         if kind == toolbox_model.FOLDER_TEMPLATE:
             return self.add_folder_template(folder)
+        if kind == toolbox_model.TUTORIAL:
+            path = tutorials.add_tutorial(self, folder)
+            if path:
+                self._refresh_toolbox()
+            return path
         if kind in (toolbox_model.SNIPPET, toolbox_model.COMMAND):
             return self._create_toolbox_item(folder, kind)
         if kind in (toolbox_ops.MENU, toolbox_ops.TOOLBAR) and toolbox_ops.in_menu_or_toolbar(
@@ -5489,6 +5509,10 @@ class MainWindow(QMainWindow):
         item = index.data(TOOLBOX_ITEM_ROLE)
         kind = index.data(TOOLBOX_KIND_ROLE)
         path = index.data(TOOLBOX_PATH_ROLE)
+        if item is not None and item.type == toolbox_model.TUTORIAL:
+            if tutorials.edit_properties(self, item):
+                self._refresh_toolbox()
+            return True
         if item is not None and item.type == toolbox_model.MACRO:
             return self._edit_macro_properties(item)
         if item is not None and item.type == toolbox_model.FOLDER_TEMPLATE:
@@ -5560,7 +5584,7 @@ class MainWindow(QMainWindow):
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
             existing = editor.toolbox_item
-            if existing is not None and existing.path == item.path:
+            if existing is not None and existing.path == item.path and existing.type == item.type:
                 self.tabs.setCurrentIndex(i)
                 return
 
@@ -5573,7 +5597,12 @@ class MainWindow(QMainWindow):
             editor.set_lexer_by_name(item.data.get("language") or "JavaScript")
         elif item.type == toolbox_model.TEMPLATE and item.language:
             editor.set_lexer_by_name(item.language)
-        kind = {toolbox_model.MACRO: "Macro", toolbox_model.TEMPLATE: "Template"}.get(item.type, "Snippet")
+        elif item.type == toolbox_model.TUTORIAL:
+            editor.set_lexer_by_name("YAML")
+        elif item.type == toolbox_model.TUTORIAL_LOGIC:
+            editor.set_lexer_by_name("JavaScript")
+        kind = {toolbox_model.MACRO: "Macro", toolbox_model.TEMPLATE: "Template", toolbox_model.TUTORIAL: "Tutorial",
+                toolbox_model.TUTORIAL_LOGIC: "Tutorial Logic"}.get(item.type, "Snippet")
         index = self._add_editor_tab(editor, f"{kind}: {item.name}")
         self.tabs.setTabToolTip(index, item.path)
         self.tabs.setCurrentIndex(index)

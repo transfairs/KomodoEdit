@@ -28,6 +28,10 @@ MACRO = "macro"
 TEMPLATE = "template"
 FOLDER_TEMPLATE = "folder_template"  # folder_templates.py
 URL = "URL"  # peURL.js: opened in the browser
+TUTORIAL = "tutorial"  # Komodo IDE's tutorials (qtedit/tutorials); its logic is data["logic"]
+# A tutorial's logic in an editor tab (invoke_editTutorialLogic): saving it
+# writes the tutorial's "logic" field, not its value.
+TUTORIAL_LOGIC = "tutorial_logic"
 # koToolbox2 macro defaults (macros.js saveToToolbox).
 _MACRO_FIELDS = {"language": "JavaScript", "async": False, "trigger_enabled": False,
                  "trigger": "trigger_postopen"}
@@ -69,13 +73,15 @@ def ensure_default_toolbox(root_path):
 
 TOOL_META_START = "komodo tool: "
 _META_RE = re.compile(r"(\w+):\s*(.*)\n")
+_SUB_META_RE = re.compile(r"komodo meta:\s*(.*)\n")
 
 
-def read_clean_data(text, path=""):
-    """koToolbox2.DataParser.readCleanData, without "komodo meta"
-    sub-sections: the "komodo tool: <name>" line (within the first two),
-    its "===" underline, "key: value" lines in the language's comments up
-    to the closing "===" line, then the value. None if it isn't a tool."""
+def _is_separator(line):
+    return "===" in line and line.strip().endswith("=")
+
+
+def _parse_clean(text, path=""):
+    """read_clean_data, and the number of header lines before the value."""
     data = {"value": "", "is_clean": "true"}
     lines = text.splitlines(keepends=True)
     start = None
@@ -86,7 +92,7 @@ def read_clean_data(text, path=""):
             start = num + 2  # skip the underline
             break
     if start is None:
-        return None
+        return None, 0
     i = start
     while i < len(lines):
         line = lines[i]
@@ -96,9 +102,64 @@ def read_clean_data(text, path=""):
             data[match.group(1)] = match.group(2)
         elif "===" in line:
             break
-    data["value"] = "".join(lines[i:])
+    header = i
+    key, parts = "value", []
+    while i < len(lines):
+        line = lines[i]
+        sub = _SUB_META_RE.search(lines[i + 1]) if _is_separator(line) and i + 1 < len(lines) else None
+        if sub:
+            # writeCleanData put a newline before the sub-section's separator.
+            data[key] = _drop_one_newline("".join(parts))
+            key, parts = sub.group(1).strip(), []
+            i += 2
+            if i < len(lines) and _is_separator(lines[i]):
+                i += 1  # its closing separator
+            continue
+        parts.append(line)
+        i += 1
+    data[key] = "".join(parts)
     data["name"] = (data.get("name") or os.path.splitext(os.path.basename(path))[0]).strip()
-    return data
+    return data, header
+
+
+def _drop_one_newline(text):
+    if text.endswith("\r\n"):
+        return text[:-2]
+    return text[:-1] if text.endswith("\n") else text
+
+
+def read_clean_data(text, path=""):
+    """koToolbox2.DataParser.readCleanData: the "komodo tool: <name>" line
+    (within the first two), its "===" underline, "key: value" lines in the
+    language's comments up to the closing "===" line, then the value, and
+    "komodo meta: <key>" sub-sections (a tutorial's logic) between "==="
+    lines. None if it isn't a tool.
+
+    Unlike Komodo, a "===" line in the value that doesn't start a
+    sub-section keeps the line after it (Komodo dropped it), and a value
+    read back doesn't grow by the newline written before a sub-section."""
+    return _parse_clean(text, path)[0]
+
+
+def _clean_separator(name, prefix="// "):
+    return prefix + "=" * len(TOOL_META_START + name)
+
+
+def write_clean_tool(path, name, fields, value, sub_sections=(), prefix="// "):
+    """writeCleanData for a tool without a language (a tutorial): the
+    name line, the fields, the value and its sub-sections."""
+    separator = _clean_separator(name, prefix)
+    out = f"{prefix}{TOOL_META_START}{name}\n{separator}\n"
+    for key in sorted(fields):
+        field_value = fields[key]
+        if key in ("name", "value") or field_value in ("", None) or "\n" in str(field_value):
+            continue
+        out += f"{prefix}{key}: {field_value}\n"
+    out += separator + "\n" + value
+    for key, content in sub_sections:
+        out += f"\n{separator}\n{prefix}komodo meta: {key}\n{separator}\n{content}"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(out)
 
 
 def _read_data(path):
@@ -117,8 +178,11 @@ def _parse_item(path):
     if not data:
         return None
     item_type = data.get("type")
-    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE, URL):
+    if item_type not in (SNIPPET, COMMAND, MACRO, TEMPLATE, FOLDER_TEMPLATE, URL, TUTORIAL):
         return None
+    if item_type == TUTORIAL:
+        logic = data.get("logic") or ""
+        data["logic"] = logic if isinstance(logic, str) else "\n".join(logic)
     if item_type == SNIPPET and "language" not in data:
         data["language"] = abbreviation_language(path)
     value = data.get("value") or [""]
@@ -239,6 +303,10 @@ def _item_data(name, item_type, value, cwd, language=""):
                 "treat_as_ejs": "false", "lang_default": "false"}
     if item_type == MACRO:
         return {"name": name, "type": item_type, "value": value.splitlines(), **_MACRO_FIELDS}
+    if item_type == TUTORIAL:
+        # peTutorial.js / koTools _KoTutorial: value and logic as lines.
+        return {"name": name, "type": item_type, "value": value.splitlines(), "logic": [],
+                "trigger_enabled": 0}
     data = {"name": name, "type": item_type, "value": [value]}
     if item_type == URL:
         return data
@@ -319,16 +387,51 @@ def rewrite_data(path, fields):
         json.dump(data, f, indent=2)
 
 
+def write_tutorial(path, name, value, logic):
+    """A tutorial's value (its YAML) and logic, its other fields kept
+    (koTools _KoTutorial.save)."""
+    if path.endswith(CLEAN_EXTENSION):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                old = read_clean_data(f.read(), path) or {}
+        except OSError:
+            old = {}
+        fields = {k: v for k, v in old.items() if k not in ("value", "logic", "name") and isinstance(v, str)}
+        fields.setdefault("type", TUTORIAL)
+        write_clean_tool(path, name, fields, value, [("logic", logic)] if logic else ())
+        return
+    try:
+        old = _read_data(path) or {}
+    except (OSError, ValueError):
+        old = {}
+    data = {**old, "name": name, "type": TUTORIAL, "value": value.splitlines(), "logic": logic.splitlines()}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
 def update_item(path, name, item_type, value, cwd="", language=""):
     """Overwrite an existing item file's content in place -- the path/
     filename stays the same, renaming isn't supported here. A clean
-    (.ktf) file keeps its header and gets the new value after it."""
+    (.ktf) file keeps its header and gets the new value after it. A
+    tutorial keeps its logic; TUTORIAL_LOGIC writes a tutorial's logic."""
+    if item_type in (TUTORIAL, TUTORIAL_LOGIC):
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+        old = (read_clean_data(text, path) if path.endswith(CLEAN_EXTENSION) else json.loads(text)) or {}
+        old_value = old.get("value") or ""
+        old_value = old_value if isinstance(old_value, str) else "\n".join(old_value)
+        old_logic = old.get("logic") or ""
+        old_logic = old_logic if isinstance(old_logic, str) else "\n".join(old_logic)
+        if item_type == TUTORIAL:
+            write_tutorial(path, old.get("name") or name, value, old_logic)
+        else:
+            write_tutorial(path, old.get("name") or name, old_value, value)
+        return
     if path.endswith(CLEAN_EXTENSION):
         with open(path, "r", encoding="utf-8") as f:
             text = f.read()
         lines = text.splitlines(keepends=True)
-        data = read_clean_data(text, path)
-        head = len(lines) - len(data["value"].splitlines(keepends=True)) if data["value"] else len(lines)
+        _data, head = _parse_clean(text, path)
         header = "".join(lines[:head])
         if not header.endswith("\n"):
             header += "\n"

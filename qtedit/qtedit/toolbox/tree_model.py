@@ -25,6 +25,12 @@ _TYPE_ICONS = {"snippet": "snippet.svg", "command": "command.svg", "macro": "mac
 
 def _icon(kind):
     from qtedit import icons
+    if kind == "tutorial":
+        # Komodo IDE's toolbox/tutorial.svg (Komodo Edit has none).
+        from qtedit.tutorials.data_files import tutorial_icon
+        icon = tutorial_icon()
+        if not icon.isNull():
+            return icon
     name = _TYPE_ICONS.get(kind)
     if name:
         icon = icons.svg_icon(name)

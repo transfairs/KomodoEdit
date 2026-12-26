@@ -58,7 +58,7 @@ python_classes = ["*TestCase"]
 [tool.coverage.run]
 source = ["qtedit"]
 # Vendored code: codeintel3 (Komodo's codeintel2), SilverCity, the support scripts.
-omit = ["qtedit/codeintel3/*", "qtedit/SilverCity/*", "qtedit/support/*"]
+omit = ["qtedit/codeintel3/*", "qtedit/SilverCity/*", "qtedit/support/*", "qtedit/tutorials/data/*"]
 
 [build-system]
 requires = ["setuptools>=68"]
