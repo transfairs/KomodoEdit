@@ -796,6 +796,32 @@ class Commando(QFrame):
 
     # -- subscopes ------------------------------------------------------
 
+    def show_subscope(self, scope_id, *ids):
+        """showSubscope: Commando at this scope, entering the results with
+        these ids one after another; a callable ends the chain."""
+        pending = list(ids)
+        delay = int(self.prefs.get("commando_result_render_delay", 0)) + 10
+
+        def select_next():
+            def pick():
+                if not pending:
+                    return
+                subscope_id = pending.pop(0)
+                if callable(subscope_id):
+                    subscope_id()
+                    return
+                if self._render_timer.isActive():
+                    self._flush_results()
+                for result in self._rendered:
+                    if result.id == subscope_id:
+                        if result.is_scope:
+                            self.set_subscope(result, True, select_next)
+                        return
+            QTimer.singleShot(delay, pick)
+
+        self.show_commando(scope_id)
+        self.select_scope(scope_id, select_next)
+
     def set_subscope(self, subscope=None, record=True, callback=None):
         if subscope is not None and subscope.scope not in self.scopes:
             return False

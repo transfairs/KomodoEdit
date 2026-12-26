@@ -303,11 +303,37 @@ def transparent(widget):
     return widget
 
 
+# Komodo IDE's ids of groupboxes that Edit's pages have without one
+# (anchors of the IDE's overlays, the Shell scope's interpreter boxes):
+# {panel: {caption: id}}.
+IDE_GROUPBOX_IDS = {
+    "python": {"Default Python Interpreter": "defaultPythonInterpreterGroupBox"},
+    "python3": {"Default Python 3 Interpreter": "defaultPython3InterpreterGroupBox"},
+    "environ": {"Environment": "environ-prefs-groupbox"},
+}
+
+
+def _add_ide_ids(ui):
+    for panel, ids in IDE_GROUPBOX_IDS.items():
+        node = ui["panels"].get(panel_url(panel))
+
+        def visit(node, ids=ids):
+            if node.get("tag") == "groupbox" and not node.get("attrs", {}).get("id"):
+                for child in node.get("children", []):
+                    if child.get("tag") == "caption" and child.get("attrs", {}).get("label") in ids:
+                        node.setdefault("attrs", {})["id"] = ids[child["attrs"]["label"]]
+            for child in node.get("children", []):
+                visit(child)
+        if node is not None:
+            visit(node)
+
+
 def load_ui():
     global _ui
     if _ui is None:
         with open(UI_PATH, encoding="utf-8") as f:
             _ui = json.load(f)
+        _add_ide_ids(_ui)
     return _ui
 
 

@@ -151,6 +151,7 @@ def share_enabled(window):
 def register():
     """The buttons, for every window."""
     share.register_category()
+    toolbar.ensure_add_button()  # Komodo IDE's
     share_slack.register()
     toolbar.register_dynamic(toolbar.DynamicButton(
         LINT_ID, "Syntax Checking Result", "Jump to next syntax checking result",

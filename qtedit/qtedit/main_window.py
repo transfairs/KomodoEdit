@@ -70,7 +70,7 @@ from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
-from qtedit import clipboard_manager, devdocs, runinline
+from qtedit import clipboard_manager, devdocs, runinline, shell_scope
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -323,6 +323,7 @@ class MainWindow(QMainWindow):
         clipboard_manager.ensure_registered()
         runinline.ensure_registered()
         devdocs.ensure_registered()
+        shell_scope.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()

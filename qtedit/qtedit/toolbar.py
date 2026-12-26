@@ -374,7 +374,10 @@ class DynamicButton:
     is_enabled decides whether the button shows at all; state returns
     (counter, state), counter None for no badge and state "ok", "error",
     "warning" or "info". The callables get the main window: every window
-    shows the button."""
+    shows the button. menuitems_initialize (Komodo IDE) are the items
+    the "Add .." button offers while is_enabled says no (Initialize a
+    package.json, a new publishing configuration). A menu item with
+    "items" is a submenu, "icon" its .icon-<name>."""
     id: str
     label: str
     tooltip: str = ""
@@ -386,6 +389,7 @@ class DynamicButton:
     group: str = "default"
     group_ordinal: int = 1000
     ordinal: int = 0
+    menuitems_initialize: object = None
 
 
 # #side-top-toolbar's buttons, in registration order.
@@ -413,6 +417,35 @@ def unregister_dynamic(button_id, notify=True):
 def _dynamic_changed():
     for listener in list(_dynamic_listeners):
         listener()
+
+
+ADD_BUTTON_ID = "dynamic-button-add"
+
+
+def available_to_add(window):
+    """getAvailableToAdd: a submenu per button that is hidden (is_enabled
+    says no) and has menuitems_initialize."""
+    available = []
+    for button in DYNAMIC:
+        if button.menuitems_initialize is None or button.is_enabled is None:
+            continue
+        try:
+            if button.is_enabled(window):
+                continue
+        except Exception:  # a broken check: offer nothing for it
+            continue
+        items = button.menuitems_initialize
+        items = items(window) if callable(items) else items
+        if items:
+            available.append({"label": button.label, "icon": button.icon, "items": list(items)})
+    return available
+
+
+def ensure_add_button():
+    """Komodo IDE's "Add .." button, first on the side toolbar."""
+    if not any(b.id == ADD_BUTTON_ID for b in DYNAMIC):
+        register_dynamic(DynamicButton(ADD_BUTTON_ID, "Add ..", "Add ..", icon="plus", menuitems=available_to_add,
+                                       is_enabled=lambda window: True, group="add", group_ordinal=0, ordinal=0))
 
 
 def dynamic_groups():
@@ -697,9 +730,18 @@ class KomodoToolbar(QToolBar):
     def _fill_dynamic_menu(self, menu, spec):
         """updateMenu: the items menuitems returns, None a separator."""
         menu.clear()
-        for item in spec.menuitems(self.window()) or []:
+        self._fill_dynamic_items(menu, spec.menuitems(self.window()) or [])
+
+    def _fill_dynamic_items(self, menu, items):
+        for item in items:
             if item is None:
                 menu.addSeparator()
+                continue
+            if "items" in item:
+                sub = menu.addMenu(item.get("label", ""))
+                if item.get("icon"):
+                    sub.setIcon(icon_for(Button("", None, f".icon-{item['icon']}:before", item.get("label", ""), "")))
+                self._fill_dynamic_items(sub, item["items"])
                 continue
             # menupopup { max-width: 320px } with crop="end".
             text, accel = item.get("label", ""), item.get("acceltext") or ""

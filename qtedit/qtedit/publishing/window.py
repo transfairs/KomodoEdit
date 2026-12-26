@@ -423,4 +423,5 @@ def register_dynamic_button():
         return controller.dynamic_menuitems() if controller is not None else []
     toolbar.register_dynamic(toolbar.DynamicButton(
         DYNAMIC_BUTTON_ID, "Publishing", "Open Publishing Dialog", icon="cloud",
-        command="cmd_publishingOpenDialog", menuitems=menuitems, is_enabled=enabled, group_ordinal=300))
+        command="cmd_publishingOpenDialog", menuitems=menuitems, is_enabled=enabled, group_ordinal=300,
+        menuitems_initialize=[{"label": "New Configuration", "command": "cmd_publishingNewConfiguration"}]))

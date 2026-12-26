@@ -61,6 +61,31 @@ class DynamicToolbarTestCase(unittest.TestCase):
         self.assertTrue(tool.isHidden())
         self.assertTrue(self.bar._side.isHidden())
 
+    def test_add_button_offers_hidden_buttons_initialize(self):
+        """Komodo IDE's "Add ..": a submenu per hidden button with
+        menuitems_initialize, nothing for shown ones."""
+        ran = []
+        toolbar.ensure_add_button()
+        toolbar.ensure_add_button()
+        toolbar.register_dynamic(toolbar.DynamicButton(
+            "pkg", "Package", icon="npm", menuitems=lambda w: [], is_enabled=lambda w: False,
+            menuitems_initialize=lambda w: [{"label": "Initialize", "command": lambda: ran.append("init")}]))
+        toolbar.register_dynamic(toolbar.DynamicButton(
+            "shown", "Shown", menuitems=lambda w: [], is_enabled=lambda w: True,
+            menuitems_initialize=[{"label": "Never"}]))
+        self.assertEqual([b.id for b in toolbar.DYNAMIC].count(toolbar.ADD_BUTTON_ID), 1)
+        self.assertEqual(self.side_order()[0], "dynamic-group-add")
+        tool = self.bar.dynamic_buttons[toolbar.ADD_BUTTON_ID]
+        self.assertFalse(tool.isHidden())
+        tool.menu().aboutToShow.emit()
+        actions = tool.menu().actions()
+        self.assertEqual([a.text() for a in actions], ["Package"])
+        sub = actions[0].menu()
+        self.assertFalse(actions[0].icon().isNull())
+        self.assertEqual([a.text() for a in sub.actions()], ["Initialize"])
+        sub.actions()[0].trigger()
+        self.assertEqual(ran, ["init"])
+
     def test_callables_get_the_window_and_set_the_badge(self):
         seen = []
         spec = toolbar.DynamicButton(
@@ -194,7 +219,9 @@ class SideButtonsTestCase(unittest.TestCase):
             side_buttons.register()
             ids = [b.id for b in toolbar.DYNAMIC]
             self.assertEqual(ids.count(side_buttons.LINT_ID), 1)
-            self.assertEqual(toolbar.dynamic_groups()[0][0], "default")
+            self.assertEqual(ids.count(toolbar.ADD_BUTTON_ID), 1)
+            # Komodo IDE's "Add .." first, then Edit's lint button.
+            self.assertEqual([g for g, _b in toolbar.dynamic_groups()[:2]], ["add", "default"])
         finally:
             del toolbar.DYNAMIC[:]
             toolbar.DYNAMIC.extend(saved)

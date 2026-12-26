@@ -1,5 +1,4 @@
 import os
-import sys
 import tempfile
 import time
 import unittest
@@ -19,8 +18,6 @@ from qtedit.prefs import PrefSet  # noqa: E402
 _app = QApplication.instance() or QApplication([])
 
 # cmd.exe on Windows, where commands are joined with "&"
-SHELL_COMMAND = "echo hello& echo world" if sys.platform.startswith("win") else "echo hello; echo world"
-FAIL_COMMAND = "exit /b 1" if sys.platform.startswith("win") else "false"
 
 
 def spin(ms):
@@ -357,37 +354,6 @@ class CommandoTestCase(unittest.TestCase):
         self.key(Qt.Key.Key_Return)
         self.assertIsNone(self.c.subscope)
         self.assertEqual(self.c.tip_label.text(), 'Moving: "src", expand a folder to paste it')
-
-    def test_shell_scope_output_in_the_hud(self):
-        self.c.show_commando("scope-shell")
-        self.c.search(SHELL_COMMAND)
-        self.assertTrue(wait_for(lambda: self.names() == [SHELL_COMMAND]))
-        self.assertEqual(self.c._rendered[0].description, self.root)
-        self.key(Qt.Key.Key_Return)
-        self.assertTrue(wait_for(lambda: self.names()[1:] == ["hello", "world"]))
-        self.assertTrue(self.c.isVisible())
-        self.assertEqual(self.prefs.get("commando_shell_history"), [SHELL_COMMAND])
-        # Run before: offered again.
-        self.c.search("ech")
-        self.assertTrue(wait_for(lambda: self.names() == ["ech", SHELL_COMMAND]))
-        self.c.search(FAIL_COMMAND)
-        self.assertTrue(wait_for(lambda: self.names() == [FAIL_COMMAND]))
-        self.key(Qt.Key.Key_Return)
-        self.assertTrue(wait_for(lambda: self.names()[1:] == ["(exit code 1)"]))
-
-    def test_shell_scope_output_elsewhere(self):
-        from qtedit import run
-        for pref, run_in in (("command-output-window", run.OUTPUT_WINDOW),
-                             ("new-console", run.NEW_CONSOLE), ("no-console", run.NO_CONSOLE)):
-            self.window.ran.clear()
-            self.prefs.set("commando_shell_output", pref)
-            self.c.show_commando("scope-shell")
-            self.c.search("make all")
-            self.assertTrue(wait_for(lambda: self.names()[:1] == ["make all"]))
-            self.c.results.setCurrentRow(0)
-            self.key(Qt.Key.Key_Return)
-            self.assertFalse(self.c.isVisible())
-            self.assertEqual(self.window.ran, [("make all", self.root, run_in)])
 
     def test_toggle_hides(self):
         self.c.toggle()

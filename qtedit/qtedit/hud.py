@@ -73,6 +73,18 @@ class OutputHud(QFrame):
         return self.output.toPlainText()
 
     def run(self, program, argv, cwd, env=None, temp_dir=None):
+        """program with its arguments."""
+        process = self._process(cwd, env, temp_dir)
+        process.start(program, argv)
+
+    def run_shell(self, command, cwd, env=None, shell=None):
+        """A command line through the shell (ko/shell exec)."""
+        from qtedit import shell as shell_module
+        process = self._process(cwd, env, None)
+        shell_module.setup(process, command, shell)
+        process.start()
+
+    def _process(self, cwd, env, temp_dir):
         from qtedit import shell
         self.temp_dir = temp_dir
         process = QProcess(self)
@@ -89,7 +101,7 @@ class OutputHud(QFrame):
         process.errorOccurred.connect(self._error)
         self.process = process
         self.running = True
-        process.start(program, argv)
+        return process
 
     def _finished(self, code, status):
         if not self.running:
