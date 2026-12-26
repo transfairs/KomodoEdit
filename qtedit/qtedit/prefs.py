@@ -17,6 +17,7 @@ import sys
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
 from qtedit import userdata
+from qtedit.formatters.defaults import DEFAULT_PREFS as FORMATTER_DEFAULTS
 
 # Komodo's own defaults (lib/support/prefs.xml) come from
 # skin/komodo12/prefs_defaults.json; these are qtedit's exceptions.
@@ -59,6 +60,9 @@ DEFAULT_PREFS = {
     # ask, as ko.dialogs.yesNo does for an unset doNotAsk pref.
     "donotask_allow_remote_profiling": False,
     "donotask_action_allow_remote_profiling": "",
+    # Komodo IDE's formatter configurations (configuredFormatters and one
+    # dict per configuration id, formatters/defaults.py).
+    **FORMATTER_DEFAULTS,
 }
 
 # Defaults add-ons declare (prefs.xml / install.rdf's default prefs),

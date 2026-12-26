@@ -6,3 +6,4 @@ pyenchant>=3.2
 apsw>=3.53
 debugpy>=1.8
 keyring>=25
+jsbeautifier>=1.14

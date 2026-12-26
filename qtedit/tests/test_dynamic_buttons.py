@@ -221,7 +221,7 @@ class SideButtonsTestCase(unittest.TestCase):
             self.assertEqual(ids.count(side_buttons.LINT_ID), 1)
             self.assertEqual(ids.count(toolbar.ADD_BUTTON_ID), 1)
             # Komodo IDE's "Add .." first, then Edit's lint button.
-            self.assertEqual([g for g, _b in toolbar.dynamic_groups()[:2]], ["add", "default"])
+            self.assertEqual([g for g, _b in toolbar.dynamic_groups()[:2]], ["add", "linters"])
         finally:
             del toolbar.DYNAMIC[:]
             toolbar.DYNAMIC.extend(saved)

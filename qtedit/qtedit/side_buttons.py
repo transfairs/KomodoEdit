@@ -1,11 +1,14 @@
 """Komodo's dynamic buttons in #side-top-toolbar: the lintresults
 module's "Syntax Checking Result", uilayout's "View in Browser" and
 share/sources/editor.js's "Share" (share.py; the tool is Slack with the
-user's own credentials, share_slack.py, since kopy.io is gone).
+user's own credentials, share_slack.py, since kopy.io is gone), and
+Komodo IDE's "Format Current File/Selection" (formatters/view.py). As in
+Komodo IDE, the syntax checking button is in the "linters" group.
 
 The callables get the main window (toolbar.DynamicButton)."""
 
 from qtedit import lint, preview, runinline, share, share_slack, toolbar
+from qtedit.formatters import view as formatters
 
 LINT_ID = "dynamic-button-syntax-checking-result"
 PREVIEW_ID = "dynamic-button-view-in-browser"
@@ -156,7 +159,9 @@ def register():
     toolbar.register_dynamic(toolbar.DynamicButton(
         LINT_ID, "Syntax Checking Result", "Jump to next syntax checking result",
         icon="circle-code", command="cmd_nextLintResult", menuitems=lint_menuitems,
-        is_enabled=lint_enabled, state=lint_state, group_ordinal=100))
+        is_enabled=lint_enabled, state=lint_state, group="linters", group_ordinal=100))
+    # Komodo IDE's formatters: "Format Current File/Selection".
+    formatters.register_button()
     toolbar.register_dynamic(toolbar.DynamicButton(
         PREVIEW_ID, "View in Browser", "View in Browser", icon="earth2",
         command="cmd_browserPreview", menuitems=preview_menuitems, group="preview",

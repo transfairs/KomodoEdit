@@ -71,6 +71,7 @@ from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
+from qtedit.formatters import view as formatters
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -323,6 +324,7 @@ class MainWindow(QMainWindow):
         clipboard_manager.ensure_registered()
         runinline.ensure_registered()
         devdocs.ensure_registered()
+        formatters.ensure_registered()
         shell_scope.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
@@ -685,10 +687,13 @@ class MainWindow(QMainWindow):
             "menu_mruWindows": self._fill_recent_windows_menu,
             "menu_toolsRecentCommands": lambda menu: run.fill_recent_commands_menu(
                 menu, get_global_prefs(), self._runner.run_encoded),
+            # formatters-overlay.xul: loadFormatterMenusForCurrentView
+            formatters.CODE_MENU_ID: self._fill_format_menu,
+            formatters.CONTEXT_MENU_ID: self._fill_format_menu,
         }, keys=lambda command_id: keybindings.current().active_keys(command_id))
-        self._menu_builder.build(self.menuBar(), profiler.insert_menu(refactoring.insert_menu(publishing.insert_menu(
-                                     ishell.insert_menu(httpinspector.insert_menu(rxx.insert_menu(scc.insert_menu(
-                                         load_menus()))))))),
+        self._menu_builder.build(self.menuBar(), formatters.insert_menu(profiler.insert_menu(refactoring.insert_menu(
+                                     publishing.insert_menu(ishell.insert_menu(httpinspector.insert_menu(
+                                         rxx.insert_menu(scc.insert_menu(load_menus())))))))),
                                  extra_menus=[("View", debugger_controller.MENU)])
         shell_menu = self.menuBar().findChild(QMenu, "menu_interactiveShell")
         if shell_menu is not None:
@@ -1179,6 +1184,11 @@ class MainWindow(QMainWindow):
             devdocs.COMMAND: Command(lambda: devdocs.open_docs(get_global_prefs(), editor=self._editor())),
             # Komodo IDE's Run In-line (runinline.py)
             runinline.COMMAND: Command(self.run_inline, enabled=lambda: runinline.is_enabled(self._editor())),
+            # Komodo IDE's formatters (formatters/)
+            formatters.COMMAND: Command(self.format_view,
+                                        enabled=lambda: formatters.is_formatting_enabled(self._editor())),
+            formatters.COMMAND_BLOCK: Command(self.format_sub_language_block,
+                                              enabled=lambda: formatters.is_formatting_enabled(self._editor())),
             "cmd_toolsRx": Command(self._rx_toolkit),
             httpinspector.COMMAND: Command(self._http_inspector),
             # Tools > Code Profiler (profiler/)
@@ -2636,6 +2646,26 @@ class MainWindow(QMainWindow):
         panel over the editor area."""
         return runinline.run(self, self._editor(), get_global_prefs(), anchor=self._editor_box)
 
+    # Formatters (formatters/) -----------------------------------------------------
+
+    def format_view(self):
+        """cmd_format: the selection (spanning lines) or the document,
+        with the language's default formatter configuration."""
+        editor = self._editor()
+        if formatters.check_formatting_enabled(self, editor):
+            formatters.format_view(editor, self)
+
+    def format_sub_language_block(self):
+        """cmd_formatSubLanguageBlock: the sub-language block at the
+        caret."""
+        editor = self._editor()
+        if formatters.check_formatting_enabled(self, editor):
+            formatters.format_sub_language_block(editor, self)
+
+    def _fill_format_menu(self, menu):
+        """Code > Format and the editor context menu's Format."""
+        formatters.fill_menu(menu, formatters.menu_items(self._editor(), self))
+
     # Database Explorer (dbexplorer/) ---------------------------------------------
 
     def _build_dbexplorer(self):
@@ -2975,6 +3005,8 @@ class MainWindow(QMainWindow):
             insert.append((scc.EDITOR_CONTEXT_ANCHOR, scc.MENU))
         # refactoring overlay: insertbefore="editor-context-sep-extensions"
         insert.append((scc.EDITOR_CONTEXT_ANCHOR, refactoring.context_menu_node()))
+        # formatters-overlay.xul: insertbefore="editor-context-sep-extensions"
+        insert.append((scc.EDITOR_CONTEXT_ANCHOR, formatters.menu_node(formatters.CONTEXT_MENU_ID)))
         menu = self._menu_builder.context_menu("editorContextMenu", self, insert=insert)
         addons.manager().add_context_items(menu, "editorContextMenu", self)
         # share/sources/editor.js: "Share .." at the end.
@@ -6824,6 +6856,8 @@ class MainWindow(QMainWindow):
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             if isinstance(editor, CodeEditor):
+                # formatters.js's file_saving handler: format on save.
+                formatters.format_on_save(editor, self)
                 save_cleanup.clean_before_save(editor, self._saved_text_for_cleanup(editor, path))
             if not self._validate_encoding(editor):
                 if remote:

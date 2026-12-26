@@ -103,8 +103,15 @@ def browser(prefs):
     return value
 
 
+# Komodo's supportDir and komodoPythonLibDir (where its support files
+# and Python utilities like reindent.py were): qtedit's support directory.
+SUPPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "support")
+
+
 def _user_dir(name):
     from qtedit.prefs import _prefs_file_path
+    if name in ("supportDir", "komodoPythonLibDir"):
+        return SUPPORT_DIR
     if name in ("userDataDir", "roamingUserDataDir"):
         return os.path.dirname(_prefs_file_path())
     if name == "userCacheDir":

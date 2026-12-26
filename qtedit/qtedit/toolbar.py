@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtedit import icons
+from qtedit.menus import reset_hover, track_hover
 from qtedit.skin.css import komodo_stylesheet
 
 HIDDEN_PREF = "ui.toolbar.kohidden"  # {element id: bool}
@@ -377,7 +378,10 @@ class DynamicButton:
     shows the button. menuitems_initialize (Komodo IDE) are the items
     the "Add .." button offers while is_enabled says no (Initialize a
     package.json, a new publishing configuration). A menu item with
-    "items" is a submenu, "icon" its .icon-<name>."""
+    "items" is a submenu, "icon" its .icon-<name>, "shown" and "hidden"
+    callables for its popupshown/popuphiding. An item with "checked"
+    is a checkbox (type="checkbox"); "hovered" and "unhovered" are its
+    onmouseover/onmouseout."""
     id: str
     label: str
     tooltip: str = ""
@@ -730,6 +734,7 @@ class KomodoToolbar(QToolBar):
     def _fill_dynamic_menu(self, menu, spec):
         """updateMenu: the items menuitems returns, None a separator."""
         menu.clear()
+        reset_hover(menu)
         self._fill_dynamic_items(menu, spec.menuitems(self.window()) or [])
 
     def _fill_dynamic_items(self, menu, items):
@@ -742,6 +747,10 @@ class KomodoToolbar(QToolBar):
                 if item.get("icon"):
                     sub.setIcon(icon_for(Button("", None, f".icon-{item['icon']}:before", item.get("label", ""), "")))
                 self._fill_dynamic_items(sub, item["items"])
+                if item.get("shown") is not None:
+                    sub.aboutToShow.connect(item["shown"])
+                if item.get("hidden") is not None:
+                    sub.aboutToHide.connect(item["hidden"])
                 continue
             # menupopup { max-width: 320px } with crop="end".
             text, accel = item.get("label", ""), item.get("acceltext") or ""
@@ -754,6 +763,12 @@ class KomodoToolbar(QToolBar):
                 menu.setToolTipsVisible(True)
             enabled = item.get("enabled", True)
             action.setEnabled(bool(enabled() if callable(enabled) else enabled))
+            if "checked" in item:
+                checked = item["checked"]
+                action.setCheckable(True)
+                action.setChecked(bool(checked() if callable(checked) else checked))
+            if item.get("hovered") is not None or item.get("unhovered") is not None:
+                track_hover(menu, action, item.get("hovered"), item.get("unhovered"))
             command = item.get("command")
             if command is not None:
                 action.triggered.connect(lambda _c=False, c=command: self._run_dynamic(c))

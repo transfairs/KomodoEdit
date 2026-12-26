@@ -21,6 +21,9 @@ dependencies = [
     # remote server passwords in the system's keyring (Secret Service,
     # Keychain, Credential Locker)
     "keyring>=25",
+    # Komodo IDE's JS Beautify formatter (the official Python port of
+    # js-beautify)
+    "jsbeautifier>=1.14",
 ]
 
 [project.optional-dependencies]

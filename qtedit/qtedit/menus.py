@@ -300,6 +300,52 @@ def _drop_redundant_separators(menu):
         menu.removeAction(actions[-1])
 
 
+class _HoverTracker:
+    """A menu's onmouseover/onmouseout handlers: QMenu tells which item
+    the mouse (or the keyboard) moved to, so the previous one is left
+    then, and when the menu closes."""
+
+    def __init__(self, menu):
+        self.handlers = {}  # QAction -> (enter, leave)
+        self.current = None
+        menu.hovered.connect(self._hovered)
+        menu.aboutToHide.connect(self._leave)
+
+    def _hovered(self, action):
+        if action is self.current:
+            return
+        self._leave()
+        self.current = action
+        enter = self.handlers.get(action, (None, None))[0]
+        if enter is not None:
+            enter()
+
+    def _leave(self):
+        action, self.current = self.current, None
+        leave = self.handlers.get(action, (None, None))[1] if action is not None else None
+        if leave is not None:
+            leave()
+
+
+def track_hover(menu, action, enter=None, leave=None):
+    """Call enter() when the item gets hovered and leave() when another
+    item does or the menu closes."""
+    tracker = getattr(menu, "_ko_hover_tracker", None)
+    if tracker is None:
+        tracker = _HoverTracker(menu)
+        menu._ko_hover_tracker = tracker
+    tracker.handlers[action] = (enter, leave)
+    return tracker
+
+
+def reset_hover(menu):
+    """Before a menu is filled again: forget its old items' handlers."""
+    tracker = getattr(menu, "_ko_hover_tracker", None)
+    if tracker is not None:
+        tracker.handlers.clear()
+        tracker.current = None
+
+
 def add_window_shortcut(parent, binding, run):
     """A command with a keybinding but no menu item (cmd_viewBottomPane)."""
     action = QAction(parent)
