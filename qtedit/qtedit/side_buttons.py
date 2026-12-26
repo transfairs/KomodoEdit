@@ -5,7 +5,7 @@ user's own credentials, share_slack.py, since kopy.io is gone).
 
 The callables get the main window (toolbar.DynamicButton)."""
 
-from qtedit import lint, preview, share, share_slack, toolbar
+from qtedit import lint, preview, runinline, share, share_slack, toolbar
 
 LINT_ID = "dynamic-button-syntax-checking-result"
 PREVIEW_ID = "dynamic-button-view-in-browser"
@@ -160,6 +160,11 @@ def register():
         PREVIEW_ID, "View in Browser", "View in Browser", icon="earth2",
         command="cmd_browserPreview", menuitems=preview_menuitems, group="preview",
         group_ordinal=200, ordinal=100))
+    # Komodo IDE's runinline add-on.
+    toolbar.register_dynamic(toolbar.DynamicButton(
+        runinline.BUTTON_ID, runinline.LABEL, runinline.LABEL, icon="power2", command=runinline.COMMAND,
+        is_enabled=lambda window: runinline.is_enabled(window._editor()), group="preview",
+        group_ordinal=200, ordinal=300))
     toolbar.register_dynamic(toolbar.DynamicButton(
         share.SHARE_BUTTON_ID, "Share", "Share Current File ..", icon="share-alt",
         menuitems=share_menuitems, is_enabled=share_enabled, group_ordinal=900))

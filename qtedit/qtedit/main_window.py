@@ -70,7 +70,7 @@ from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
-from qtedit import clipboard_manager
+from qtedit import clipboard_manager, runinline
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -321,6 +321,7 @@ class MainWindow(QMainWindow):
         profiler.ensure_registered()
         dbexplorer.ensure_registered()
         clipboard_manager.ensure_registered()
+        runinline.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -383,6 +384,7 @@ class MainWindow(QMainWindow):
 
         editor_box = QWidget()
         editor_box.setObjectName("komodo-editor-vbox-inner")
+        self._editor_box = editor_box
         editor_layout = QVBoxLayout(editor_box)
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.setSpacing(0)
@@ -1171,6 +1173,8 @@ class MainWindow(QMainWindow):
                 lambda: clipboard_manager.open_popup(self._editor()),
                 enabled=lambda: self._editor() is not None),
             clipboard_manager.COMMAND_CLEAR: Command(lambda: clipboard_manager.history().clear()),
+            # Komodo IDE's Run In-line (runinline.py)
+            runinline.COMMAND: Command(self.run_inline, enabled=lambda: runinline.is_enabled(self._editor())),
             "cmd_toolsRx": Command(self._rx_toolkit),
             httpinspector.COMMAND: Command(self._http_inspector),
             # Tools > Code Profiler (profiler/)
@@ -2622,6 +2626,11 @@ class MainWindow(QMainWindow):
                   if isinstance(w, MainWindow) and w is not self and w.isVisible()]
         if not others:
             profiler_window.close_all()
+
+    def run_inline(self):
+        """cmd_runInLine: the file, buffer or selection, the output in a
+        panel over the editor area."""
+        return runinline.run(self, self._editor(), get_global_prefs(), anchor=self._editor_box)
 
     # Database Explorer (dbexplorer/) ---------------------------------------------
 
