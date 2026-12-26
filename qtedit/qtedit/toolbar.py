@@ -112,6 +112,8 @@ LEFT = [
         # modules/httpinspector/content/overlay.xul.
         Button("httpInspectorButton", "cmd_httpInspector", ".http-inspector:before", "HTTP Inspector",
                "HTTP Inspector"),
+        # The DevDocs add-on's button, appended (modules/devdocs).
+        Button("openDocs", "cmd_doc_open_current", ".docs-icon:before", "Open devdocs.io", "Open devdocs.io"),
     ]),
 ]
 RIGHT = [

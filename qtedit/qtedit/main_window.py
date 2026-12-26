@@ -70,7 +70,7 @@ from qtedit import rxx
 from qtedit import ishell
 from qtedit import httpinspector
 from qtedit import dbexplorer
-from qtedit import clipboard_manager, runinline
+from qtedit import clipboard_manager, devdocs, runinline
 from qtedit import profiler
 from qtedit.httpinspector import proxy as httpinspector_proxy
 from qtedit.repo_watch import RepoWatcher
@@ -322,6 +322,7 @@ class MainWindow(QMainWindow):
         dbexplorer.ensure_registered()
         clipboard_manager.ensure_registered()
         runinline.ensure_registered()
+        devdocs.ensure_registered()
         httpinspector_proxy.start_at_startup(get_global_prefs())
         self._build_unittests()
         self._build_codeintel()
@@ -1173,6 +1174,8 @@ class MainWindow(QMainWindow):
                 lambda: clipboard_manager.open_popup(self._editor()),
                 enabled=lambda: self._editor() is not None),
             clipboard_manager.COMMAND_CLEAR: Command(lambda: clipboard_manager.history().clear()),
+            # Komodo IDE's DevDocs add-on (devdocs.py)
+            devdocs.COMMAND: Command(lambda: devdocs.open_docs(get_global_prefs(), editor=self._editor())),
             # Komodo IDE's Run In-line (runinline.py)
             runinline.COMMAND: Command(self.run_inline, enabled=lambda: runinline.is_enabled(self._editor())),
             "cmd_toolsRx": Command(self._rx_toolkit),
@@ -5939,6 +5942,9 @@ class MainWindow(QMainWindow):
         self._close_http_inspector()
         self._close_profilers()
         self._close_dbexplorer_windows()
+        if not [w for w in QApplication.topLevelWidgets()
+                if isinstance(w, MainWindow) and w is not self and w.isVisible()]:
+            devdocs.close()
         for panel in self.unittest_panels():
             panel.stop()
         if self._unittest_dialog is not None:

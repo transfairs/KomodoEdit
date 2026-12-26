@@ -70,10 +70,17 @@ class PopupTestCase(unittest.TestCase):
         self.editor = CodeEditor()
         self.editor.resize(500, 300)
         self.editor.show()
-        self.addCleanup(self.editor.deleteLater)
+        self.addCleanup(self._drop_editor)
         self.editor.setText("hello world")
         for text in ("first", "zweite \u00e4", "third"):
             self.clipboard.setText(text)
+
+    def _drop_editor(self):
+        from PySide6.QtCore import QCoreApplication, QEvent
+        self.editor.close()
+        self.editor.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        _app.processEvents()
 
     def test_nothing_without_history(self):
         cm.history().clear()

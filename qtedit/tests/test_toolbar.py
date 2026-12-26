@@ -112,8 +112,8 @@ class ToolbarSizeTestCase(unittest.TestCase):
         self.prefs = PrefSet()
         self.window = QWidget()
         self.bar = toolbar.KomodoToolbar(self.prefs, {}, parent=self.window)
-        self.window.resize(1600, 60)
-        self.bar.resize(1600, 46)
+        self.window.resize(1800, 60)
+        self.bar.resize(1800, 46)
         self.window.show()
         QApplication.processEvents()
 
@@ -147,7 +147,7 @@ class ToolbarSizeTestCase(unittest.TestCase):
             if menu.actions():
                 break
         self.assertTrue([a for a in menu.actions() if not a.isSeparator()])
-        self.bar.resize(1600, 46)
+        self.bar.resize(1800, 46)
         QApplication.processEvents()
         self.assertEqual(self.bar.overflown_buttons(), [])
         self.assertFalse(self.bar.buttons["saveButton"].isHidden())

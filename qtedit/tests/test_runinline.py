@@ -29,6 +29,16 @@ def wait_for(condition, timeout=20.0):
     return condition()
 
 
+def _drop(widget):
+    """A test's editor really goes: a shown one left for later would be the
+    focus a main window takes for its current editor."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    widget.close()
+    widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    _app.processEvents()
+
+
 class FakeNotifier:
     def __init__(self):
         self.messages = []
@@ -53,7 +63,7 @@ class RunInlineTestCase(unittest.TestCase):
         self.editor = CodeEditor()
         self.editor.resize(600, 400)
         self.editor.show()
-        self.addCleanup(self.editor.deleteLater)
+        self.addCleanup(_drop, self.editor)
         self.addCleanup(self._close_hud)
 
     def _close_hud(self):
