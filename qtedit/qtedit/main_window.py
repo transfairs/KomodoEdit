@@ -72,7 +72,7 @@ from qtedit import httpinspector
 from qtedit import dbexplorer
 from qtedit import clipboard_manager, devdocs, runinline, shell_scope
 from qtedit import projectwizard
-from qtedit import perldevkit, rails, tcldevkit
+from qtedit import framework_tools, perldevkit, rails, tcldevkit
 import qtedit.tutorials as tutorials
 from qtedit.tutorials import data_files as tutorial_files
 from qtedit import state as state_tool_module
@@ -324,6 +324,7 @@ class MainWindow(QMainWindow):
         perldevkit.ensure_registered()
         tcldevkit.ensure_registered()
         rails.ensure_registered()
+        framework_tools.ensure_registered()
         self._build_menu()
         self._build_places(project_dir)
         self._build_dbexplorer()
@@ -1743,7 +1744,17 @@ class MainWindow(QMainWindow):
             parent=self,
             brace_match=editor_commands.brace_match,
             status_message=lambda message, timeout=5000: self.status_bar.showMessage(message, timeout),
-            add_tool=self._add_tool_from_macro)
+            add_tool=self._add_tool_from_macro,
+            project_prefs=getattr(self, "_project_prefs", None) if self._project is not None else None,
+            add_mapped_uri=lambda uri, path=None: self.add_mapped_uri(uri, path))
+
+    def _render_snippet_ejs(self, editor):
+        """The EJS renderer of snippets inserted into `editor`
+        (peSnippet.js _textFromEJSTemplate)."""
+        def render(text):
+            api = macro_api.KomodoAPI(self._macro_host(), None, editor)
+            return js_macros.render_ejs(text, api, "snippet")
+        return render
 
     def _add_tool_from_macro(self, data):
         """ko.toolbox2.addItem from a macro: into the global toolbox."""
@@ -4900,7 +4911,8 @@ class MainWindow(QMainWindow):
         return abbrev.insert_item(
             editor, item, prefs=editor.prefs, project=self._project, parent=self,
             alert=lambda message, text=None: alert(get_global_prefs(), message, text, parent=self),
-            notify=lambda message: self.status_bar.showMessage(message, 5000))
+            notify=lambda message: self.status_bar.showMessage(message, 5000),
+            ejs=self._render_snippet_ejs(editor))
 
     def expand_abbreviation(self):
         """cmd_expandAbbrev (ko.abbrev.expandAbbrev)."""
@@ -4968,7 +4980,8 @@ class MainWindow(QMainWindow):
         snippets.insert(editor, snippet, prefs=editor.prefs, project=getattr(self, "_project", None),
                         parent=self,
                         alert=lambda message, text=None: alert(get_global_prefs(), message, text, parent=self),
-                        notify=lambda message: self.status_bar.showMessage(message, 5000))
+                        notify=lambda message: self.status_bar.showMessage(message, 5000),
+                        ejs=self._render_snippet_ejs(editor))
 
     def _use_template(self, item):
         """peTemplate.js useTemplate: into the current buffer if it is an
@@ -5117,6 +5130,14 @@ class MainWindow(QMainWindow):
             uri, path = editor.filepath, None
         else:
             uri, path = None, mapped_uris.path_to_uri(os.path.abspath(editor.filepath))
+        return self.add_mapped_uri(uri, path, ask)
+
+    def add_mapped_uri(self, uri=None, path=None, ask=None):
+        """uriparse.js addMappedURI: the URI mapping dialog for `uri` and
+        `path` (a path or file URI), saved globally or in the project;
+        True when a mapping was made."""
+        if path and "://" not in path:
+            path = mapped_uris.path_to_uri(path)
         answer = (ask or mapped_uris.add_mapped_uri)(
             uri, path, self._project.name if self._project is not None else None, self)
         if not answer:

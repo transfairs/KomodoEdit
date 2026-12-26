@@ -1,0 +1,64 @@
+// komodo tool: register_post_type
+// ===============================
+// auto_abbreviation: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ===============================
+<% /* Register Post Type All Options */ %>
+
+/**
+* Registers a new post type
+* @uses $wp_post_types Inserts new post type object into the list
+*
+* @param string $post_type Post type key, must not exceed 20 characters
+* @param array|string $args See optional args description above.
+* @return object|WP_Error the registered post type object, or an error object
+*/
+function [[%tabstop1:prefix_register_name]]() {
+
+	$labels = array(
+		'name'               => __( '[[%tabstop2:Plural Name]]', '[[%tabstop3:text-domain]]' ),
+		'singular_name'      => __( '[[%tabstop4:Singular Name]]', '[[%tabstop3]]' ),
+		'add_new'            => _x( 'Add New [[%tabstop4]]', '[[%tabstop4]]', '[[%tabstop3]]' ),
+		'add_new_item'       => __( 'Add New [[%tabstop4]]', '[[%tabstop3]]' ),
+		'edit_item'          => __( 'Edit [[%tabstop4]]', '[[%tabstop3]]' ),
+		'new_item'           => __( 'New [[%tabstop4]]', '[[%tabstop3]]' ),
+		'view_item'          => __( 'View [[%tabstop4]]', '[[%tabstop3]]' ),
+		'search_items'       => __( 'Search [[%tabstop2]]', '[[%tabstop3]]' ),
+		'not_found'          => __( 'No [[%tabstop2]] found', '[[%tabstop3]]' ),
+		'not_found_in_trash' => __( 'No [[%tabstop2]] found in Trash', '[[%tabstop3]]' ),
+		'parent_item_colon'  => __( 'Parent [[%tabstop4]]:', '[[%tabstop3]]' ),
+		'menu_name'          => __( '[[%tabstop2]]', '[[%tabstop3]]' ),
+	);
+
+	$args = array(
+		'labels'              => $labels,
+		'hierarchical'        => [[%tabstop5:false]],
+		'description'         => '[[%tabstop6:description]]',
+		'taxonomies'          => array(),
+		'public'              => [[%tabstop7:true]],
+		'show_ui'             => [[%tabstop8:true]],
+		'show_in_menu'        => [[%tabstop9:true]],
+		'show_in_admin_bar'   => [[%tabstop10:true]],
+		'menu_position'       => [[%tabstop11:null]],
+		'menu_icon'           => [[%tabstop12:null]],
+		'show_in_nav_menus'   => [[%tabstop13:true]],
+		'publicly_queryable'  => [[%tabstop14:true]],
+		'exclude_from_search' => [[%tabstop15:false]],
+		'has_archive'         => [[%tabstop16:true]],
+		'query_var'           => [[%tabstop17:true]],
+		'can_export'          => [[%tabstop18:true]],
+		'rewrite'             => [[%tabstop19:true]],
+		'capability_type'     => '[[%tabstop20:post]]',
+		'supports'            => array(
+			'title', 'editor', 'author', 'thumbnail',
+			'excerpt', 'custom-fields', 'trackbacks', 'comments',
+			'revisions', 'page-attributes', 'post-formats',
+		),
+	);
+
+	register_post_type( '[[%tabstop21:slug]]', $args );
+}
+
+add_action( 'init', '[[%tabstop1]]' );

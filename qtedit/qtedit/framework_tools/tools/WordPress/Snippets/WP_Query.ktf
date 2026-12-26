@@ -1,0 +1,119 @@
+// komodo tool: WP_Query
+// =====================
+// auto_abbreviation: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// =====================
+<% /* New WP_Query Class */ %>
+
+/**
+ * The WordPress Query class.
+ * @link https://developer.wordpress.org/reference/classes/wp_query/
+ *
+ */
+[[%tabstop1:$args]] = array(
+	// Post & Page Parameters
+	'p'            => [[%tabstop2:1]],
+	'name'         => '[[%tabstop3:hello-world]]',
+	'page_id'      => [[%tabstop4:1]],
+	'pagename'     => '[[%tabstop5:sample-page]]',
+	'post_parent'  => [[%tabstop6:1]],
+	'post__in'     => array( [[%tabstop7:1, 2, 3]] ),
+	'post__not_in' => array( [[%tabstop8:1, 2, 3]] ),
+
+	// Author Parameters
+	'author'      => '[[%tabstop9:1,2,3]]',
+	'author_name' => '[[%tabstop10:admin]]',
+
+	// Category Parameters
+	'cat'              => [[%tabstop11:1]],
+	'category_name'    => '[[%tabstop12:blog]]',
+	'category__and'    => array( [[%tabstop13:1, 2]] ),
+	'category__in'     => array( [[%tabstop14:1, 2]] ),
+	'category__not_in' => array( [[%tabstop15:1, 2]] ),
+
+	// Type & Status Parameters: 'any', or one of the arrays below
+	// (an array can't hold 'any')
+	'post_type'   => '[[%tabstop16:any]]',
+	'post_status' => '[[%tabstop17:any]]',
+	// 'post_type' => array( 'post', 'page', 'revision', 'attachment', 'my-post-type' ),
+	// 'post_status' => array( 'publish', 'pending', 'draft', 'auto-draft', 'future', 'private', 'inherit', 'trash' ),
+
+	// Order & Orderby Parameters
+	'order'               => '[[%tabstop18:DESC]]',
+	'orderby'             => '[[%tabstop19:date]]',
+	'ignore_sticky_posts' => [[%tabstop20:false]],
+	'year'                => [[%tabstop21:2012]],
+	'monthnum'            => [[%tabstop22:1]],
+	'w'                   => [[%tabstop23:1]],
+	'day'                 => [[%tabstop24:1]],
+	'hour'                => [[%tabstop25:12]],
+	'minute'              => [[%tabstop26:5]],
+	'second'              => [[%tabstop27:30]],
+
+	// Tag Parameters
+	'tag'           => '[[%tabstop28:cooking]]',
+	'tag_id'        => [[%tabstop29:5]],
+	'tag__and'      => array( [[%tabstop30:1, 2]] ),
+	'tag__in'       => array( [[%tabstop31:1, 2]] ),
+	'tag__not_in'   => array( [[%tabstop32:1, 2]] ),
+	'tag_slug__and' => array( [[%tabstop33:'red', 'blue']] ),
+	'tag_slug__in'  => array( [[%tabstop34:'red', 'blue']] ),
+
+	// Pagination Parameters
+	'posts_per_page'         => [[%tabstop35:10]],
+	'posts_per_archive_page' => [[%tabstop36:10]],
+	'nopaging'               => [[%tabstop37:false]],
+	'paged'                  => get_query_var( '[[%tabstop38:paged]]' ),
+	'offset'                 => [[%tabstop39:3]],
+
+	// Custom Field Parameters
+	'meta_key'       => '[[%tabstop40:key]]',
+	'meta_value'     => '[[%tabstop41:value]]',
+	'meta_value_num' => [[%tabstop42:10]],
+	'meta_compare'   => '[[%tabstop43:=]]',
+	'meta_query'     => array(
+		array(
+			'key'     => 'color',
+			'value'   => 'blue',
+			'type'    => 'CHAR',
+			'compare' => '=',
+		),
+		array(
+			'key'     => 'price',
+			'value'   => array( 1, 200 ),
+			'compare' => 'NOT LIKE',
+		),
+	),
+
+	// Taxonomy Parameters
+	'tax_query' => array(
+		'relation' => 'AND',
+		array(
+			'taxonomy'         => 'color',
+			'field'            => 'slug',
+			'terms'            => array( 'red', 'blue' ),
+			'include_children' => true,
+			'operator'         => 'IN',
+		),
+		array(
+			'taxonomy'         => 'actor',
+			'field'            => 'id',
+			'terms'            => array( 1, 2, 3 ),
+			'include_children' => false,
+			'operator'         => 'NOT IN',
+		),
+	),
+
+	// Permission Parameters
+	'perm' => '[[%tabstop44:readable]]',
+
+	// Parameters relating to caching
+	'no_found_rows'          => [[%tabstop45:false]],
+	'cache_results'          => [[%tabstop46:true]],
+	'update_post_term_cache' => [[%tabstop47:true]],
+	'update_post_meta_cache' => [[%tabstop48:true]],
+);
+
+[[%tabstop49:$query]] = new WP_Query( [[%tabstop1]] );

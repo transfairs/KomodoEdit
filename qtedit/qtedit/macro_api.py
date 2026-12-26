@@ -8,9 +8,10 @@ macros used, komodo.macro for the running toolbox item. XPCOM
 (komodo.components, komodo.domdocument) has no counterpart in qtedit:
 touching it raises a MacroError that says so.
 
-komodo.components answers the ISciMoz constants and koIInfoService
-(macros checked Komodo's version with it); other XPCOM components
-raise a MacroError that says they aren't available.
+komodo.components answers the ISciMoz and nsIFilePicker constants,
+koIInfoService (macros checked Komodo's version with it) and
+koIWebbrowser (the browsers found); other XPCOM components raise a
+MacroError that says they aren't available.
 
 A MacroHost is what the API needs of the window; main_window.py gives
 one for itself.
@@ -36,7 +37,7 @@ class MacroHost:
     def __init__(self, run_command, open_uri, toolbox_trees, current_editor, editors=lambda: [],
                  editor_title=lambda editor: "", save_editor=lambda editor: True,
                  set_language=None, global_prefs=None, project=None, parent=None, brace_match=None,
-                 status_message=None, add_tool=None):
+                 status_message=None, add_tool=None, project_prefs=None, add_mapped_uri=None):
         self.run_command = run_command
         self.open_uri = open_uri
         self.toolbox_trees = toolbox_trees
@@ -51,6 +52,9 @@ class MacroHost:
         self.brace_match = brace_match
         self.status_message = status_message
         self.add_tool = add_tool  # add_tool(data) -> path: a new tool in the toolbox
+        self.project_prefs = project_prefs  # the current project's prefs (before the global ones)
+        # add_mapped_uri(uri, path) -> bool: uriparse.js addMappedURI's dialog, saved.
+        self.add_mapped_uri = add_mapped_uri
 
 
 class _Unavailable:
@@ -85,7 +89,23 @@ class _InfoService:
     osSystem = {"win32": "Windows", "darwin": "Darwin"}.get(sys.platform, "Linux")
 
 
-_SERVICES = {"@activestate.com/koInfoService;1": _InfoService}
+class _Webbrowser:
+    """koIWebbrowser: the browsers found on the PATH."""
+
+    def get_possible_browsers(self, *args):
+        from qtedit import preview
+        return [path for path, _type in preview.possible_browsers()]
+
+    def get_possible_browsers_and_types(self, *args):
+        from qtedit import preview
+        return [[path, kind] for path, kind in preview.possible_browsers()]
+
+
+_SERVICES = {"@activestate.com/koInfoService;1": _InfoService,
+             "@activestate.com/koWebbrowser;1": _Webbrowser}
+# nsIFilePicker's modes and return values (ko.filepicker's arguments).
+NS_IFILEPICKER = {"modeOpen": 0, "modeSave": 1, "modeGetFolder": 2, "modeOpenMultiple": 3,
+                  "returnOK": 0, "returnCancel": 1, "returnReplace": 2}
 
 
 class _Component:
@@ -121,6 +141,8 @@ class _Interfaces:
         if name in ("ISciMoz", "ISciMozLite"):
             from qtedit.scimoz import CONSTANTS
             return types.SimpleNamespace(**CONSTANTS)
+        if name == "nsIFilePicker":
+            return types.SimpleNamespace(name=name, **NS_IFILEPICKER)
         return types.SimpleNamespace(name=name)
 
     __getitem__ = __getattr__
@@ -250,7 +272,8 @@ class KoDoc:
 
     @property
     def language(self):
-        return self._editor.language_name() if hasattr(self._editor, "language_name") else "Text"
+        name = self._editor.language_name() if hasattr(self._editor, "language_name") else None
+        return name or "Text"
 
     @language.setter
     def language(self, name):

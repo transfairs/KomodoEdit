@@ -1,0 +1,37 @@
+// komodo tool: nav_menu
+// =====================
+// auto_abbreviation: true
+// indent_relative: false
+// is_clean: true
+// language: PHP
+// set_selection: false
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// =====================
+<% /* wp_nav_menu All Options */ %>
+
+/**
+ * Displays a navigation menu
+ * @param array $args Arguments
+ */
+[[%tabstop1:$args]] = array(
+	'theme_location'  => '[[%tabstop2]]',
+	'menu'            => '[[%tabstop3]]',
+	'container'       => '[[%tabstop4:div]]',
+	'container_class' => '[[%tabstop5:menu-{menu-slug}-container]]',
+	'container_id'    => '[[%tabstop6]]',
+	'menu_class'      => '[[%tabstop7:menu]]',
+	'menu_id'         => '[[%tabstop8]]',
+	'echo'            => [[%tabstop9:true]],
+	'fallback_cb'     => '[[%tabstop10:wp_page_menu]]',
+	'before'          => '[[%tabstop11]]',
+	'after'           => '[[%tabstop12]]',
+	'link_before'     => '[[%tabstop13]]',
+	'link_after'      => '[[%tabstop14]]',
+	'items_wrap'      => '[[%tabstop15:<ul id="%1$s" class="%2$s">%3$s</ul>]]',
+	'depth'           => [[%tabstop16:0]],
+	'walker'          => '[[%tabstop17]]',
+);
+
+wp_nav_menu( [[%tabstop1:$args]] );!@#_currentPos!@#_anchor

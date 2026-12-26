@@ -1,0 +1,25 @@
+// komodo tool: register_sidebar
+// =============================
+// auto_abbreviation: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// =============================
+<% /* register_sidebar All Options */ %>
+
+/**
+ * Creates a sidebar
+ * @param string|array $args Builds Sidebar based off of 'name' and 'id' values.
+ */
+[[%tabstop1:$args]] = array(
+	'name'          => __( '[[%tabstop2:Sidebar name]]', '[[%tabstop3:theme_text_domain]]' ),
+	'id'            => '[[%tabstop4:unique-sidebar-id]]',
+	'description'   => '[[%tabstop5]]',
+	'class'         => '[[%tabstop6]]',
+	'before_widget' => '[[%tabstop7:<li id="%1$s" class="widget %2$s">]]',
+	'after_widget'  => '[[%tabstop8:</li>]]',
+	'before_title'  => '[[%tabstop9:<h2 class="widgettitle">]]',
+	'after_title'   => '[[%tabstop10:</h2>]]',
+);
+
+register_sidebar( [[%tabstop1]] );

@@ -1,0 +1,30 @@
+// komodo tool: wp_plugin_wrapper
+// ==============================
+// auto_abbreviation: true
+// is_clean: true
+// language: PHP
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ==============================
+
+/* Plugin Name: [[%tabstop1:My new plugin]]
+ * Plugin URI: [[%tabstop2:http://example.com]]
+ * Description: [[%tabstop3:Description]]
+ * Version: [[%tabstop4:1.0]]
+ * Author: [[%tabstop5:Me]]
+ * Author URI: [[%tabstop6:http://example.com]]
+ * Text Domain: [[%tabstop7:text-domain]]
+ * Domain Path: [[%tabstop8:domain-path]]
+ * Network: [[%tabstop9:network]]
+ */
+
+if (!class_exists('[[%tabstop10:MyPluginClass]]')) {
+	class [[%tabstop10:MyPluginClass]] {
+		public function __construct() {
+			[[%tabstop0:// code goes here]]
+		}
+	}
+
+	new [[%tabstop10:MyPluginClass]]();
+}

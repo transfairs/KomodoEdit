@@ -1,0 +1,25 @@
+// komodo tool: wp_admin_notice
+// ============================
+// auto_abbreviation: true
+// is_clean: true
+// language: PHP
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ============================
+
+// Put this into your __construct function
+add_action('admin_notices', array($this, '[[%tabstop1:admin_notice]]'));
+
+public function [[%tabstop1:admin_notice]]() {
+	$class          = '[[%tabstop2:success|warning|error]]';
+	$message        = '[[%tabstop3:message]]';
+	$is_dismissible = [[%tabstop4:true|false]];
+	
+	printf(
+		'<div class="notice notice-%s %s"><p>%s</p></div>',
+		$class,
+		$message,
+		$is_dismissible ? 'is-dismissible' : ''
+	);
+}

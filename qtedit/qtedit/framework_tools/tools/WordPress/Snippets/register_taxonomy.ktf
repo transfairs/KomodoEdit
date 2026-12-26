@@ -1,0 +1,56 @@
+// komodo tool: register_taxonomy
+// ==============================
+// auto_abbreviation: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ==============================
+<% /* Register Taxonomy All Options */ %>
+
+/**
+ * Create a taxonomy
+ *
+ * @uses $wp_taxonomies Inserts new taxonomy object into the list
+ * @uses $wp Adds query vars
+ *
+ * @param string $taxonomy Name of taxonomy object
+ * @param array|string $object_type Name of the object type for the taxonomy object.
+ * @param array|string $args Taxonomy arguments
+ * @return null|WP_Error WP_Error if errors, otherwise null.
+ */
+function [[%tabstop1:my_taxonomies_name]]() {
+
+	$labels = array(
+		'name'                  => _x( '[[%tabstop2:Plural Name]]', 'Taxonomy plural name', '[[%tabstop3:text-domain]]' ),
+		'singular_name'         => _x( '[[%tabstop4:Singular Name]]', 'Taxonomy singular name', '[[%tabstop3]]' ),
+		'search_items'          => __( 'Search [[%tabstop2]]', '[[%tabstop3]]' ),
+		'popular_items'         => __( 'Popular [[%tabstop2]]', '[[%tabstop3]]' ),
+		'all_items'             => __( 'All [[%tabstop2]]', '[[%tabstop3]]' ),
+		'parent_item'           => __( 'Parent [[%tabstop4]]', '[[%tabstop3]]' ),
+		'parent_item_colon'     => __( 'Parent [[%tabstop4]]:', '[[%tabstop3]]' ),
+		'edit_item'             => __( 'Edit [[%tabstop4]]', '[[%tabstop3]]' ),
+		'update_item'           => __( 'Update [[%tabstop4]]', '[[%tabstop3]]' ),
+		'add_new_item'          => __( 'Add New [[%tabstop4]]', '[[%tabstop3]]' ),
+		'new_item_name'         => __( 'New [[%tabstop4]] Name', '[[%tabstop3]]' ),
+		'add_or_remove_items'   => __( 'Add or remove [[%tabstop2]]', '[[%tabstop3]]' ),
+		'choose_from_most_used' => __( 'Choose from most used [[%tabstop2]]', '[[%tabstop3]]' ),
+		'menu_name'             => __( '[[%tabstop4]]', '[[%tabstop3]]' ),
+	);
+
+	$args = array(
+		'labels'            => $labels,
+		'public'            => [[%tabstop5:true]],
+		'show_in_nav_menus' => [[%tabstop6:true]],
+		'show_admin_column' => [[%tabstop7:false]],
+		'hierarchical'      => [[%tabstop8:false]],
+		'show_tagcloud'     => [[%tabstop9:true]],
+		'show_ui'           => [[%tabstop10:true]],
+		'query_var'         => [[%tabstop11:true]],
+		'rewrite'           => [[%tabstop12:true]],
+		'capabilities'      => [[%tabstop13:array()]],
+	);
+
+	register_taxonomy( '[[%tabstop14:taxonomy-slug]]', array( '[[%tabstop15:post]]' ), $args );
+}
+
+add_action( 'init', '[[%tabstop1]]' );

@@ -26,10 +26,12 @@ TITLE = "Please select the files you wish to save"
 class SelectFromListDialog(QDialog):
     """selectFromList.xul for the "one-or-more"/"zero-or-more" selection
     conditions: every item selected, Select All / Clear All, and OK/Cancel
-    or (yes_no_cancel) three buttons."""
+    or (yes_no_cancel) three buttons. single: the "one" condition, one
+    item chosen (selected_index, else the first)."""
 
     def __init__(self, title, prompt, labels, buttons=None, yes_no_cancel=False,
-                 do_not_ask_ui=False, zero_ok=True, parent=None, default_none=False):
+                 do_not_ask_ui=False, zero_ok=True, parent=None, default_none=False, single=False,
+                 selected_index=None):
         super().__init__(parent)
         if title:
             self.setWindowTitle(title)
@@ -48,7 +50,14 @@ class SelectFromListDialog(QDialog):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.addItems(labels)
-        if not default_none:  # "zero-or-more-default-none" starts empty
+        if single:
+            zero_ok = self._zero_ok = False
+            self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            if labels:
+                index = selected_index if selected_index is not None and 0 <= selected_index < len(labels) else 0
+                self.list.setCurrentRow(index)
+            self.list.itemDoubleClicked.connect(lambda _item: self._clicked(self._accept))
+        elif not default_none:  # "zero-or-more-default-none" starts empty
             self.list.selectAll()
         self.list.itemSelectionChanged.connect(self._selection_changed)
         layout.addWidget(self.list, 1)
@@ -62,6 +71,7 @@ class SelectFromListDialog(QDialog):
             button = QPushButton(text)
             button.setAutoDefault(False)
             button.clicked.connect(slot)
+            button.setVisible(not single)
             row.addWidget(button)
         layout.addLayout(row)
 
@@ -75,6 +85,8 @@ class SelectFromListDialog(QDialog):
         self._choice = None
         box.clicked.connect(self._clicked)
         layout.addWidget(box)
+        if single:
+            self._selection_changed()
 
     def _selection_changed(self):
         """OnSelectionChange: "one-or-more" needs a selection to accept."""
@@ -113,7 +125,7 @@ class SaveModifiedDialog(SelectFromListDialog):
 
 
 def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok=True, parent=None,
-                     yes_no_cancel=False, buttons=None, default_none=False):
+                     yes_no_cancel=False, buttons=None, default_none=False, single=False, selected_index=None):
     """ko.dialogs.selectFromList for a multiple selection: indexes of the
     chosen items, or None for Cancel. With do_not_ask_pref, a stored
     "All"/"None" answer skips the dialog, and ticking the box stores one
@@ -131,7 +143,7 @@ def select_from_list(prefs, title, prompt, labels, do_not_ask_pref=None, zero_ok
             prefs.set(spref, "")
     dialog = SelectFromListDialog(title, prompt, labels, buttons=buttons, yes_no_cancel=yes_no_cancel,
                                   do_not_ask_ui=bool(do_not_ask_pref), zero_ok=zero_ok, parent=parent,
-                                  default_none=default_none)
+                                  default_none=default_none, single=single, selected_index=selected_index)
     try:
         selected = dialog.ask()
         if selected is not None and bpref and dialog.do_not_ask.isChecked():

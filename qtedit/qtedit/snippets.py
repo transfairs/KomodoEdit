@@ -8,10 +8,16 @@ the lines under the caret's line, the "!@#_anchor"/"!@#_currentPos"
 markers give the selection ("set_selection"), and tabstops become fields
 (qtedit.tabstops).
 
+EJS snippets ("treat_as_ejs") run their JavaScript through the `ejs`
+renderer the caller gives (_textFromEJSTemplate with ko.snippets.EJS;
+the main window's is js_macros.render_ejs); without one they are refused
+with a message. A snippet's EJS may reject it (ko.snippets.RejectedSnippet);
+an error in it is shown as Komodo did ("Error in snippet") and inserts
+nothing.
+
 Differences: a cancelled "ask" query inserts nothing (Komodo inserts the
-uninterpolated text), EJS snippets ("treat_as_ejs", which run JavaScript)
-are refused with a message, and without "set_selection" the caret goes
-after the inserted text (Komodo counts the snippet's markup too).
+uninterpolated text), and without "set_selection" the caret goes after
+the inserted text (Komodo counts the snippet's markup too).
 """
 import re
 from dataclasses import dataclass
@@ -29,6 +35,23 @@ _WORD_CHAR_RE = re.compile(r"\w")
 
 class RejectedSnippet(Exception):
     """ko.snippets.RejectedSnippet: insertion deliberately suppressed."""
+
+
+class EjsError(Exception):
+    """An EJS snippet's JavaScript failed: `line` is the line of the
+    snippet text it failed on, when known."""
+
+    def __init__(self, message, line=None):
+        super().__init__(message)
+        self.line = line
+
+
+# ko.snippets.invokedExplicitly: False while an abbreviation is inserted
+# (abbrev.js insertAbbrevSnippet), which ko.snippets.rightOfFirstKeyword
+# looks at.
+invoked_explicitly = True
+_EJS_MARKER_RE = re.compile(r"(<%)((?:(?!%>)[\s\S])*?)(" + re.escape(ANCHOR_MARKER) + "|"
+                            + re.escape(CURRENTPOS_MARKER) + r")([\s\S]*?)(%>)")
 
 
 def _true(value):
@@ -91,11 +114,12 @@ def _text(ed, start, end):
     return ed.textRange(start, end) if end > start else ""
 
 
-def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notify=None, ask=None):
+def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notify=None, ask=None, ejs=None):
     """snippetInsert: in one undo step, unless the snippet leaves the
     caret in a linked tabstop field (which keeps the group open).
     Returns whether that happened, or None when the snippet was refused
-    or its interpolation cancelled."""
+    or its interpolation cancelled. ejs(text) renders an EJS snippet's
+    text (raising RejectedSnippet or EjsError)."""
     alert = alert or (lambda message, text=None: None)
     notify = notify or (lambda message: None)
     tabstops.clear_info(ed)
@@ -103,7 +127,7 @@ def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notif
     entered = False
     try:
         try:
-            entered = _insert(ed, snippet, prefs, project, parent, alert, notify, ask)
+            entered = _insert(ed, snippet, prefs, project, parent, alert, notify, ask, ejs)
         except RejectedSnippet as ex:
             reason = f": {ex}" if str(ex) else ""
             notify(f"Insertion of snippet '{snippet.name}' deliberately suppressed{reason}")
@@ -116,7 +140,25 @@ def insert(ed, snippet, prefs=None, project=None, parent=None, alert=None, notif
     return entered
 
 
-def _insert(ed, snippet, prefs, project, parent, alert, notify, ask):
+def text_from_ejs(text, ejs, snippet, alert):
+    """_textFromEJSTemplate: the selection markers moved out of the EJS
+    tags they are in, then the text rendered (EOLs as "\\n")."""
+    while True:
+        moved = _EJS_MARKER_RE.sub(r"\1\2\4\5\3", text, count=1)
+        if moved == text:
+            break
+        text = moved
+    try:
+        return ejs(_EOL_RE.sub("\\n", text))
+    except EjsError as ex:
+        details = f"{ex}\nIn snippet: {snippet.name}"
+        if ex.line is not None:
+            details += f"\nNear line#: {ex.line}"
+        alert(details, None)
+        raise RejectedSnippet("Error in snippet") from ex
+
+
+def _insert(ed, snippet, prefs, project, parent, alert, notify, ask, ejs=None):
     view_data = interpolate.view_data_for(ed, project)
     text = snippet.value
     eol = _eol(ed)
@@ -135,7 +177,9 @@ def _insert(ed, snippet, prefs, project, parent, alert, notify, ask):
     except interpolate.InterpolationError as ex:
         notify(f"Could not perform interpolation: {ex}")
     if snippet.treat_as_ejs and "<%" in text:
-        raise RejectedSnippet("EJS snippets are not supported")
+        if ejs is None:
+            raise RejectedSnippet("EJS snippets are not supported here")
+        text = text_from_ejs(text, ejs, snippet, alert)
     text = _EOL_RE.sub(eol, text)
     wraps_selection = bool(_WRAPS_SELECTION_RE.search(text))
     text = text.replace("%%", "%")

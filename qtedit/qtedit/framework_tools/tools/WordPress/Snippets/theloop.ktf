@@ -1,0 +1,16 @@
+// komodo tool: theloop
+// ====================
+// auto_abbreviation: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ====================
+<% /* The Loop */ %>
+
+<?php if ( have_posts() ) : while ( have_posts() ) : the_post(); ?>
+[[%tabstop1:<!-- post -->]]
+<?php endwhile; ?>
+[[%tabstop2:<!-- post navigation -->]]
+<?php else: ?>
+[[%tabstop0:<!-- no posts found -->]]
+<?php endif; ?>

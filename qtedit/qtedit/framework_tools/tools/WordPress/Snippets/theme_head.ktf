@@ -1,0 +1,22 @@
+/*
+komodo tool: theme_head
+=======================
+auto_abbreviation: true
+language: CSS
+treat_as_ejs: true
+type: snippet
+version: 1.1.5
+=======================*/
+<% /* Theme Head */ %>
+
+/*
+Theme Name: [[%tabstop1:Theme Name]]
+Theme URI: [[%tabstop2:http://example.com/]]
+Description: [[%tabstop3:Description]]
+Version: [[%tabstop4:1.0]]
+Author: [[%tabstop5:Your Name]]
+Author URI: [[%tabstop6:http://example.com/]]
+Tags: [[%tabstop7:one, two]]
+*/
+
+[[%tabstop0]]

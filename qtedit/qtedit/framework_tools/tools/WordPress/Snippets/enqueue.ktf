@@ -1,0 +1,24 @@
+// komodo tool: wp_enqueue
+// =======================
+// auto_abbreviation: true
+// is_clean: true
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// =======================
+<% /* WordPress Enqueue Script */ %>
+
+/**
+ * Enqueue scripts
+ *
+ * @param string $handle Script name
+ * @param string $src Script url
+ * @param array $deps (optional) Array of script names on which this script depends
+ * @param string|bool $ver (optional) Script version (used for cache busting), set to null to disable
+ * @param bool $in_footer (optional) Whether to enqueue the script before </head> or before </body>
+ */
+function [[%tabstop1:theme_name_scripts]]() {
+	wp_enqueue_script( '[[%tabstop2:$handle]]', '[[%tabstop3:$src]]', [[%tabstop4:array( 'jquery' )]], [[%tabstop5:false]], [[%tabstop6:false]] );
+}
+
+add_action( 'wp_enqueue_scripts', '[[%tabstop1]]' );

@@ -1,0 +1,19 @@
+// komodo tool: ruh
+// ================
+// auto_abbreviation: true
+// indent_relative: false
+// language: PHP
+// set_selection: false
+// treat_as_ejs: false
+// type: snippet
+// version: 1.1.5
+// ================
+function [[%tabstop1:your_prefix_activate]]() {
+    register_uninstall_hook( __FILE__, '[[%tabstop2:your_prefix_uninstall]]' );
+}
+register_activation_hook( __FILE__, '[[%tabstop1]]' );
+
+// And here goes the uninstallation function:
+function [[%tabstop2]]() {
+    [[%tabstop:// code to perform during uninstallation]]
+}!@#_currentPos!@#_anchor

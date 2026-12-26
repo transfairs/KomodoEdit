@@ -243,6 +243,11 @@ def rank(items):
 
 
 def insert_item(ed, item, **kwargs):
-    """insertAbbrevSnippet: False when the snippet was refused."""
+    """insertAbbrevSnippet: False when the snippet was refused (its EJS
+    sees ko.snippets.invokedExplicitly false meanwhile)."""
     snippet = snippets.Snippet.from_data(item.name, item.value, item.data)
-    return snippets.insert(ed, snippet, **kwargs) is not None
+    snippets.invoked_explicitly = False
+    try:
+        return snippets.insert(ed, snippet, **kwargs) is not None
+    finally:
+        snippets.invoked_explicitly = True

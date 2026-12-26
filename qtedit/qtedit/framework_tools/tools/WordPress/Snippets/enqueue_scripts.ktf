@@ -1,0 +1,16 @@
+// komodo tool: wp_enqueue_scripts
+// ===============================
+// auto_abbreviation: true
+// indent_relative: false
+// is_clean: true
+// language: PHP
+// set_selection: false
+// treat_as_ejs: true
+// type: snippet
+// version: 1.1.5
+// ===============================
+add_action('wp_enqueue_scripts', array($this, '[[%tabstop1:enqueue_scripts]]'));
+
+public function [[%tabstop1:enqueue_scripts]]() {
+	wp_enqueue_script('[[%tabstop2:handle_name]]', '[[%tabstop3:source]]', array('[[%tabstop4:jquery]]'), '[[%tabstop5:version]]', [[%tabstop6:false]]);
+}!@#_currentPos!@#_anchor
