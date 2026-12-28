@@ -16,6 +16,9 @@ The wire format was captured against a real php + Xdebug 3.5:
   Break Now.
 - After status="stopping" the script only finishes once it gets "stop".
 - Paths are file:// URIs.
+
+Perl sessions (perl.py's PerlDbgpSession) are DbgpSessions too, with
+Devel::Debug::DBGp's perl5db.pl as the engine.
 """
 
 import base64
@@ -171,23 +174,10 @@ class DbgpSession(base.DebugSession):
             self._on_init()
             return
         proc = self._proc = QProcess(self)
-        env = QProcessEnvironment.systemEnvironment()
-        if self._prefs is not None:
-            from qtedit import environ
-            env = QProcessEnvironment()
-            for name, value in environ.user_environment(self._prefs).items():
-                env.insert(name, value)
-        for name, value in config.env.items():
-            env.insert(name, value)
-        proc.setProcessEnvironment(env)
-        proc.setProgram(self._php(config))
-        proc.setArguments(list(config.interpreter_args) + [
-            "-dxdebug.mode=debug",
-            "-dxdebug.start_with_request=yes",
-            f"-dxdebug.client_port={self._server.serverPort()}",
-            "-dxdebug.client_host=127.0.0.1",
-            config.path,
-        ] + list(config.args))
+        proc.setProcessEnvironment(self._environment(config))
+        program, arguments = self._command(config)
+        proc.setProgram(program)
+        proc.setArguments(arguments)
         proc.setWorkingDirectory(config.cwd or os.path.dirname(config.path))
         proc.readyReadStandardOutput.connect(
             lambda: self._emit_output(proc.readAllStandardOutput(), "stdout"))
@@ -196,6 +186,30 @@ class DbgpSession(base.DebugSession):
         proc.finished.connect(self._on_process_finished)
         proc.errorOccurred.connect(self._on_process_error)
         proc.start()
+
+    def _environment(self, config):
+        """The debugged program's environment: the user's (Preferences >
+        Environment) with the Debugging Options' additions."""
+        env = QProcessEnvironment.systemEnvironment()
+        if self._prefs is not None:
+            from qtedit import environ
+            env = QProcessEnvironment()
+            for name, value in environ.user_environment(self._prefs).items():
+                env.insert(name, value)
+        for name, value in config.env.items():
+            env.insert(name, value)
+        return env
+
+    def _command(self, config):
+        """(program, arguments) of the debugged program, which connects
+        to self._server's port."""
+        return self._php(config), list(config.interpreter_args) + [
+            "-dxdebug.mode=debug",
+            "-dxdebug.start_with_request=yes",
+            f"-dxdebug.client_port={self._server.serverPort()}",
+            "-dxdebug.client_host=127.0.0.1",
+            config.path,
+        ] + list(config.args)
 
     def _emit_output(self, data, category):
         text = bytes(data).decode("utf-8", errors="replace")

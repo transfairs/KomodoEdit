@@ -18,7 +18,7 @@ from qtedit.menus import Command
 
 OPTIONS_PREF = "debuggerOptions"  # a file's Debugging Options
 WATCHES_PREF = "debuggerWatchedExpressions"
-LANGUAGES = ["Python3", "Go", "Ruby", "PHP", "Node.js"]
+LANGUAGES = ["Python3", "Go", "Ruby", "PHP", "Perl", "Node.js"]
 
 # The Debug menu, between View and Project as in Komodo IDE (menus.json's
 # node format, so the keybinding scheme's keys show and work).
@@ -118,6 +118,9 @@ class PlainRunSession(base.DebugSession):
         if self.language == "Go":
             go = self._interpreter("Go") or "go"
             return go, ["run"] + config.interpreter_args + [os.path.dirname(config.path)] + config.args
+        if self.language == "Perl":
+            from qtedit.debugger import perl
+            return perl.run_command(config, self._prefs)
         app = {"Python3": "Python3", "Ruby": "Ruby", "PHP": "PHP", "Node.js": "NodeJS"}[self.language]
         program = self._interpreter(app) or {"Python3": "python3", "Ruby": "ruby", "PHP": "php",
                                              "NodeJS": "node"}[app]
@@ -283,6 +286,8 @@ class DebugController(QObject):
             # The listener is the application's: set up with the first window.
             _listener_started = True
             listener.register_prefs()
+            from qtedit.debugger import perl
+            perl.register_prefs()
             self._apply_listener_prefs()
             self._global_prefs.changed.connect(_on_listener_pref_changed)
 
@@ -438,7 +443,7 @@ class DebugController(QObject):
         if language not in LANGUAGES:
             QMessageBox.information(
                 self.window, "Debugging",
-                f"Komodo can debug Python, Go, Ruby, PHP and Node.js; this file is {language or 'unknown'}.")
+                f"Komodo can debug Python, Go, Ruby, PHP, Perl and Node.js; this file is {language or 'unknown'}.")
             return None
         if profile and language not in profiler.LANGUAGES:
             from qtedit import dialogs as ko_dialogs
@@ -470,6 +475,10 @@ class DebugController(QObject):
         elif language == "PHP":
             from qtedit.debugger.dbgp import DbgpSession
             session = DbgpSession(prefs)
+        elif language == "Perl":
+            session = self._perl_session(prefs, config)
+            if session is None:
+                return None
         else:
             adapter = adapters.adapter_for(language)
             problem = adapter.missing(prefs)
@@ -488,6 +497,21 @@ class DebugController(QObject):
         pane = self._pane_for(session, config)
         session.start(config, self._wire_all())
         return pane
+
+    def _perl_session(self, prefs, config):
+        """A Perl session with Devel::Debug::DBGp, or None (said why)."""
+        from qtedit.debugger import perl
+        exe = perl.interpreter(prefs, config)
+        if not exe:
+            QMessageBox.warning(self.window, "Debugging", perl.NO_PERL)
+            return None
+        try:
+            library = perl.find_library(prefs, exe, refresh=True)
+        except perl.LibraryMissing as exc:
+            QMessageBox.warning(self.window, "Debugging Perl", str(exc))
+            return None
+        perl.recommend_padwalker(self.window, exe, prefs, self._global_prefs)
+        return perl.PerlDbgpSession(prefs, library=library, perl=exe)
 
     def _wire_all(self):
         return {path: [base.wire_breakpoint(bp) for bp in self.manager.enabled_for_path(path)]

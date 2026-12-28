@@ -549,8 +549,10 @@ class PerlAppDialog(QDialog):
         from qtedit.perldevkit import launcher
         settings = self.current_settings()
         kind = self.pdk_type_value()
+        # The library only matters for Komodo debugging (generateHacksCommand).
+        perllib = launcher.perl_dbgp_dir() if settings.get("debugging") == "localKomodo" else None
         return perlapp.Command(settings, self.tools.get(kind), self.version,
-                               self.debugger_address(), launcher.perl_dbgp_dir())
+                               self.debugger_address(), perllib)
 
     def directory(self):
         return perlapp.script_dir(self.scriptname.text())

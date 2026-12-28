@@ -1,5 +1,5 @@
 """What every debugger session offers the debug UI, whatever protocol
-it speaks (DAP for Python, Go and Ruby; DBGP for PHP)."""
+it speaks (DAP for Python, Go and Ruby; DBGP for PHP and Perl)."""
 
 from dataclasses import dataclass, field
 from typing import Optional
@@ -28,6 +28,7 @@ class LaunchConfig:
     interpreter: Optional[str] = None
     interpreter_args: list = field(default_factory=list)
     stop_on_entry: bool = False  # Step In starts a session this way
+    warnings: Optional[str] = None  # Perl: "enabled" (-w, the default), "disabled" (-X), "all" (-W)
 
 
 @dataclass

@@ -20,8 +20,10 @@ with spaces, quotes or "%" reach them unchanged. While Komodo listens
 for debugging connections and a Perl DBGP library is known
 (perl_dbgp_dir), PerlApp and its siblings get PAI_OPT=--debug
 "Komodo:host:port:dir" for debugging the built program, as Komodo did.
-qtedit ships no Perl DBGP library (perl5db.pl) yet, so that part is
-inactive until one is installed.
+The library is the Perl debugger's (debugger/perl.py): the folder in
+Preferences > Languages > Perl > Perl Debugger Library, else the CPAN
+module Devel::Debug::DBGp as the Perl interpreter finds it; without
+one, the tools run without PAI_OPT.
 
 Not ported: PDKItemsController._runPAI (launching through PAI with
 --packer), which nothing in Komodo called, and the --debug/--lib

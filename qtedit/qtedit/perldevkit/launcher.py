@@ -17,16 +17,20 @@ NO_PERL = ("This feature requires that you have Perl on your PATH or that the Pe
 NO_LICENSE = "This feature requires that you have a license for the Perl Dev Kit installed."
 MIN_VERSION = 6
 
-# Where Komodo's Perl debugger library (perl5db.pl, koDirs.perlDBGPDir)
-# is; tests set it. None: looked for in qtedit's support directory.
+# Where the Perl debugger library (perl5db.pl, Komodo's koDirs.perlDBGPDir)
+# is; tests may set it. None: the debugger's lookup (debugger/perl.py):
+# Preferences > Languages > Perl > Perl Debugger Library, else
+# Devel::Debug::DBGp as the Perl interpreter finds it.
 PERL_DBGP_DIR = None
 
 
-def perl_dbgp_dir():
+def perl_dbgp_dir(prefs=None):
     if PERL_DBGP_DIR is not None:
         return PERL_DBGP_DIR or None
-    here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "support", "perllib")
-    return here if os.path.isfile(os.path.join(here, "perl5db.pl")) else None
+    from qtedit.debugger import perl
+    from qtedit.prefs import get_global_prefs
+    prefs = prefs or get_global_prefs()
+    return perl.library_dir(prefs, pdk_info.perl_interpreter(prefs) or None)
 
 
 def alert(window, prompt, text=None):
@@ -58,7 +62,9 @@ def pai_debug_option(prefs=None):
     directory in slashes and its ":" as "|"; None when debugging isn't
     available."""
     address = debugger_address(prefs)
-    lib = perl_dbgp_dir()
+    if address is None:
+        return None
+    lib = perl_dbgp_dir(prefs)
     if address is None or not lib:
         return None
     lib = lib.replace("\\", "/").replace(":", "|")
@@ -110,8 +116,11 @@ def _finished(window, proc, command, code):
     if proc not in RUNNING:
         return
     RUNNING.remove(proc)
-    stderr = shell.decode(proc.readAllStandardError())
-    proc.deleteLater()
+    try:
+        stderr = shell.decode(proc.readAllStandardError())
+        proc.deleteLater()
+    except RuntimeError:  # deleted already (at exit, with the application)
+        return
     if code != 0 and stderr and _alive(window):
         alert(window, ERROR_TITLE, f"Command: {command}\n\nStderr:\n{stderr}")
 

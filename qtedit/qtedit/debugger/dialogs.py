@@ -1,6 +1,7 @@
 """The debugger's dialogs: a breakpoint's properties and the Debugging
 Options a session starts with (Komodo IDE's debugger options dialog:
-interpreter and script arguments, directory, environment)."""
+interpreter and script arguments, directory, Perl's warnings,
+environment)."""
 
 import os
 import shlex
@@ -29,6 +30,8 @@ from PySide6.QtWidgets import (
 from qtedit.debugger import base
 from qtedit.debugger.breakpoints import ALL_EXCEPTIONS, EXCEPTION, LINE
 
+# koPerlInvocation's warnings values, "enabled" (Komodo's default) first.
+PERL_WARNINGS = [("enabled", "Enabled (-w)"), ("disabled", "Disabled (-X)"), ("all", "All (-W)")]
 HIT_LABELS = [(">=", "is greater than or equal to"), ("==", "is equal to"),
               ("%", "is a multiple of")]
 
@@ -210,6 +213,16 @@ class DebugOptionsDialog(QDialog):
         self.cwd_edit = QLineEdit(options.get("cwd", ""))
         self.cwd_edit.setPlaceholderText("the script's directory")
         form.addRow("Directory:", self._with_browse(self.cwd_edit, file=False))
+        # koPerlInvocation's warnings: -w, -X or -W (Perl only).
+        self.warnings_combo = QComboBox()
+        for value, label in PERL_WARNINGS:
+            self.warnings_combo.addItem(label, value)
+        self.warnings_combo.setCurrentIndex(max(0, self.warnings_combo.findData(
+            options.get("warnings") or PERL_WARNINGS[0][0])))
+        form.addRow("Warnings:", self.warnings_combo)
+        self._form = form
+        self.language_combo.currentTextChanged.connect(self._language_changed)
+        self._language_changed(self.language_combo.currentText())
         tabs.addTab(general, "General")
 
         env_page = QWidget()
@@ -245,6 +258,9 @@ class DebugOptionsDialog(QDialog):
         layout.addWidget(tabs)
         layout.addWidget(buttons)
         self.resize(560, self.sizeHint().height())
+
+    def _language_changed(self, language):
+        self._form.setRowVisible(self.warnings_combo, language == "Perl")
 
     def _with_browse(self, edit, file):
         row = QHBoxLayout()
@@ -291,6 +307,7 @@ class DebugOptionsDialog(QDialog):
             "args": split_args(self.args_edit.text()),
             "cwd": self.cwd_edit.text().strip(),
             "env": env,
+            "warnings": self.warnings_combo.currentData(),
         }
 
 
@@ -304,4 +321,5 @@ def options_to_config(options):
         env=dict(options.get("env") or {}),
         interpreter=options.get("interpreter") or None,
         interpreter_args=list(options.get("interpreter_args") or []),
+        warnings=options.get("warnings") or None,
     )
