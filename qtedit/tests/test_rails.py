@@ -289,6 +289,13 @@ class PrefsPageTestCase(FakeRails, unittest.TestCase):
         panel.load(prefs or PrefSet())
         return panel, panel._script
 
+    def test_database_paths_complete_file_paths(self):
+        _panel, script = self.panel()
+        for pref, edit in script.widget.paths.items():
+            completer = edit.completer()
+            self.assertIsNotNone(completer, pref)
+            self.assertEqual(type(completer.model()).__name__, "QFileSystemModel")
+
     def test_registered_below_ruby_in_both_trees(self):
         ui = prefs_panels.load_ui()
         for tree in ("tree", "project_tree"):

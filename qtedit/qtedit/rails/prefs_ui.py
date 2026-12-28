@@ -11,9 +11,9 @@ beside the Ruby pref's or the first ruby on PATH.
 """
 import os
 
-from PySide6.QtCore import QObject
-from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QDir, QObject
+from PySide6.QtWidgets import (QCompleter, QFileDialog, QFileSystemModel, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from qtedit.rails import core
 from qtedit.skin.menulist import Menulist
@@ -87,6 +87,7 @@ class RailsPrefsWidget(QWidget):
                 path_row = QHBoxLayout()
                 edit = QLineEdit()
                 edit.setObjectName(pref)
+                edit.setCompleter(_path_completer(edit))
                 path_row.addWidget(edit, 1)
                 button = QPushButton("Browse...")
                 button.setObjectName(pref + "Browse")
@@ -99,6 +100,18 @@ class RailsPrefsWidget(QWidget):
         box.addWidget(self.deck)
         layout.addWidget(group)
         layout.addStretch(1)
+
+
+def _path_completer(edit):
+    """autocompletesearch="filepath": the database fields complete file
+    paths. (Their "mru:rails_<db>" lists were never filled in Komodo, so
+    they had no entries to offer and are left out.)"""
+    model = QFileSystemModel(edit)
+    model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)
+    model.setRootPath("")
+    completer = QCompleter(model, edit)
+    completer.setMaxVisibleItems(10)
+    return completer
 
 
 class RailsPrefsScript(QObject):

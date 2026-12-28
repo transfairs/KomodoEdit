@@ -34,8 +34,9 @@ Komodo 5's Test Plans (ko.sleuth): Komodo 12 had no ko.sleuth, so it
 never ran, and Komodo 12's unit testing (unittests/) has no rake
 handler to give the plans to. The conflict box of pref-rails.xul
 (rails-ruby-conflict-box, rails.css) was always collapsed: no code ever
-showed it. pref-rails.xul's filepath autocompletion of the database
-paths is a plain text field.
+showed it. The database paths complete file paths (pref-rails.xul's
+filepath autocompletion); its "mru:rails_<db>" lists are left out, as
+Komodo never filled them.
 
 Komodo bugs not copied:
 - the scaffold tool passed `true` as the rails path, so getRailsVersion
