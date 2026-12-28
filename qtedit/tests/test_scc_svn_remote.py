@@ -26,7 +26,7 @@ from qtedit.scc_backends.svn_remote import SvnRemoteBackend  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 HAVE_SVN = bool(shutil.which("svn")) and bool(shutil.which("svnadmin"))
 SITE = "sftp://testhost"
 

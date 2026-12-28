@@ -27,7 +27,7 @@ from qtedit.toolbox import model, operations  # noqa: E402
 from qtedit.tutorials import logic, markdown, meta  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 COUNTS = {"Django": 123, "Flask": 18, "Drupal": 7, "WordPress": 54, "Laravel": 22}
 LICENSES = {"Django": ["LICENSE.md"], "Flask": ["LICENSE", "LICENSE (2)"], "Drupal": [],
             "WordPress": ["Snippets/LICENSE.md", "Snippets/LICENSE.txt"], "Laravel": ["Snippets/LICENSE.txt"]}

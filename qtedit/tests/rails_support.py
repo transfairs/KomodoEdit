@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from qtedit.prefs import get_global_prefs  # noqa: E402
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 app = QApplication.instance() or QApplication([])
 WINDOWS = sys.platform.startswith("win")
 

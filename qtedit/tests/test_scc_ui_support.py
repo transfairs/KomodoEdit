@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from qtedit.prefs import get_global_prefs  # noqa: E402
 from qtedit.scc_backends import base  # noqa: E402
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 GIT = shutil.which("git")
 OTHER_SYSTEMS = ("hg", "bzr", "svn", "cvs", "p4")
 

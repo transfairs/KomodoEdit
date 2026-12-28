@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from qtedit.prefs import get_global_prefs  # noqa: E402
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 app = QApplication.instance() or QApplication([])
 
 FAKE = r'''#!{python}

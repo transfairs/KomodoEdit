@@ -12,7 +12,7 @@ from unittest import mock
 
 from qtedit.scc_backends import base, cvs
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 
 
 def _scratch_dir():

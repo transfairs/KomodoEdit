@@ -15,7 +15,7 @@ from unittest import mock
 from qtedit.scc_backends import base
 from qtedit.scc_backends import bzr as bzrmod
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 BZR = shutil.which("bzr") or shutil.which("brz")
 
 

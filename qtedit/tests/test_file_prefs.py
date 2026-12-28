@@ -34,15 +34,18 @@ class FakeWindow:
 
 class CategoryTreeTestCase(unittest.TestCase):
     def test_file_and_project_categories(self):
+        from qtedit.scc_ui import properties
+        properties.register()  # Komodo IDE's page, which the window registers
         view = file_prefs.category_tree("view")
         self.assertEqual(labels(view), ["File Preferences"])
         self.assertEqual(labels(view[0]["children"]),
-                         ["Advanced", "Browser Preview", "Editor", "Languages", "Syntax Checking"])
+                         ["Advanced", "Browser Preview", "Editor", "Languages", "Source Code Control",
+                          "Syntax Checking"])
         project = file_prefs.category_tree("project")
         self.assertEqual(labels(project), ["Project Preferences"])
         self.assertEqual(labels(project[0]["children"]),
                          ["Editor", "Environment", "Internationalization", "Languages",
-                          "Mapped URIs", "Syntax Checking"])
+                          "Mapped URIs", "Source Code Control", "Syntax Checking"])
 
     def test_permissions_label(self):
         self.assertEqual(file_prefs.permissions_label(0o644), "-rw-r--r--")

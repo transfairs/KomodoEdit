@@ -12,7 +12,7 @@ from unittest import mock
 
 from qtedit.scc_backends import base, svn
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 HAVE_SVN = bool(shutil.which("svn")) and bool(shutil.which("svnadmin"))
 
 

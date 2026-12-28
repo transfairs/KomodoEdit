@@ -16,7 +16,7 @@ from unittest import mock
 from qtedit.scc_backends import base
 from qtedit.scc_backends import git as gitmod
 
-SCRATCH = "/tmp/claude-1000/s/224960078932/scratchpad"
+SCRATCH = tempfile.gettempdir()
 GIT = shutil.which("git")
 
 
