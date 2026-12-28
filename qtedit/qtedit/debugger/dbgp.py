@@ -73,6 +73,11 @@ class DbgpBuffer:
 
 
 def _text(prop):
+    """A property's value: its text (Xdebug), or its <value> child
+    (Komodo's engines, Devel::Debug::DBGp), base64 or not."""
+    value = prop.find(f"{_NS}value")
+    if value is not None:
+        prop = value
     text = prop.text or ""
     if prop.get("encoding") == "base64":
         try:
