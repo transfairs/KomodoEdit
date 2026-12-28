@@ -105,6 +105,8 @@ def ensure_registered():
     for command, description in controller.DESCRIPTIONS.items():
         keybindings.register_description(command, description)
     prefs_ui.register()
+    from qtedit.scc_ui import properties
+    properties.register()
     register_dynamic_button()
 
 
