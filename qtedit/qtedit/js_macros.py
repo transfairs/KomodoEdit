@@ -20,7 +20,9 @@ getLine(line, out)) get their .value set. JavaScript functions reach
 Python as JsFunction callables (ko.views.manager.doNewViewAsync's
 callback, a selectFromList stringifier) and go back as themselves.
 A Python method returning ArgUpdates sets properties on the objects
-passed to it. The global object (`window`) and cyclic references reach
+passed to it. Python names starting with "_" stay hidden from
+JavaScript, except those a class lists in JS_NAMES. tutorials/logic.py
+builds a tutorial's logic engine on JsMacroRunner. The global object (`window`) and cyclic references reach
 Python as None.
 
 render_ejs() renders an EJS snippet (ko.snippets.EJS, Komodo's
@@ -285,6 +287,13 @@ class JsFunction:
         return self.runner.call_function(self.index, args)
 
 
+def _private(obj, name):
+    """A Python name JavaScript doesn't see: "_" ones, except those the
+    object's class lists in JS_NAMES (Komodo's own "_" names, like
+    tutorials.js _getActive)."""
+    return name.startswith("_") and name not in getattr(type(obj), "JS_NAMES", ())
+
+
 def _is_method(value):
     return inspect.ismethod(value) or inspect.isfunction(value) or inspect.isbuiltin(value)
 
@@ -357,7 +366,7 @@ class _Bridge(QObject):
     def get(self, handle, name):
         def get():
             obj = self._objects[handle]
-            if name.startswith("_"):
+            if _private(obj, name):
                 return _UNDEFINED
             if isinstance(obj, SciMoz):
                 if name in SciMoz.__dict__ or name in ("widget",):
@@ -382,7 +391,7 @@ class _Bridge(QObject):
     @Slot(int, str, result=bool)
     def has(self, handle, name):
         obj = self._objects.get(handle)
-        if name.startswith("_") or obj is None:
+        if obj is None or _private(obj, name):
             return False
         if isinstance(obj, dict):
             return name in obj

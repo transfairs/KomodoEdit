@@ -1,7 +1,11 @@
 """A running tutorial (tutorials.js start, nextStep, prevStep,
 validateStep, close, nextTip, logicCallback, logicCallout): the steps,
 their success pages, validation, the logic and the tips, without the
-widgets (the panel shows what this says; the host is the window).
+widgets (the panel shows what this says; the host is the window). The
+logic is JavaScript, loaded and called through logic.py: its hooks,
+callbacks and validators run with Komodo's semantics (true or a message
+from a validator, false from a hook vetoes) and its errors become
+notifications.
 
 Steps are 1-based as in Komodo (`step`); a step with a "Success" text
 shows it as a page of its own after the step passed ("isSuccessStep"),
@@ -39,10 +43,7 @@ NO_LOGIC = "This tutorial is missing logic, it cannot handle your link."
 MISSING_METHOD = "{name} missing from tutorial logic."
 MISSING_CALLOUT = "{name} missing from callouts."
 NOT_VISIBLE = "The required element is not visible, please enable it."
-UNSUPPORTED_CALLBACK = ("{name} in this tutorial's logic is JavaScript, which qtedit can't run "
-                        "(qtedit understands a subset of it, see the tutorial documentation).")
-UNSUPPORTED_VALIDATOR = ("This step's check ({name}) is JavaScript, which qtedit can't run. Do the task "
-                         "and choose Continue Anyway.")
+LOGIC_ERROR = "Error running {name}: {error}"
 
 
 class Tutorial:
@@ -64,10 +65,10 @@ class Tutorial:
         self.logic = logic_mod.Logic()
         if self.opts.get("logic", "").strip():
             try:
-                self.logic = logic_mod.parse(self.opts["logic"])
-            except Exception:  # noqa: BLE001 - a broken logic must not stop the tutorial
-                log.exception("failed to load logic")
-                host.notify(LOGIC_FAILED.format(title=self.title), priority="error")
+                self.logic = logic_mod.load(self, self.opts["logic"])
+            except Exception as exc:  # noqa: BLE001 - a broken logic must not stop the tutorial
+                log.warning("failed to load logic: %s", exc)
+                host.notify(f"{LOGIC_FAILED.format(title=self.title)} {exc}", priority="error")
 
     # -- convenience ------------------------------------------------------------------
 
@@ -88,65 +89,35 @@ class Tutorial:
 
     # -- the logic ------------------------------------------------------------------
 
+    def _run(self, name, *args):
+        """logic[name](...args): (True, its result), or (False, the error
+        message) after a notification about the error."""
+        try:
+            return True, self.logic.call(name, *args)
+        except Exception as exc:  # noqa: BLE001 - reported like Komodo's
+            log.warning("Error while calling %s on tutorial logic, tutorial: %s: %s", name, self.title, exc)
+            message = LOGIC_ERROR.format(name=name, error=exc)
+            self.host.notify(message, priority="error")
+            return False, message
+
     def _hook(self, name, *args):
-        """Runs a lifecycle hook; False if it vetoed."""
-        function = self.logic.get(name)
-        if function is None:
+        """Runs a lifecycle hook; False if it returned false (a hook that
+        threw is reported and does not veto)."""
+        if not self.logic.defines(name):
             return True
-        if function.vetoes:
-            return False
-        self._run_actions(function)
-        return True
+        ok, result = self._run(name, *args)
+        return not (ok and result is False)
 
-    def _run_actions(self, function, depth=0):
-        for kind, arg in function.actions:
-            if kind == "callback":
-                if depth < 5:
-                    self.logic_callback(arg, depth + 1)
-            elif kind == "callout":
-                self.logic_callout(arg)
-            elif kind == "show":
-                self.host.show_widget(arg)
-                # Komodo's callbacks waited for the widget before their
-                # callout (setTimeout); its layout is done here.
-                self.host.settle()
-            elif kind == "command":
-                self.host.run_command(arg)
-            elif kind == "url":
-                self.host.open_url(arg)
-            elif kind == "open":
-                self.host.open_uri(arg)
-            elif kind == "toolbar":
-                self.host.show_toolbar(arg)
-            elif kind == "alert":
-                self.host.alert(arg)
-            elif kind == "nextStep":
-                self.next_step()
-            elif kind == "prevStep":
-                self.prev_step()
-            elif kind == "close":
-                self.close()
-
-    def logic_callback(self, name, depth=0):
-        """logicCallback: a [label][callback:name] link."""
+    def logic_callback(self, name):
+        """logicCallback: a [label][callback:name] link; True if it ran."""
         if not self.logic:
             self.host.notify(NO_LOGIC, priority="error")
             return False
-        function = self.logic.get(name)
-        if function is None:
+        if name not in self.logic:
             self.host.notify(MISSING_METHOD.format(name=name), priority="error")
             return False
-        if not function.actions:
-            if not function.empty:
-                self.host.notify(UNSUPPORTED_CALLBACK.format(name=name), priority="error")
-            return False
-        try:
-            self._run_actions(function, depth)
-        except Exception as exc:  # noqa: BLE001 - reported like Komodo's
-            log.exception("Error while calling %s on tutorial logic, tutorial: %s", name, self.title)
-            self.host.notify(f"Error running {name}: {exc}", priority="error")
-            return False
-        return True
+        ok, _result = self._run(name)
+        return ok
 
     def logic_callout(self, callout):
         """logicCallout: a callout of the meta ("name") or a dict with
@@ -183,8 +154,9 @@ class Tutorial:
             result = check.search(value)
         elif isinstance(check, str):
             if check in self.logic:
-                validator = logic_mod.VALIDATORS.get(check)
-                result = validator(self.host, value) if validator else UNSUPPORTED_VALIDATOR.format(name=check)
+                _ok, result = self._run(check, value)
+                if isinstance(result, str):
+                    result = markdown.rewrite_links(result)
             else:
                 result = check in value
         else:
@@ -246,8 +218,7 @@ class Tutorial:
         self.tips_shown = 0
         self._set_validation(None)
         self.show()
-        if self.logic.get("step") is not None:
-            self._hook("step", self.step)
+        self._hook("step", self.step)
 
     def page(self):
         """What the panel shows: a dict with the step, the texts as

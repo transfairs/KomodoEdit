@@ -79,6 +79,9 @@ class FakeHost:
     def element_visible(self, element):
         return element == "visible"
 
+    def element_shown(self, element):
+        return element in ("visible", "shown")
+
     def grab_element(self, selector):
         return None
 
@@ -137,8 +140,10 @@ class RuntimeTestCase(unittest.TestCase):
         self.host.text = "x\nabbbc\ny"
         t.next_step()
         self.assertEqual(t.step, 3)
-        t.next_step()  # checkIt is JavaScript qtedit can't run
-        self.assertIn("checkIt", self.view.validation)
+        t.next_step()  # checkIt throws: its error is the failure
+        self.assertIn("Error running checkIt: ReferenceError: somethingJs is not defined (line 4)",
+                      self.view.validation)
+        self.assertEqual(self.host.calls[-1][1], self.view.validation)
         self.host.confirm_answer = False
         t.next_step(force=True)
         self.assertEqual(t.step, 3)
@@ -174,8 +179,7 @@ class RuntimeTestCase(unittest.TestCase):
         self.assertIn(("show_widget", "placesViewbox"), self.host.calls)
         self.assertFalse(t.logic_callback("nope"))
         self.assertIn("nope missing from tutorial logic.", self.host.calls[-1][1])
-        self.assertFalse(t.logic_callback("opaque"))
-        self.assertIn("JavaScript", self.host.calls[-1][1])
+        self.assertTrue(t.logic_callback("opaque"))  # any JavaScript runs
         self.assertFalse(t.logic_callout("unknown"))
         self.assertEqual(self.host.calls[-1][1], "unknown missing from callouts.")
         self.assertTrue(t.logic_callback("calloutIt"))  # the element isn't there: its Fail
@@ -199,6 +203,224 @@ class RuntimeTestCase(unittest.TestCase):
         self.assertEqual((self.page()["prev"], self.page()["next"]), (False, False))
         t.logic_callback("go")
         self.assertEqual(t.step, 2)
+
+
+def wait_for(condition, ms=2000):
+    from PySide6.QtCore import QDeadlineTimer, QEventLoop
+    deadline = QDeadlineTimer(ms)
+    while not condition() and not deadline.hasExpired():
+        _app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 20)
+    return condition()
+
+
+class EditorHost(FakeHost):
+    """A FakeHost with an editor and prefs, through the macro API."""
+
+    def __init__(self):
+        super().__init__()
+        from qtedit import macro_api
+        from qtedit.editor import CodeEditor
+        from qtedit.prefs import PrefSet
+        self.editor = CodeEditor()
+        self.prefs = PrefSet()
+        self._macro = macro_api.MacroHost(run_command=self.run_command, open_uri=self.open_uri,
+                                          toolbox_trees=lambda: [], current_editor=lambda: self.editor,
+                                          editors=lambda: [self.editor], global_prefs=self.prefs)
+
+    def macro_host(self):
+        return self._macro
+
+
+THREE_STEPS = "Steps:\n  - Title: A\n  - Title: B\n  - Title: C\n"
+
+
+class JsLogicTestCase(unittest.TestCase):
+    """Custom logic with any JavaScript, run in the engine."""
+
+    def make(self, logic, yaml=THREE_STEPS, host=None):
+        self.host, self.view = host or FakeHost(), FakeView()
+        self.tutorial = runtime.Tutorial(meta.parse(yaml, "Test", logic), self.host, self.view)
+        self.tutorial.start()
+        return self.tutorial
+
+    def notes(self):
+        return [c[1] for c in self.host.calls if c[0] == "notify"]
+
+    def alerts(self):
+        return [c[1] for c in self.host.calls if c[0] == "alert"]
+
+    def test_conditions_loops_and_state(self):
+        t = self.make("""
+            var visits = [], allowed = false;
+            this.preStep = function () {
+                var active = require("tutorials")._getActive();
+                visits.push(active.step);
+                return active.step < 2 || allowed;
+            };
+            this.step = function (n) {
+                for (var i = 0; i < n; i++) ko.commands.doCommand("cmd_step" + i);
+            };
+            this.unlock = function () { allowed = true; };
+            this.report = function () {
+                var sum = 0;
+                [1, 2, 3, 4, 5].forEach(function (x) { if (x % 2) sum += x; });
+                alert("sum " + sum + ", visits " + visits.join(",") + ", title " +
+                      require("tutorials/tutorials")._getActive().title);
+            };
+        """)
+        self.assertEqual(t.step, 1)
+        t.next_step()
+        self.assertEqual(t.step, 2)
+        t.next_step()  # preStep vetoes until unlocked
+        self.assertEqual(t.step, 2)
+        self.assertTrue(t.logic_callback("unlock"))
+        t.next_step()
+        self.assertEqual(t.step, 3)
+        commands = [c[1] for c in self.host.calls if c[0] == "run_command"]
+        self.assertEqual(commands, ["cmd_step0", "cmd_step0", "cmd_step1", "cmd_step0", "cmd_step1", "cmd_step2"])
+        t.logic_callback("report")
+        self.assertEqual(self.alerts(), ["sum 9, visits 0,1,2,2, title Test"])
+
+    def test_validators(self):
+        yaml = ("Steps:\n  - Title: A\n    Validate: checkWords\n"
+                "  - Title: B\n    Validate: notBoolean\n    Validate Message: Nope\n  - Title: C\n")
+        t = self.make("""
+            this.checkWords = function (value) {
+                var words = value.split(/\\s+/).filter(function (w) { return w; });
+                if (words.length >= 3) return true;
+                return "Type " + (3 - words.length) + " more <b>words</b>";
+            };
+            this.notBoolean = function () { return 1; };
+        """, yaml)
+        self.host.text = "one"
+        t.next_step()
+        self.assertEqual(self.view.validation, "Type 2 more <b>words</b>")
+        self.host.text = "one two  three"
+        t.next_step()
+        self.assertEqual(t.step, 2)
+        t.next_step()  # only true passes
+        self.assertEqual(self.view.validation, "Nope")
+        self.assertEqual(t.step, 2)
+
+    def test_dom_queries(self):
+        yaml = "Steps:\n  - Title: A\n    Validate: thingShown\n  - Title: B\n"
+        t = self.make("""
+            var $ = require("ko/dom");
+            var w = require("ko/windows").getMain();
+            this.thingShown = function () {
+                return $("#thing").visible() || "Show the thing";
+            };
+            this.hideThing = function () {
+                var el = $("#thing");
+                if (el.length && el.visible()) {
+                    el.attr("hidden", "true");
+                    alert("hid " + el.attr("id"));
+                }
+                $("#middle-toolboxrow", w).attr("kohidden", "false");
+                w.require("tutorials").logicCallout({element: "#thing", message: "Here"});
+            };
+        """, yaml)
+        t.next_step()
+        self.assertEqual(self.view.validation, "Show the thing")
+        self.host.element = "shown"
+        self.assertTrue(t.logic_callback("hideThing"))
+        self.assertIn(("set_element_attribute", "#thing", "shown", "hidden", "true"), self.host.calls)
+        self.assertIn(("element_attribute", "shown", "id"), self.host.calls)
+        self.assertEqual(self.alerts(), ["hid null"])  # the fake has no ids
+        self.assertIn(("set_element_attribute", "#middle-toolboxrow", "shown", "kohidden", "false"),
+                      self.host.calls)
+        self.assertEqual(self.notes()[-1], runtime.NOT_VISIBLE)  # the callout's element has no size
+        self.host.element = "visible"
+        t.logic_callback("hideThing")
+        self.assertEqual(self.host.calls[-1], ("callout", "visible", "Here"))
+        t.next_step()
+        self.assertEqual(t.step, 2)
+
+    def test_editor_and_prefs_through_ko(self):
+        host = EditorHost()
+        self.addCleanup(host.editor.deleteLater)
+        yaml = "Steps:\n  - Title: A\n    Validate: hasNeedle\n  - Title: B\n"
+        t = self.make("""
+            this.hasNeedle = function () {
+                var view = ko.views.manager.currentView;
+                if (!view) return "Open a file";
+                var scimoz = view.scimoz;
+                if (scimoz.text.indexOf("needle") >= 0) {
+                    var line = scimoz.lineFromPosition(scimoz.text.indexOf("needle"));
+                    ko.prefs.setString("tutorialNeedleLine", String(line));
+                    return true;
+                }
+                return "No needle in " + scimoz.lineCount + " lines of " + require("ko/views").current().language;
+            };
+        """, yaml, host)
+        host.editor.setText("a\nb\n")
+        t.next_step()
+        self.assertEqual(self.view.validation, "No needle in 3 lines of Text")
+        host.editor.setText("a\nb needle\n")
+        t.next_step()
+        self.assertEqual(t.step, 2)
+        self.assertEqual(host.prefs.get("tutorialNeedleLine"), "1")
+
+    def test_errors_are_reported(self):
+        t = self.make("""var a = 1;
+            this.broken = function () {
+                var x = null;
+                return x.y;
+            };
+            this.noModule = function () {
+                require("no/such/module");
+            };
+            this.preClose = function () { throw new Error("preClose failed"); };
+            this.later = function () {
+                setTimeout(function () {
+                    undefinedFunction();
+                }, 10);
+            };
+        """)
+        self.assertFalse(t.logic_callback("broken"))
+        self.assertRegex(self.notes()[-1], r"^Error running broken: TypeError: .* \(line 4\)$")
+        self.assertFalse(t.logic_callback("noModule"))
+        self.assertEqual(self.notes()[-1], "Error running noModule: Error: qtedit has no module no/such/module "
+                                           "(line 7)")
+        self.assertTrue(t.logic_callback("later"))
+        self.assertTrue(wait_for(lambda: any("undefinedFunction" in n for n in self.notes())))
+        self.assertEqual(self.notes()[-1], "Error in the tutorial logic: ReferenceError: undefinedFunction is not "
+                                           "defined (line 12)")
+        self.assertTrue(t.close())  # a preClose that threw doesn't veto
+        self.assertIn("Error running preClose: Error: preClose failed (line 9)", self.notes())
+
+    def test_broken_logic(self):
+        self.make("this.a = function () {\n  return (;\n};")
+        self.assertIn(runtime.LOGIC_FAILED.format(title="Test"), self.notes()[0])
+        self.assertIn("SyntaxError", self.notes()[0])
+        self.assertIn("(line 2)", self.notes()[0])
+        self.assertFalse(self.tutorial.logic_callback("a"))
+        self.assertEqual(self.notes()[-1], runtime.NO_LOGIC)
+        self.make("var x = 1;\nthrow new Error('at load');")
+        self.assertTrue(self.notes()[0].endswith("Error: at load (line 2)"))
+        self.assertEqual(self.tutorial.step, 1)  # the tutorial runs without logic
+
+    def test_module_exports_replaced_and_dialogs(self):
+        t = self.make("""
+            var tut = require("tutorials");
+            module.exports = {
+                ask: function () {
+                    if (require("ko/dialogs").confirm("Go on?")) tut.nextStep();
+                    else window.alert("staying");
+                },
+                back: function () { tut.prevStep(); },
+                done: function () { require("notify/notify").send("bye", "tutorials", {priority: "warning"}); }
+            };
+        """)
+        t.logic_callback("ask")
+        self.assertEqual(t.step, 2)
+        self.host.confirm_answer = False
+        t.logic_callback("ask")
+        self.assertEqual((t.step, self.alerts()), (2, ["staying"]))
+        t.logic_callback("back")
+        self.assertEqual(t.step, 1)
+        t.logic_callback("done")
+        self.assertEqual(self.host.calls[-1], ("notify", "bye"))
 
 
 class PanelTestCase(unittest.TestCase):
@@ -303,7 +525,8 @@ class WindowTestCase(unittest.TestCase):
 
     def test_floating_window_close_and_veto(self):
         options = meta.parse("Placement: floating\nSteps:\n  - Title: A\n    Summary: x\n", "Float",
-                             "this.preClose = function() { return false; }")
+                             "var allowed = false;\nthis.preClose = function() { return allowed; }\n"
+                             "this.allow = function() { allowed = undefined; }")
         tutorial = self.controller.start(options)
         _app.processEvents()
         floating = self.controller.floating
@@ -312,7 +535,7 @@ class WindowTestCase(unittest.TestCase):
         floating.close()  # vetoed by preClose
         self.assertTrue(floating.isVisible())
         self.assertIs(self.controller.tutorial, tutorial)
-        tutorial.logic.functions.clear()
+        self.assertTrue(tutorial.logic_callback("allow"))
         floating.close()
         _app.processEvents()
         self.assertIsNone(self.controller.tutorial)
@@ -356,8 +579,12 @@ class WindowTestCase(unittest.TestCase):
         _app.processEvents()
         import shiboken6
         self.assertFalse(shiboken6.isValid(overlay) and overlay.isVisible())
+        # A callout to a hidden element: the Focus Mode button, hidden here.
+        button = self.host.find_element("#sdk_button_toggleLeftPanetoggleFocusMode")
+        if button is not None:
+            button.hide()
         with mock.patch.object(self.host, "notify") as notify:
-            self.assertFalse(tutorial.logic_callout("focusMode"))  # qtedit has no focus mode button
+            self.assertFalse(tutorial.logic_callout("focusMode"))
         self.assertEqual(notify.call_args[0][0], runtime.NOT_VISIBLE)
         self.controller.close()
 
@@ -383,6 +610,54 @@ class WindowTestCase(unittest.TestCase):
             self.assertTrue(self.host.file_open())
             self.assertIn("needle", self.host.editor_text())
             self.assertIsNotNone(self.host.grab_element("#toolbox2viewbox"))
+
+    def test_logic_in_the_window(self):
+        """Custom and bundled logic on the real window: the editor through
+        ko.views.manager, widgets through $() and ko.widgets."""
+        yaml = "Steps:\n  - Title: A\n    Validate: hasNeedle\n  - Title: B\n"
+        logic = """(function () {
+            var $ = require("ko/dom");
+            this.hasNeedle = function () {
+                var view = ko.views.manager.currentView;
+                if (!view) return "Open a file";
+                var text = view.scimoz.text, count = 0;
+                for (var i = text.indexOf("needle"); i >= 0; i = text.indexOf("needle", i + 1)) count++;
+                return count >= 2 || "Found " + count + " needles in " + view.koDoc.baseName;
+            };
+            this.toolbox = function () {
+                ko.uilayout.ensureTabShown("toolbox2viewbox", true);
+                alert($("#toolbox2viewbox").visible() + " " + ko.widgets.getWidget("toolbox2viewbox").tab.selected +
+                      " " + $("#toolbox2viewbox").attr("id") + " " + $("#noSuchThing").length);
+            };
+        }).apply(module.exports);"""
+        tutorial = self.controller.start(meta.parse(yaml, "Needles", logic))
+        tutorial.next_step()
+        self.assertEqual(tutorial.validation, "Open a file")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "hay.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("hay needle hay")
+            self.window.open_file(path)
+            _app.processEvents()
+            tutorial.next_step()
+            self.assertEqual(tutorial.validation, "Found 1 needles in hay.txt")
+            self.window._editor().setText("needle needle")
+            tutorial.next_step()
+            self.assertEqual(tutorial.step, 2)
+            with mock.patch.object(self.host, "alert") as alert:
+                tutorial.logic_callback("toolbox")
+            alert.assert_called_once_with("true true toolbox2viewbox 0")
+            self.controller.close()
+            bundled = tutorials.start_item(self.window, self.item())
+            self.assertIs(bundled.logic.call("validateFileOpen", ""), True)
+            self.assertIs(bundled.logic.call("validateIsMainWindow", ""), True)
+            self.assertEqual(bundled.logic.call("validateHasProject", ""), "Please create a new Project first")
+            self.assertEqual(bundled.logic.call("validatePrefsOpen", ""),
+                             "You need to open the Preferences window first")
+            self.controller.close()
+            toolbox = tutorials.start_item(self.window, self.item("The_Toolbox.ktf"))
+            self.assertIs(toolbox.logic.call("toolboxIsShowing", ""), True)
+            self.controller.close()
 
     def test_links_and_window_warning(self):
         tutorials.start_item(self.window, self.item())

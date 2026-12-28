@@ -5,9 +5,10 @@ A tutorial is a toolbox tool: YAML meta information and steps (title,
 Markdown summary, task, tips, a validation, a success page), callouts
 for UI elements, and optional logic. Starting one shows the tutorial
 panel, docked beside the editor or floating; see runtime.py for the
-steps, panel.py for the panel and callouts, logic.py for how the
-JavaScript logic is handled without running it, meta.py and yamlish.py
-for the meta information and markdown.py / ejs.py for the texts.
+steps, panel.py for the panel and callouts, logic.py for the
+JavaScript logic (run in the macro engine with the API tutorials.js gave
+it), meta.py and yamlish.py for the meta information and markdown.py /
+ejs.py for the texts.
 
 Help > Tutorials (komodo.p.xul #helpTutorialsMenu, ko.help.tutorials)
 opens a language tutorial's page of the Komodo documentation and its

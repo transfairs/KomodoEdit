@@ -1,18 +1,17 @@
 // Sample content, edit, delete, do whatever you like
 //
-// qtedit reads this logic but does not run it as JavaScript. In each
-// this.name = function () {...} it does these calls (with literal
-// arguments), in order:
-//   ko.uilayout.ensureTabShown("placesViewbox")      show a widget
-//   require("tutorials").logicCallout("myCallout")   call out a callout
-//   require("tutorials").logicCallback("other")      run another function
-//   ko.commands.doCommand("cmd_new")                 run a command
-//   ko.browse.openUrlInDefaultBrowser("https://..")  open a web page
-//   ko.open.URI("/path/to/file")                     open a file
-//   alert("Some text")                               show a message
-//   require("tutorials").nextStep() / .prevStep() / .close()
-// A validation function named in Validate runs only if qtedit knows it
-// (the bundled tutorials' validateFileOpen, validateHasProject, ...).
+// qtedit runs this logic as JavaScript, as Komodo did: a module whose
+// exports are the functions below. Besides plain JavaScript it has
+//   require("tutorials")        logicCallout, logicCallback, nextStep,
+//                               prevStep, close, _getActive().step
+//   require("ko/windows")       getMain() (w.ko, w.require), getMostRecent()
+//   require("ko/dom") / $()     $("#id").visible(), .attr(), .length
+//   require("ko/views"), ko.views.manager.currentView.scimoz (the editor)
+//   ko.uilayout.ensureTabShown, ko.commands.doCommand, ko.open.URI,
+//   ko.browse.openUrlInDefaultBrowser, ko.prefs, alert, confirm,
+//   setTimeout, require("ko/dialogs"), require("notify/notify")
+// Errors are shown as notifications with their line. XPCOM and DOM
+// nodes beyond these are not available.
 (function() {
     
     /**

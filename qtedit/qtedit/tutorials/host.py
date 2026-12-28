@@ -1,6 +1,8 @@
 """What a tutorial needs of the main window (ko.uilayout, ko.views,
 ko.commands, ko.browse, notify, ko/dialogs, ko/dom for the elements a
-callout or picture names), in one place.
+callout, a picture or the logic's $() names, the macro API's host for
+the logic's engine), in one place. logic.py maps the JavaScript API the
+logic sees to these methods.
 
 Elements are named by Komodo's CSS selectors ("#placesViewbox"); qtedit
 gives its widgets Komodo's ids as object names, and ELEMENT_ALIASES maps
@@ -73,9 +75,19 @@ class TutorialHost:
         editor = self._editor()
         return editor is not None and bool(getattr(editor, "filepath", None))
 
-    def has_project(self):
+    def current_project(self):
+        """koPartService.currentProject: the current project, else None."""
         getter = getattr(self.window, "current_project", None)
-        return getter is not None and getter() is not None
+        return getter() if getter is not None else None
+
+    def has_project(self):
+        return self.current_project() is not None
+
+    def macro_host(self):
+        """The macro API's view of the window (macro_api.MacroHost) for
+        the logic's engine, else None."""
+        getter = getattr(self.window, "_macro_host", None)
+        return getter() if getter is not None else None
 
     def prefs_open(self):
         return any(w.isVisible() and type(w).__name__ == "PreferencesDialog"
@@ -132,6 +144,52 @@ class TutorialHost:
     @staticmethod
     def element_visible(widget):
         return widget.isVisible() and widget.width() > 0 and widget.height() > 0
+
+    @staticmethod
+    def element_shown(widget):
+        """ko/dom visible(): neither the widget nor one around it is
+        hidden (its size doesn't matter, as in Komodo)."""
+        return widget.isVisible()
+
+    @staticmethod
+    def element_attribute(widget, name):
+        """ko/dom attr(name) of a widget: id, hidden / collapsed /
+        kohidden ("true" or "false"), label, value, tooltiptext; else
+        None."""
+        if name == "id":
+            return widget.objectName()
+        if name in ("hidden", "collapsed", "kohidden"):
+            return "true" if widget.isHidden() else "false"
+        if name == "tooltiptext":
+            return widget.toolTip()
+        if name in ("label", "value"):
+            for getter in ("text", "currentText", "title", "windowTitle"):
+                method = getattr(widget, getter, None)
+                if method is not None:
+                    try:
+                        value = method()
+                    except TypeError:
+                        continue
+                    if isinstance(value, str):
+                        return value
+        return None
+
+    def set_element_attribute(self, selector, widget, name, value):
+        """ko/dom attr(name, value): kohidden "false" shows a toolbar (as
+        Komodo's toolbars came back), hidden / collapsed show or hide the
+        widget; tooltiptext sets its tooltip. Others are ignored."""
+        hide = value is True or str(value).lower() == "true"
+        if name == "kohidden":
+            if not hide:
+                self.show_toolbar(selector)
+            elif widget is not None:
+                widget.hide()
+        elif widget is None:
+            return
+        elif name in ("hidden", "collapsed"):
+            widget.setVisible(not hide)
+        elif name == "tooltiptext":
+            widget.setToolTip("" if value is None else str(value))
 
     def grab_element(self, selector):
         """getImageFor: a picture of the element with the padding pref
@@ -201,6 +259,15 @@ class TutorialHost:
         widget = self.window.findChild(QWidget, element_id)
         if widget is not None and not widget.isVisible() and not widget.isHidden():
             # Hidden by its toolbox: show the toolbars.
+            self.run_command("cmd_toggleToolbars")
+
+    def hide_toolbar(self, element_id):
+        """ko.uilayout.setToolbarsVisibility(false, id): the toolbars hidden."""
+        element_id = element_id.lstrip("#")
+        if element_id == "toolbox_side":
+            element_id = "side-top-toolbar"
+        widget = self.window.findChild(QWidget, element_id)
+        if widget is not None and widget.isVisible():
             self.run_command("cmd_toggleToolbars")
 
     def open_url(self, url):

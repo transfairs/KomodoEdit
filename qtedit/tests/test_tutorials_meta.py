@@ -1,6 +1,6 @@
 """Komodo IDE's tutorials without a window: the YAML subset, EJS, the
-meta information, the logic's declarative subset, the tutorial tool
-files and the bundled tutorials."""
+meta information, the logic run as JavaScript (with a stand-in host),
+the tutorial tool files and the bundled tutorials."""
 import glob
 import json
 import os
@@ -12,7 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from qtedit.toolbox import model  # noqa: E402
-from qtedit.tutorials import data_files, ejs, logic, markdown, meta, yamlish  # noqa: E402
+from qtedit import macro_api  # noqa: E402
+from qtedit.editor import CodeEditor  # noqa: E402
+from qtedit.tutorials import data_files, ejs, logic, markdown, meta, runtime, yamlish  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
@@ -188,41 +190,139 @@ LOGIC = """// Sample
 """
 
 
+class StateHost:
+    """A TutorialHost stand-in: `state` answers its questions, `shown`
+    are the "#ids" shown, the rest is recorded in `calls`."""
+
+    def __init__(self, shown=(), editor=None, **state):
+        self.state = state
+        self.shown = set(shown)
+        self.editor = editor
+        self.calls = []
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+
+        def answer(*args, **kwargs):
+            self.calls.append((name,) + args)
+            return self.state.get(name)
+        return answer
+
+    def find_element(self, selector):
+        return selector
+
+    def element_shown(self, element):
+        return element in self.shown
+
+    def element_visible(self, element):
+        return element in self.shown
+
+    def widget_showing(self, widget_id):
+        return "#" + widget_id in self.shown
+
+    def editor_text(self):
+        return ""
+
+    def confirm(self, text):
+        return True
+
+    def macro_host(self):
+        return macro_api.MacroHost(run_command=self.run_command, open_uri=self.open_uri, toolbox_trees=lambda: [],
+                                   current_editor=lambda: self.editor)
+
+    def actions(self):
+        quiet = ("settle", "notify", "show_validation")
+        return [c for c in self.calls if c[0] not in quiet]
+
+
+def start(logic_code, host, yaml="Steps:\n  - Title: A\n  - Title: B\n", title="Test"):
+    tutorial = runtime.Tutorial(meta.parse(yaml, title, logic_code), host)
+    tutorial.start()
+    return tutorial
+
+
 class LogicTestCase(unittest.TestCase):
-    def test_functions_and_actions(self):
-        parsed = logic.parse(LOGIC)
-        self.assertEqual(sorted(parsed.functions), ["docs", "focusPlaces", "many", "opaque", "preClose", "start"])
-        self.assertTrue(parsed.get("start").empty)
-        self.assertTrue(parsed.get("preClose").vetoes)
-        self.assertEqual(parsed.get("focusPlaces").actions, [("show", "placesViewbox"), ("callout", "placesWidget")])
-        self.assertEqual(parsed.get("docs").actions, [("url", 'http://example.com/a"b')])
-        self.assertEqual(parsed.get("many").actions, [
-            ("command", "cmd_new"), ("alert", "Hi there"), ("alert", "Bye"), ("toolbar", "toolbox_side"),
-            ("toolbar", "#middle-toolboxrow"), ("callback", "docs"), ("open", "/tmp/x.txt"), ("nextStep", "")])
-        self.assertEqual(parsed.get("opaque").actions, [])
-        self.assertFalse(parsed.get("opaque").empty)
-        self.assertNotIn("commented", parsed)
+    def test_komodo_calls(self):
+        host = StateHost(shown={"placesWidget"})
+        tutorial = start(LOGIC, host)
+        self.assertFalse(tutorial.close())  # preClose returns false
+        self.assertTrue(tutorial.logic)
+        for name in ("docs", "focusPlaces", "many", "opaque", "preClose", "start"):
+            self.assertIn(name, tutorial.logic)
+        self.assertNotIn("commented", tutorial.logic)
+        self.assertEqual(sorted(logic.parse(LOGIC).functions),
+                         ["docs", "focusPlaces", "many", "opaque", "preClose", "start"])
         self.assertFalse(logic.parse(""))
+        with self.assertRaises(logic.LogicError):
+            logic.parse("this.a = function () {")
+        host.calls.clear()
+        tutorial.logic_callback("docs")
+        self.assertEqual(host.actions(), [("open_url", 'http://example.com/a"b')])
+        host.calls.clear()
+        tutorial.logic_callback("many")
+        self.assertEqual(host.actions(), [
+            ("run_command", "cmd_new"), ("alert", "Hi there"), ("alert", "Bye"), ("show_toolbar", "toolbox_side"),
+            ("set_element_attribute", "#middle-toolboxrow", "#middle-toolboxrow", "kohidden", "false"),
+            ("open_url", 'http://example.com/a"b'), ("open_uri", "/tmp/x.txt")])
+        self.assertEqual(tutorial.step, 2)
+        host.calls.clear()
+        tutorial.logic_callback("focusPlaces")
+        self.assertEqual(host.actions(), [("show_widget", "placesViewbox")])
+        self.assertIn(("settle",), host.calls)
+        from PySide6.QtCore import QDeadlineTimer
+        deadline = QDeadlineTimer(2000)
+        while not host.calls[-1][0] == "notify" and not deadline.hasExpired():
+            _app.processEvents()
+        # The callout, 100 ms later: the meta has no callouts.
+        self.assertEqual(host.calls[-1][:2], ("notify", "placesWidget missing from callouts."))
+        self.assertTrue(tutorial.logic_callback("opaque"))
 
-    def test_validators(self):
-        class Host:
-            state = {}
-
-            def __getattr__(self, name):
-                return lambda *a: self.state.get(name, False)
-        host = Host()
-        for name, function in logic.VALIDATORS.items():
+    def test_bundled_validators(self):
+        logics = {}
+        for name in ("Getting_Started.ktf", "The_Toolbox.ktf", "Version_Control.ktf"):
+            item = model._parse_item(os.path.join(data_files.TUTORIALS_DIR, name))
+            logics[name] = item.data["logic"]
+        validators = {
+            "validateEnableToolbars": "Getting_Started.ktf", "validatePrefsOpen": "Getting_Started.ktf",
+            "validatePrefsClosed": "Getting_Started.ktf", "validateIsMainWindow": "Getting_Started.ktf",
+            "validateHasProject": "Getting_Started.ktf", "validateFileOpen": "Getting_Started.ktf",
+            "toolboxIsShowing": "The_Toolbox.ktf", "validateUnderVcs": "Version_Control.ktf",
+        }
+        editor = CodeEditor()
+        self.addCleanup(editor.deleteLater)
+        editor.filepath = "/tmp/a.txt"
+        nothing = StateHost()
+        everything = StateHost(shown={"#main-toolboxrow-wrapper", "#toolbox_side", "#middle-toolboxrow",
+                                      "#toolbox2viewbox"},
+                               editor=editor, prefs_open=True, main_window_active=True, current_project=object(),
+                               under_vcs=True)
+        for name, file_name in validators.items():
             with self.subTest(name=name):
-                result = function(host, "")
+                result = start(logics[file_name], nothing).logic.call(name, "")
                 self.assertIsInstance(result, str)
-        host.state = {"toolbars_visible": True, "prefs_open": True, "main_window_active": True, "has_project": True,
-                      "file_open": True, "widget_showing": True, "under_vcs": True}
-        for name in ("validateEnableToolbars", "validatePrefsOpen", "validateIsMainWindow", "validateHasProject",
-                     "validateFileOpen", "toolboxIsShowing", "validateUnderVcs"):
-            self.assertIs(logic.VALIDATORS[name](host, ""), True, name)
-        self.assertEqual(logic.VALIDATORS["validatePrefsClosed"](host, ""),
+                if name != "validatePrefsClosed":
+                    self.assertIs(start(logics[file_name], everything).logic.call(name, ""), True)
+        self.assertEqual(start(logics["Getting_Started.ktf"], everything).logic.call("validatePrefsClosed", ""),
                          "You need to close the Preferences window first")
-        self.assertIn("tutorial-callback:enableToolbars", logic.validate_enable_toolbars(Host(), ""))
+        self.assertEqual(start(logics["Getting_Started.ktf"], nothing).logic.call("validatePrefsClosed", ""),
+                         "Please select the main Komodo window")
+        message = start(logics["Getting_Started.ktf"], nothing).logic.call("validateEnableToolbars", "")
+        self.assertIn("javascript:topWindow.require('tutorials').logicCallback('enableToolbars')", message)
+        self.assertIn("tutorial-callback:enableToolbars", markdown.rewrite_links(message))
+        self.assertEqual(start(logics["Version_Control.ktf"], nothing).logic.call("validateUnderVcs", ""),
+                         "Your current Places widget directory is not under version control")
+        # A step's check shows the message with the link the panel handles.
+        host = StateHost()
+        tutorial = start(logics["Getting_Started.ktf"], host,
+                         "Steps:\n  - Title: A\n    Validate: validateEnableToolbars\n  - Title: B\n")
+        tutorial.next_step()
+        self.assertIn('href="tutorial-callback:enableToolbars"', tutorial.validation)
+        host.calls.clear()
+        tutorial.logic_callback("enableToolbars")
+        self.assertEqual(host.actions(), [
+            ("show_toolbar", "main-toolboxrow-wrapper"), ("show_toolbar", "toolbox_side"),
+            ("set_element_attribute", "#middle-toolboxrow", "#middle-toolboxrow", "kohidden", "false")])
 
 
 class MarkdownTestCase(unittest.TestCase):
@@ -358,14 +458,16 @@ class BundledTutorialsTestCase(unittest.TestCase):
                 self.assertEqual(item.type, model.TUTORIAL)
                 options = meta.parse(item.value, item.name, item.data.get("logic"))
                 self.assertGreater(len(options["steps"]), 3)
-                parsed = logic.parse(options["logic"])
+                host = StateHost()
+                parsed = runtime.Tutorial(options, host).logic
+                self.assertTrue(parsed)
+                self.assertFalse([c for c in host.calls if c[0] == "notify"])  # loaded without errors
                 text = item.value
                 self.assertNotIn("12/ ", text)
                 for step in options["steps"]:
                     self.assertTrue(step.get("title"))
                     if isinstance(step.get("validate"), str):
                         self.assertIn(step["validate"], parsed)
-                        self.assertIn(step["validate"], logic.VALIDATORS)
                     for key in ("summary", "task", "success"):
                         if step.get(key):
                             html = markdown.parse_markdown(step[key], platform="linux").html
@@ -373,7 +475,7 @@ class BundledTutorialsTestCase(unittest.TestCase):
                             self.assertNotIn("[callback:", html)
                             self.assertNotIn("[callout:", html)
                 for name in set(__import__("re").findall(r"\[callback:([\w-]+)\]", text)):
-                    self.assertTrue(parsed.get(name) and parsed.get(name).actions, name)
+                    self.assertIn(name, parsed)
                 for name in set(__import__("re").findall(r"\[callout:([\w-]+)\]", text)):
                     self.assertIn(name, options["callouts"], name)
 
@@ -381,9 +483,12 @@ class BundledTutorialsTestCase(unittest.TestCase):
         options = meta.parse(data_files.read(data_files.META_TEMPLATE), "New Tutorial",
                              data_files.read(data_files.LOGIC_TEMPLATE))
         self.assertEqual([s["title"] for s in options["steps"]], ["First Step", "Second Step"])
-        parsed = logic.parse(options["logic"])
-        self.assertEqual(parsed.get("myCallback").actions, [("alert", "My callback!")])
-        self.assertEqual(sorted(logic.HOOKS), sorted(n for n in parsed.functions if n in logic.HOOKS))
+        host = StateHost()
+        tutorial = runtime.Tutorial(options, host)
+        for hook in logic.HOOKS:
+            self.assertIn(hook, tutorial.logic)
+        self.assertTrue(tutorial.logic_callback("myCallback"))
+        self.assertEqual(host.calls, [("alert", "My callback!")])
 
 
 if __name__ == "__main__":
